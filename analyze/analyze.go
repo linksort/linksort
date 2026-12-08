@@ -469,10 +469,21 @@ func getContentTypeHeader(r *http.Response) *string {
 	return &h
 }
 
-type TestClient struct{}
+type TestClient struct {
+	mu         sync.Mutex
+	gatherHook func(ctx context.Context, url string) (*Response, error)
+}
 
 func NewTestClient() *TestClient {
 	return &TestClient{}
+}
+
+// SetGatherCorpusHook installs a test hook that intercepts GatherCorpus calls.
+// Pass nil to restore default behavior.
+func (c *TestClient) SetGatherCorpusHook(fn func(ctx context.Context, url string) (*Response, error)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gatherHook = fn
 }
 
 func (c *TestClient) Summarize(ctx context.Context, text string) (string, error) {
@@ -493,6 +504,14 @@ func (c *TestClient) Do(ctx context.Context, req *Request) (*Response, error) {
 }
 
 func (c *TestClient) GatherCorpus(ctx context.Context, url string) (*Response, error) {
+	c.mu.Lock()
+	hook := c.gatherHook
+	c.mu.Unlock()
+
+	if hook != nil {
+		return hook(ctx, url)
+	}
+
 	return &Response{
 		URL:       url,
 		Corpus:    "Diffbot test corpus.",

@@ -42,6 +42,7 @@ var (
 	_magic             = magic.New("test-secret")
 	_email             = email.NewLogger()
 	_txnClient         db.Transactor
+	_analyzer          = analyze.NewTestClient()
 	_mockBedrock       = &MockBedrockClient{}
 )
 
@@ -82,7 +83,7 @@ func Handler() http.Handler {
 			ConversationStore: _conversationStore,
 			Magic:             _magic,
 			Email:             _email,
-			Analyzer:          analyze.NewTestClient(),
+			Analyzer:          _analyzer,
 			BedrockClient:     _mockBedrock,
 		})
 	})
@@ -102,6 +103,12 @@ func Mongo() *mongo.Client {
 // Call its Reset method when done to restore default behavior.
 func Bedrock() *MockBedrockClient {
 	return _mockBedrock
+}
+
+// Analyzer returns the shared test analyzer so tests can intercept async
+// GatherCorpus calls. Clear any installed hook when done.
+func Analyzer() *analyze.TestClient {
+	return _analyzer
 }
 
 // GetUser re-fetches a user from the store.
