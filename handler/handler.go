@@ -65,7 +65,7 @@ func New(c *Config) http.Handler {
 		UserStore:  c.UserStore,
 		Transactor: c.Transactor,
 	}
-	folderC := &controller.Folder{Store: c.UserStore}
+	folderC := &controller.Folder{Store: c.UserStore, Transactor: c.Transactor}
 	oauthC := &controller.OAuth{Store: c.UserStore}
 	sessionC := &controller.Session{Store: c.UserStore}
 	conversationC := &controller.Conversation{

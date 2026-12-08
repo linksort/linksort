@@ -12,8 +12,15 @@ import (
 )
 
 type mockUserStore struct {
+	user           *model.User
 	updateUserFunc func(context.Context, *model.User) (*model.User, error)
 	updateCalled   bool
+}
+
+type mockTransactor struct{}
+
+func (mockTransactor) DoInTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 func (m *mockUserStore) GetUserBySessionID(context.Context, string) (*model.User, error) {
@@ -23,6 +30,10 @@ func (m *mockUserStore) GetUserByToken(context.Context, string) (*model.User, er
 	return nil, errors.Str("not implemented")
 }
 func (m *mockUserStore) GetUserByEmail(context.Context, string) (*model.User, error) {
+	if m.user != nil {
+		return m.user, nil
+	}
+
 	return nil, errors.Str("not implemented")
 }
 func (m *mockUserStore) CreateUser(context.Context, *model.User) (*model.User, error) {
@@ -49,8 +60,8 @@ func TestCreateFolder_LimitReached(t *testing.T) {
 		model.NewFolder(fmt.Sprintf("folder-%d", i), usr.FolderTree)
 	}
 
-	store := &mockUserStore{}
-	controller := Folder{Store: store}
+	store := &mockUserStore{user: usr}
+	controller := Folder{Store: store, Transactor: mockTransactor{}}
 
 	_, err := controller.CreateFolder(ctx, usr, &handler.CreateFolderRequest{Name: "too-many"})
 	if err == nil {
