@@ -6,6 +6,7 @@ import (
 
 	"github.com/linksort/linksort/errors"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/x/mongo/driver"
 )
 
 type Transactor interface {
@@ -38,12 +39,29 @@ func (t *TxnClient) DoInTransaction(
 
 			err := callback(sessCtx)
 			if err != nil {
+				// The driver only retries the callback when the error it gets
+				// is itself a mongo.CommandError with the transient label, so
+				// return that error unwrapped.
+				var ce mongo.CommandError
+				if errors.As(err, &ce) && ce.HasErrorLabel(driver.TransientTransactionError) {
+					return nil, ce
+				}
+
 				return nil, errors.E(innerOp, err)
 			}
 
 			return nil, nil
 		})
 	if err != nil {
+		var ce mongo.CommandError
+		if errors.As(err, &ce) && ce.Code == 112 {
+			return errors.E(
+				op,
+				errors.M{"message": "There was a conflicting operation. Please try again."},
+				err,
+				http.StatusConflict)
+		}
+
 		var e mongo.WriteException
 		if errors.As(err, &e) {
 			for _, we := range e.WriteErrors {

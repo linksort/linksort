@@ -187,7 +187,7 @@ func (l *Link) UpdateLink(
 				if isNil := rv.Field(i).IsNil(); !isNil {
 					folderID := rv.Field(i).Elem().String()
 
-					if !doesFolderExist(u, folderID) {
+					if !doesFolderExist(user, folderID) {
 						return errors.E(innerOp,
 							errors.Str("folder does not exist"),
 							errors.M{"folderId": "This folder does not exist."},

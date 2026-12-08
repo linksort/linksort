@@ -179,7 +179,7 @@ func NewFolder(
 	t.Helper()
 
 	name := fake.Words()
-	c := controller.Folder{Store: _userStore}
+	c := controller.Folder{Store: _userStore, Transactor: _txnClient}
 
 	u, err := c.CreateFolder(ctx, u, &folder.CreateFolderRequest{
 		ParentID: parentID,
