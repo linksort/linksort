@@ -551,7 +551,8 @@ func newCorpusView(corpus string, offset, limit int) *corpusView {
 
 // createLinkArgs is link.CreateLinkRequest without the title, description,
 // favicon, image, site and corpus: the analyzer derives all of those from
-// the page and ignores what it is given, so the tool does not offer them.
+// the page and turns to what it is given only when the page yields nothing,
+// so the tool does not offer them.
 type createLinkArgs struct {
 	URL string `json:"url" validate:"required,url,startswith=http,max=2048"`
 }
