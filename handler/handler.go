@@ -18,6 +18,7 @@ import (
 	"github.com/linksort/linksort/handler/folder"
 	"github.com/linksort/linksort/handler/frontend"
 	"github.com/linksort/linksort/handler/link"
+	"github.com/linksort/linksort/handler/mcpserver"
 	"github.com/linksort/linksort/handler/middleware"
 	"github.com/linksort/linksort/handler/oauth"
 	"github.com/linksort/linksort/handler/user"
@@ -105,6 +106,14 @@ func New(c *Config) http.Handler {
 		ConversationController: conversationC,
 		CSRF:                   c.Magic,
 	})))
+
+	// MCP (Model Context Protocol) endpoint for AI clients. Bearer-token auth
+	// only; see handler/mcpserver.
+	api.Handle("/mcp", mcpserver.Handler(&mcpserver.Config{
+		AuthController:   authC,
+		LinkController:   linkC,
+		FolderController: folderC,
+	}))
 
 	router.PathPrefix("/oauth").Handler(oauth.Handler(&oauth.Config{
 		AuthController:  authC,

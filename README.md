@@ -95,6 +95,43 @@ go install github.com/swaggo/swag/cmd/swag@v1.8.10
 swag init --dir cmd/serve/,handler,model,payload,agent
 ```
 
+## MCP Server
+
+Linksort exposes its public API as [Model Context Protocol](https://modelcontextprotocol.io) tools at `POST /api/mcp` (Streamable HTTP, stateless, JSON responses). It uses the same API key as the REST API: copy it from **Account → API Access** (it is also `user.token` in the `POST /api/users/sessions` and `GET /api/users` responses) and send it as `Authorization: Bearer <token>`. Requests without a valid bearer token get `401` with a `WWW-Authenticate: Bearer realm="linksort"` header; session cookies are not accepted on this endpoint.
+
+Tools: `get_user`, `get_links`, `get_link`, `create_link`, `update_link`, `delete_link`, `summarize_link`, `create_highlight`, `update_highlight`, `delete_highlight`, `create_folder`, `update_folder`, `delete_folder`, `add_link_to_folder`, `remove_link_from_folder`. Delete tools are annotated `destructiveHint: true`; read tools are `readOnlyHint: true`.
+
+Connect Claude Code:
+
+```bash
+claude mcp add --transport http linksort https://linksort.com/api/mcp \
+  --header "Authorization: Bearer $LINKSORT_TOKEN"
+```
+
+Or add it to a project `.mcp.json` (use `http://localhost:8080/api/mcp` for a local server):
+
+```json
+{
+  "mcpServers": {
+    "linksort": {
+      "type": "http",
+      "url": "https://linksort.com/api/mcp",
+      "headers": { "Authorization": "Bearer ${LINKSORT_TOKEN}" }
+    }
+  }
+}
+```
+
+Try it with curl against a local dev server (no API keys needed, only MongoDB):
+
+```bash
+TOKEN=$(curl -s localhost:8080/api/users/sessions -H 'Content-Type: application/json' \
+  -d '{"email":"you@example.com","password":"..."}' | jq -r .user.token)
+curl -s localhost:8080/api/mcp -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
 ## Notes and Highlights
 
 Every link can carry a free-form **note** (`annotation`) and any number of **highlights**: passages of the saved article that the user marked, each with an optional note of its own. In the web app both live in the link page's **Notebook** (a column beside the article on wide screens, a bottom drawer on narrow ones), show up as a small indicator on link cards, and are listed in the **Notes & highlights** view (`?annotated=1`).

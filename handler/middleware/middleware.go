@@ -85,6 +85,47 @@ func WithUser(auth interface {
 	}
 }
 
+// WithBearerToken is a stricter variant of WithUser for machine clients (e.g.
+// the MCP endpoint). It authenticates exclusively with the same
+// "Authorization: Bearer <token>" API token used by the public API and the iOS
+// app; session cookies are not accepted, so no CSRF check is needed. Failures
+// get a 401 with a WWW-Authenticate challenge (RFC 6750) so that clients know
+// to supply a bearer token.
+func WithBearerToken(auth interface {
+	WithToken(context.Context, string) (*model.User, error)
+}, realm string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			op := errors.Op("middleware.WithBearerToken")
+			ctx := r.Context()
+
+			token, found := GetAuthBearerToken(r.Header)
+			if !found || strings.TrimSpace(token) == "" {
+				w.Header().Set("WWW-Authenticate", fmt.Sprintf("Bearer realm=%q", realm))
+				payload.WriteError(w, r, errors.E(op,
+					errors.Str("no bearer token"),
+					http.StatusUnauthorized,
+					errors.M{"message": "Unauthorized"}))
+				return
+			}
+
+			user, err := auth.WithToken(ctx, token)
+			if err != nil {
+				var cr payload.ClientReporter
+				if errors.As(err, &cr) && cr.Status() == http.StatusUnauthorized {
+					w.Header().Set("WWW-Authenticate",
+						fmt.Sprintf("Bearer realm=%q, error=\"invalid_token\"", realm))
+				}
+				payload.WriteError(w, r, errors.E(op, err))
+				return
+			}
+
+			log.UpdateContext(ctx, "UserID", user.ID)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
+		})
+	}
+}
+
 // WithCSRF validates the X-Csrf-Token header for anonymous users.
 func WithCSRF(m interface {
 	VerifyCSRF(string, time.Duration) error
