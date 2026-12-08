@@ -47,13 +47,23 @@ func postMCP(t *testing.T, token string, headers map[string]string, body interfa
 		raw = string(b)
 	}
 
+	contentType := "application/json"
+	if ct, ok := headers["Content-Type"]; ok {
+		contentType = ct
+	}
+
 	req := apitest.New().Handler(testutil.Handler()).Post(mcpPath).
-		ContentType("application/json").Body(raw)
+		ContentType(contentType).Body(raw)
 	if token != "" {
 		req = req.Header("Authorization", "Bearer "+token)
 	}
+	if _, ok := headers["Accept"]; !ok {
+		req = req.Header("Accept", "application/json, text/event-stream")
+	}
 	for k, v := range headers {
-		req = req.Header(k, v)
+		if k != "Content-Type" {
+			req = req.Header(k, v)
+		}
 	}
 
 	res := req.Expect(t).End().Response
@@ -64,7 +74,8 @@ func postMCP(t *testing.T, token string, headers map[string]string, body interfa
 	}
 
 	out := &mcpResponse{Status: res.StatusCode, Header: res.Header, Raw: string(b)}
-	if out.Raw != "" {
+	// Transport-level rejections are plain text. Everything else is JSON.
+	if strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
 		if err := json.Unmarshal([]byte(out.Raw), &out.Body); err != nil {
 			t.Fatalf("response is not a JSON object: %v: %s", err, out.Raw)
 		}
@@ -148,7 +159,10 @@ func callTool(t *testing.T, u *model.User, name string, args interface{}) (bool,
 		t.Fatalf("expected text content, got %v", block)
 	}
 
-	return result["isError"].(bool), block["text"].(string)
+	// The SDK leaves isError out of successful results.
+	isError, _ := result["isError"].(bool)
+
+	return isError, block["text"].(string)
 }
 
 // toolJSON calls a tool that must succeed and decodes its JSON result.
@@ -215,10 +229,10 @@ func restGetLink(t *testing.T, u *model.User, id string, wantStatus int) {
 		Expect(t).Status(wantStatus).End()
 }
 
+// The SDK lists tools sorted by name.
 var mcpToolNames = []string{
-	"get_user", "get_links", "get_link", "create_link", "update_link", "delete_link",
-	"summarize_link", "create_highlight", "update_highlight", "delete_highlight",
-	"create_folder", "update_folder", "delete_folder",
+	"create_folder", "create_highlight", "create_link", "delete_folder", "delete_highlight", "delete_link",
+	"get_link", "get_links", "get_user", "summarize_link", "update_folder", "update_highlight", "update_link",
 }
 
 func TestMCPAuthAndHTTP(t *testing.T) {
@@ -267,7 +281,8 @@ func TestMCPAuthAndHTTP(t *testing.T) {
 		t.Run(tcase.Name, func(t *testing.T) {
 			req := apitest.New(tcase.Name).Handler(testutil.Handler()).Method(tcase.Method).URL(mcpPath)
 			if tcase.Method == http.MethodPost {
-				req = req.ContentType("application/json").Body(ping)
+				req = req.ContentType("application/json").Body(ping).
+					Header("Accept", "application/json, text/event-stream")
 			}
 			if tcase.Token != "" {
 				req = req.Header("Authorization", "Bearer "+tcase.Token)
@@ -292,131 +307,62 @@ func TestMCPAuthAndHTTP(t *testing.T) {
 	}
 }
 
+// The protocol is the SDK's business and is tested there. These tests pin
+// down how the endpoint is configured: stateless, JSON only, tools only.
 func TestMCPTransport(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
 
-	t.Run("errors", func(t *testing.T) {
-		tests := []struct {
-			Name         string
-			Body         string
-			ExpectStatus int
-			ExpectCode   int
-			ExpectID     interface{} // nil means no id in the response
-		}{
-			{"parse error", `{"jsonrpc":"2.0",`, http.StatusBadRequest, -32700, nil},
-			{"batch", `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`, http.StatusBadRequest, -32600, nil},
-			{"wrong jsonrpc version", `{"jsonrpc":"1.0","id":5,"method":"ping"}`, http.StatusBadRequest, -32600, float64(5)},
-			{"missing method", `{"jsonrpc":"2.0","id":6}`, http.StatusBadRequest, -32600, float64(6)},
-			{"null id", `{"jsonrpc":"2.0","id":null,"method":"ping"}`, http.StatusBadRequest, -32600, nil},
-			{"boolean id", `{"jsonrpc":"2.0","id":true,"method":"ping"}`, http.StatusBadRequest, -32600, nil},
-			{"object id", `{"jsonrpc":"2.0","id":{},"method":"ping"}`, http.StatusBadRequest, -32600, nil},
-			{"fractional id", `{"jsonrpc":"2.0","id":1.5,"method":"ping"}`, http.StatusBadRequest, -32600, nil},
-			{"params not an object", `{"jsonrpc":"2.0","id":3,"method":"ping","params":[1]}`,
-				http.StatusBadRequest, -32602, float64(3)},
-		}
-
-		for _, tcase := range tests {
-			t.Run(tcase.Name, func(t *testing.T) {
-				res := postMCP(t, usr.Token, nil, tcase.Body)
-				assertEqual(t, res.Status, tcase.ExpectStatus)
-				code, _ := rpcError(t, res)
-				assertEqual(t, code, tcase.ExpectCode)
-				assertEqual(t, res.Body["jsonrpc"], "2.0")
-				assertEqual(t, res.Body["id"], tcase.ExpectID)
-			})
-		}
-	})
-
 	t.Run("ids are echoed", func(t *testing.T) {
-		for _, id := range []string{`"abc"`, `""`, `7`, `0`, `-1`} {
+		for _, id := range []string{`"abc"`, `7`} {
 			res := postMCP(t, usr.Token, nil, `{"jsonrpc":"2.0","id":`+id+`,"method":"ping"}`)
 			assertEqual(t, res.Status, http.StatusOK)
+			assertEqual(t, res.Header.Get("Content-Type"), "application/json")
 			if !strings.HasPrefix(res.Raw, `{"jsonrpc":"2.0","id":`+id+`,`) {
 				t.Errorf("id %s not echoed verbatim: %s", id, res.Raw)
 			}
 		}
 	})
 
-	t.Run("notifications and client responses get 202 with empty body", func(t *testing.T) {
-		for _, body := range []string{
-			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-			`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`,
-			`{"jsonrpc":"2.0","id":1,"result":{}}`,
-			`{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"x"}}`,
-		} {
-			res := postMCP(t, usr.Token, nil, body)
-			assertEqual(t, res.Status, http.StatusAccepted)
-			assertEqual(t, res.Raw, "")
-		}
-	})
-
-	t.Run("unsupported version header is rejected for every kind of message", func(t *testing.T) {
-		headers := map[string]string{"MCP-Protocol-Version": "1999-01-01"}
-		for _, body := range []string{
-			`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-			`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`,
-			`{"jsonrpc":"2.0","id":1,"result":{}}`,
-		} {
-			res := postMCP(t, usr.Token, headers, body)
-			assertEqual(t, res.Status, http.StatusBadRequest)
-			code, _ := rpcError(t, res)
-			assertEqual(t, code, -32022)
-		}
-
-		res := postMCP(t, usr.Token, map[string]string{"MCP-Protocol-Version": "2025-11-25"},
-			`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	t.Run("notifications get 202 with empty body", func(t *testing.T) {
+		res := postMCP(t, usr.Token, nil, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 		assertEqual(t, res.Status, http.StatusAccepted)
+		assertEqual(t, res.Raw, "")
 	})
 
-	t.Run("client responses are rejected in the modern era", func(t *testing.T) {
-		res := postMCP(t, usr.Token, map[string]string{"MCP-Protocol-Version": mcpModernVersion},
-			`{"jsonrpc":"2.0","id":1,"result":{}}`)
-		assertEqual(t, res.Status, http.StatusBadRequest)
-		code, _ := rpcError(t, res)
-		assertEqual(t, code, -32600)
-	})
+	t.Run("malformed requests", func(t *testing.T) {
+		tests := []struct {
+			Name         string
+			Headers      map[string]string
+			Body         string
+			ExpectStatus int
+		}{
+			{"parse error", nil, `{"jsonrpc":"2.0",`, http.StatusBadRequest},
+			{"wrong jsonrpc version", nil, `{"jsonrpc":"1.0","id":5,"method":"ping"}`, http.StatusBadRequest},
+			{"unsupported version header", map[string]string{"MCP-Protocol-Version": "1999-01-01"},
+				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusBadRequest},
+			{"content type", map[string]string{"Content-Type": "text/plain"},
+				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusUnsupportedMediaType},
+			{"accept without event stream", map[string]string{"Accept": "application/json"},
+				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusBadRequest},
+			{"body too large", nil,
+				`{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("a", 4<<20) + `"}}`,
+				http.StatusRequestEntityTooLarge},
+		}
 
-	t.Run("tools/list rejects cursors", func(t *testing.T) {
-		res := postMCP(t, usr.Token, nil, rpc(1, "tools/list", obj{"cursor": "bogus"}))
-		assertEqual(t, res.Status, http.StatusOK)
-		code, _ := rpcError(t, res)
-		assertEqual(t, code, -32602)
-
-		res = postMCP(t, usr.Token, modernHeaders("tools/list", ""),
-			rpc(1, "tools/list", modernParams(obj{"cursor": "bogus"})))
-		code, _ = rpcError(t, res)
-		assertEqual(t, code, -32602)
-	})
-
-	t.Run("modern tools/call without a name or Mcp-Name is a header mismatch", func(t *testing.T) {
-		res := postMCP(t, usr.Token, modernHeaders("tools/call", ""), rpc(1, "tools/call", modernParams(nil)))
-		assertEqual(t, res.Status, http.StatusBadRequest)
-		code, _ := rpcError(t, res)
-		assertEqual(t, code, -32020)
-	})
-
-	t.Run("content type", func(t *testing.T) {
-		apitest.New().Handler(testutil.Handler()).Post(mcpPath).
-			Header("Authorization", "Bearer "+usr.Token).
-			ContentType("text/plain").Body(`{"jsonrpc":"2.0","id":1,"method":"ping"}`).
-			Expect(t).Status(http.StatusUnsupportedMediaType).
-			Assert(jsonpath.Equal("$.error.code", float64(-32600))).End()
-
-		apitest.New().Handler(testutil.Handler()).Post(mcpPath).
-			Header("Authorization", "Bearer "+usr.Token).
-			ContentType("application/json; charset=utf-8").Body(`{"jsonrpc":"2.0","id":1,"method":"ping"}`).
-			Expect(t).Status(http.StatusOK).Header("Content-Type", "application/json").End()
-	})
-
-	t.Run("body too large", func(t *testing.T) {
-		big := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("a", 4<<20) + `"}}`
-		res := postMCP(t, usr.Token, nil, big)
-		assertEqual(t, res.Status, http.StatusRequestEntityTooLarge)
+		for _, tcase := range tests {
+			t.Run(tcase.Name, func(t *testing.T) {
+				assertEqual(t, postMCP(t, usr.Token, tcase.Headers, tcase.Body).Status, tcase.ExpectStatus)
+			})
+		}
 	})
 
 	t.Run("stateless: no session id", func(t *testing.T) {
-		res := postMCP(t, usr.Token, nil, rpc(1, "initialize", obj{"protocolVersion": "2025-11-25"}))
+		res := postMCP(t, usr.Token, nil, rpc(1, "initialize", obj{
+			"protocolVersion": "2025-11-25", "capabilities": obj{},
+			"clientInfo": obj{"name": "test", "version": "1"},
+		}))
+		assertEqual(t, res.Status, http.StatusOK)
 		assertEqual(t, res.Header.Get("Mcp-Session-Id"), "")
 	})
 }
@@ -427,11 +373,11 @@ func TestMCPLegacyEra(t *testing.T) {
 
 	t.Run("initialize", func(t *testing.T) {
 		tests := []struct{ Requested, Expect string }{
+			{"2025-11-25", "2025-11-25"},
 			{"2025-06-18", "2025-06-18"},
 			{"2025-03-26", "2025-03-26"},
-			{"2025-11-25", "2025-11-25"},
+			{"2024-11-05", "2024-11-05"},
 			{"1999-01-01", "2025-11-25"},
-			{mcpModernVersion, "2025-11-25"},
 		}
 		for _, tcase := range tests {
 			res := rpcResult(t, postMCP(t, usr.Token, nil, rpc(1, "initialize", obj{
@@ -442,9 +388,6 @@ func TestMCPLegacyEra(t *testing.T) {
 			assertEqual(t, res["serverInfo"], obj{"name": "linksort", "title": "Linksort", "version": "1.0.0"})
 			assertEqual(t, res["capabilities"], obj{"tools": obj{}})
 			assertContains(t, res["instructions"].(string), "get_links")
-			if _, ok := res["resultType"]; ok {
-				t.Error("legacy results must not have resultType")
-			}
 		}
 	})
 
@@ -469,49 +412,28 @@ func TestMCPLegacyEra(t *testing.T) {
 				t.Errorf("%s: missing title or description", tl["name"])
 			}
 
+			// Hints that are false are left out, except for the two that
+			// default to true.
 			ann := tl["annotations"].(obj)
-			for _, k := range []string{"title", "readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"} {
+			hint := func(k string) bool { v, _ := ann[k].(bool); return v }
+			for _, k := range []string{"title", "destructiveHint", "openWorldHint"} {
 				if _, ok := ann[k]; !ok {
 					t.Errorf("%s: annotations lack %q", tl["name"], k)
 				}
 			}
 
-			switch tl["name"] {
-			case "get_user", "get_links", "get_link":
-				assertEqual(t, ann["readOnlyHint"], true)
-				assertEqual(t, ann["destructiveHint"], false)
-			case "delete_link", "delete_folder":
-				assertEqual(t, ann["readOnlyHint"], false)
-				assertEqual(t, ann["destructiveHint"], true)
-			case "create_link":
-				assertEqual(t, ann["openWorldHint"], true)
-			}
+			name := tl["name"].(string)
+			assertEqual(t, hint("readOnlyHint"), strings.HasPrefix(name, "get_"))
+			assertEqual(t, hint("destructiveHint"),
+				strings.HasPrefix(name, "update_") || strings.HasPrefix(name, "delete_"))
+			assertEqual(t, hint("idempotentHint"), !strings.HasPrefix(name, "create_"))
+			assertEqual(t, hint("openWorldHint"), name == "create_link")
 		}
 		assertEqual(t, names, mcpToolNames)
 	})
 
 	t.Run("unknown method", func(t *testing.T) {
-		res := postMCP(t, usr.Token, nil, rpc(1, "resources/list", nil))
-		assertEqual(t, res.Status, http.StatusOK)
-		code, _ := rpcError(t, res)
-		assertEqual(t, code, -32601)
-		assertEqual(t, res.Body["id"], float64(1))
-	})
-
-	t.Run("protocol version header", func(t *testing.T) {
-		res := postMCP(t, usr.Token, map[string]string{"MCP-Protocol-Version": "2024-11-05"}, rpc(1, "ping", nil))
-		assertEqual(t, res.Status, http.StatusBadRequest)
-		code, _ := rpcError(t, res)
-		assertEqual(t, code, -32022)
-		data := res.Body["error"].(obj)["data"].(obj)
-		assertEqual(t, data["requested"], "2024-11-05")
-		assertEqual(t, data["supported"], []interface{}{mcpModernVersion, "2025-11-25", "2025-06-18", "2025-03-26"})
-
-		// The modern version needs the per-request metadata.
-		res = postMCP(t, usr.Token, map[string]string{"MCP-Protocol-Version": mcpModernVersion}, rpc(1, "ping", nil))
-		assertEqual(t, res.Status, http.StatusBadRequest)
-		code, _ = rpcError(t, res)
-		assertEqual(t, code, -32602)
+		assertEqual(t, postMCP(t, usr.Token, nil, rpc(1, "links/steal", nil)).Status, http.StatusBadRequest)
 	})
 }
 
@@ -530,7 +452,7 @@ func TestMCPModernEra(t *testing.T) {
 		res := rpcResult(t, postMCP(t, usr.Token, modernHeaders("server/discover", ""),
 			rpc(1, "server/discover", modernParams(nil))))
 		assertModernResult(t, res)
-		assertEqual(t, res["supportedVersions"], []interface{}{mcpModernVersion, "2025-11-25", "2025-06-18", "2025-03-26"})
+		assertEqual(t, res["supportedVersions"].([]interface{})[0], mcpModernVersion)
 		assertEqual(t, res["capabilities"], obj{"tools": obj{}})
 		assertEqual(t, res["cacheScope"], "public")
 		if res["ttlMs"].(float64) <= 0 {
@@ -551,79 +473,42 @@ func TestMCPModernEra(t *testing.T) {
 	})
 
 	t.Run("tools/call", func(t *testing.T) {
-		for _, name := range []string{"get_user", "=?base64?Z2V0X3VzZXI=?="} {
-			res := rpcResult(t, postMCP(t, usr.Token, modernHeaders("tools/call", name),
-				rpc("a", "tools/call", modernParams(obj{"name": "get_user", "arguments": obj{}}))))
-			assertModernResult(t, res)
-			assertEqual(t, res["isError"], false)
-			assertContains(t, res["content"].([]interface{})[0].(obj)["text"].(string), usr.Email)
-		}
+		res := rpcResult(t, postMCP(t, usr.Token, modernHeaders("tools/call", "get_user"),
+			rpc("a", "tools/call", modernParams(obj{"name": "get_user", "arguments": obj{}}))))
+		assertModernResult(t, res)
+		assertEqual(t, res["isError"], nil)
+		assertContains(t, res["content"].([]interface{})[0].(obj)["text"].(string), usr.Email)
+
+		// Failures are reported the same way in this era.
+		res = rpcResult(t, postMCP(t, usr.Token, modernHeaders("tools/call", "get_link"),
+			rpc("b", "tools/call", modernParams(obj{"name": "get_link", "arguments": obj{}}))))
+		assertModernResult(t, res)
+		assertEqual(t, res["isError"], true)
 	})
 
-	t.Run("errors", func(t *testing.T) {
-		call := modernParams(obj{"name": "get_user", "arguments": obj{}})
-		without := func(h map[string]string, key string) map[string]string {
-			delete(h, key)
-			return h
-		}
-		with := func(h map[string]string, key, val string) map[string]string {
-			h[key] = val
-			return h
-		}
+	t.Run("unknown method", func(t *testing.T) {
+		res := postMCP(t, usr.Token, modernHeaders("links/steal", ""), rpc(1, "links/steal", modernParams(nil)))
+		assertEqual(t, res.Status, http.StatusNotFound)
+		code, _ := rpcError(t, res)
+		assertEqual(t, code, -32601)
+		assertEqual(t, res.Body["id"], float64(1))
+	})
 
-		tests := []struct {
-			Name         string
-			Headers      map[string]string
-			Body         obj
-			ExpectStatus int
-			ExpectCode   int
-		}{
-			{"missing Mcp-Method", without(modernHeaders("tools/call", "get_user"), "Mcp-Method"),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"mismatched Mcp-Method", modernHeaders("tools/list", "get_user"),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"missing MCP-Protocol-Version", without(modernHeaders("tools/call", "get_user"), "MCP-Protocol-Version"),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"mismatched MCP-Protocol-Version", with(modernHeaders("tools/call", "get_user"), "MCP-Protocol-Version", "2025-11-25"),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"missing Mcp-Name", modernHeaders("tools/call", ""),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"mismatched Mcp-Name", modernHeaders("tools/call", "get_links"),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"malformed base64 Mcp-Name", modernHeaders("tools/call", "=?base64?!!!?="),
-				rpc(1, "tools/call", call), http.StatusBadRequest, -32020},
-			{"unsupported version", with(modernHeaders("ping", ""), "MCP-Protocol-Version", "2099-01-01"),
-				rpc(1, "ping", obj{"_meta": obj{
-					"io.modelcontextprotocol/protocolVersion":    "2099-01-01",
-					"io.modelcontextprotocol/clientCapabilities": obj{},
-				}}), http.StatusBadRequest, -32022},
-			{"missing clientCapabilities", modernHeaders("tools/list", ""),
-				rpc(1, "tools/list", obj{"_meta": obj{"io.modelcontextprotocol/protocolVersion": mcpModernVersion}}),
-				http.StatusBadRequest, -32602},
-			{"clientCapabilities not an object", modernHeaders("tools/list", ""),
-				rpc(1, "tools/list", obj{"_meta": obj{
-					"io.modelcontextprotocol/protocolVersion":    mcpModernVersion,
-					"io.modelcontextprotocol/clientCapabilities": "all",
-				}}), http.StatusBadRequest, -32602},
-			{"unknown method", modernHeaders("resources/list", ""),
-				rpc(1, "resources/list", modernParams(nil)), http.StatusNotFound, -32601},
-			{"ping is not a modern method", modernHeaders("ping", ""),
-				rpc(1, "ping", modernParams(nil)), http.StatusNotFound, -32601},
-		}
+	t.Run("headers must match the body", func(t *testing.T) {
+		call := rpc(1, "tools/call", modernParams(obj{"name": "get_user", "arguments": obj{}}))
 
-		for _, tcase := range tests {
-			t.Run(tcase.Name, func(t *testing.T) {
-				res := postMCP(t, usr.Token, tcase.Headers, tcase.Body)
-				assertEqual(t, res.Status, tcase.ExpectStatus)
+		for name, headers := range map[string]map[string]string{
+			"mismatched Mcp-Method": modernHeaders("tools/list", "get_user"),
+			"mismatched Mcp-Name":   modernHeaders("tools/call", "get_links"),
+			"missing Mcp-Name":      modernHeaders("tools/call", ""),
+		} {
+			t.Run(name, func(t *testing.T) {
+				res := postMCP(t, usr.Token, headers, call)
+				assertEqual(t, res.Status, http.StatusBadRequest)
 				code, _ := rpcError(t, res)
-				assertEqual(t, code, tcase.ExpectCode)
-				assertEqual(t, res.Body["id"], float64(1))
+				assertEqual(t, code, -32020)
 			})
 		}
-
-		// The unsupported-version error lists what is supported.
-		res := postMCP(t, usr.Token, tests[7].Headers, tests[7].Body)
-		assertEqual(t, res.Body["error"].(obj)["data"].(obj)["requested"], "2099-01-01")
 	})
 }
 
@@ -631,28 +516,18 @@ func TestMCPToolCallErrors(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
 
-	tests := []struct {
-		Name   string
-		Params interface{}
-	}{
-		{"unknown tool", obj{"name": "drop_database", "arguments": obj{}}},
-		{"missing name", obj{"arguments": obj{}}},
-		{"name not a string", obj{"name": 5}},
-		{"arguments not an object", obj{"name": "get_user", "arguments": []interface{}{}}},
-		{"arguments a string", obj{"name": "get_user", "arguments": "x"}},
-	}
+	t.Run("unknown tool is a protocol error", func(t *testing.T) {
+		res := postMCP(t, usr.Token, nil, rpc(1, "tools/call", obj{"name": "drop_database", "arguments": obj{}}))
+		assertEqual(t, res.Status, http.StatusOK)
+		code, msg := rpcError(t, res)
+		assertEqual(t, code, -32602)
+		assertContains(t, msg, "drop_database")
+	})
 
-	for _, tcase := range tests {
-		t.Run(tcase.Name, func(t *testing.T) {
-			res := postMCP(t, usr.Token, nil, rpc(1, "tools/call", tcase.Params))
-			assertEqual(t, res.Status, http.StatusOK)
-			code, msg := rpcError(t, res)
-			assertEqual(t, code, -32602)
-			if tcase.Name == "unknown tool" {
-				assertEqual(t, msg, "Unknown tool: drop_database")
-			}
-		})
-	}
+	t.Run("arguments must be an object", func(t *testing.T) {
+		assertEqual(t, toolError(t, usr, "get_user", []interface{}{}), "The arguments must be an object.")
+		assertEqual(t, toolError(t, usr, "get_user", "x"), "The arguments must be an object.")
+	})
 
 	t.Run("unknown and wrong-typed arguments", func(t *testing.T) {
 		assertEqual(t, toolError(t, usr, "get_user", obj{"foo": 1}), `Unknown argument "foo".`)
@@ -670,7 +545,7 @@ func TestMCPToolCallErrors(t *testing.T) {
 
 	t.Run("null arguments are treated as empty", func(t *testing.T) {
 		res := rpcResult(t, postMCP(t, usr.Token, nil, rpc(1, "tools/call", obj{"name": "get_user", "arguments": nil})))
-		assertEqual(t, res["isError"], false)
+		assertEqual(t, res["isError"], nil)
 	})
 }
 

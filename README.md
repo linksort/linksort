@@ -123,14 +123,15 @@ When running locally the URL is `http://localhost:8080/api/mcp`. To poke at it w
 ```bash
 curl -s http://localhost:8080/api/mcp \
   -H "Authorization: Bearer $LINKSORT_TOKEN" -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_links","arguments":{"search":"mongodb"}}}'
 ```
 
 - **Tools**: each tool wraps one REST operation and goes through the same controllers and validation: `get_user` (profile, folder tree and tags; the API token is left out), `get_links`, `get_link`, `create_link`, `update_link`, `delete_link`, `summarize_link`, `create_highlight`, `update_highlight`, `delete_highlight`, `create_folder`, `update_folder`, `delete_folder`. Results are JSON in a text content block. `create_link` takes only the URL, since the analyzer derives everything else from the page. `get_link` returns the article text in windows (`corpusOffset`/`corpusLimit`, 30,000 characters by default) because a whole corpus is larger than most clients accept. Account management, sessions, conversations and imports are deliberately not exposed.
 - **Errors**: invalid arguments, missing resources and other client errors come back as tool results with `isError: true` and the same messages the REST API gives, so that the model can correct itself. Unknown tools and malformed requests are JSON-RPC errors.
-- **Protocol**: the server is stateless: one JSON response per request, no sessions and no SSE streams (`GET` and `DELETE` return 405). It serves both the stateless `2026-07-28` revision (per-request `_meta`, `server/discover`, validated `Mcp-Method`/`Mcp-Name` headers) and the earlier `initialize`-based revisions (`2025-03-26` through `2025-11-25`) on the same endpoint.
-- **Browsers**: only the bearer token is accepted; session cookies are ignored, so the endpoint needs no CSRF token. Requests with an `Origin` header are rejected with 403 unless they come from the same origin, a browser extension or a page on localhost (for tools like the MCP Inspector).
-- **Code**: `handler/mcp/mcp.go` (transport and protocol), `handler/mcp/tools.go` (tool definitions and implementations), `integ/mcp_test.go` (tests).
+- **Protocol**: the protocol layer is the official [Go SDK](https://github.com/modelcontextprotocol/go-sdk), run statelessly: one JSON response per request, no sessions and no SSE streams (`GET` and `DELETE` return 405). It serves both the stateless `2026-07-28` revision (per-request `_meta`, `server/discover`, validated `Mcp-Method`/`Mcp-Name` headers) and the earlier `initialize`-based revisions (`2024-11-05` through `2025-11-25`) on the same endpoint. Requests must send `Accept: application/json, text/event-stream`, as MCP clients do.
+- **Browsers**: only the bearer token is accepted; session cookies are ignored, so the endpoint needs no CSRF token. Requests with an `Origin` header are rejected with 403 unless they come from the same origin, a browser extension or a page on localhost (for tools like the MCP Inspector). The SDK also rejects, with 403, requests that reach the server over a loopback address with a `Host` header that is not a loopback name. That is its DNS rebinding protection; it matters if you put a tunnel or a reverse proxy on the same machine in front of the server without rewriting `Host` (see `DisableLocalhostProtection` in `handler/mcp/mcp.go`).
+- **Code**: `handler/mcp/mcp.go` (SDK wiring, auth and origin checks), `handler/mcp/tools.go` (tool definitions and implementations), `integ/mcp_test.go` (tests).
 
 ## Notes and Highlights
 

@@ -6,7 +6,7 @@ jobs:
   test:
     working_directory: ~/repo
     docker:
-      - image: cimg/go:1.22
+      - image: cimg/go:1.25
       # Official MongoDB image run as a single-member replica set (the tests
       # use transactions, which need one). Same major version as
       # docker/mongo.Dockerfile. The set is initiated by .circleci/rsinit.go.

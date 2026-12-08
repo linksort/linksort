@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/linksort/linksort/errors"
 	"github.com/linksort/linksort/handler/folder"
 	"github.com/linksort/linksort/handler/link"
@@ -39,23 +41,9 @@ const (
 // corresponds to one operation of the REST API and goes through the same
 // controllers, with its arguments validated by the same rules.
 type tool struct {
-	Name        string                 `json:"name"`
-	Title       string                 `json:"title"`
-	Description string                 `json:"description"`
-	InputSchema map[string]interface{} `json:"inputSchema"`
-	Annotations *annotations           `json:"annotations"`
+	*sdk.Tool
 
 	call func(ctx context.Context, s *config, u *model.User, args json.RawMessage) (interface{}, error)
-}
-
-// annotations are hints that clients use to decide, for example, whether to
-// ask the user for confirmation before calling a tool.
-type annotations struct {
-	Title           string `json:"title"`
-	ReadOnlyHint    bool   `json:"readOnlyHint"`
-	DestructiveHint bool   `json:"destructiveHint"`
-	IdempotentHint  bool   `json:"idempotentHint"`
-	OpenWorldHint   bool   `json:"openWorldHint"`
 }
 
 type hint int
@@ -76,16 +64,25 @@ func newTool(
 	inputSchema map[string]interface{},
 	call func(context.Context, *config, *model.User, json.RawMessage) (interface{}, error),
 ) *tool {
+	destructive := h == _changes
+	// Tools work on the user's library only, unless they say otherwise.
+	openWorld := false
+
 	return &tool{
-		Name:        name,
-		Title:       title,
-		Description: description,
-		InputSchema: inputSchema,
-		Annotations: &annotations{
-			Title:           title,
-			ReadOnlyHint:    h == _reads,
-			DestructiveHint: h == _changes,
-			IdempotentHint:  h != _adds,
+		Tool: &sdk.Tool{
+			Name:        name,
+			Title:       title,
+			Description: description,
+			InputSchema: inputSchema,
+			// These are hints that clients use to decide, for example,
+			// whether to ask the user for confirmation before a call.
+			Annotations: &sdk.ToolAnnotations{
+				Title:           title,
+				ReadOnlyHint:    h == _reads,
+				DestructiveHint: &destructive,
+				IdempotentHint:  h != _adds,
+				OpenWorldHint:   &openWorld,
+			},
 		},
 		call: call,
 	}
@@ -108,7 +105,7 @@ func newTools() []*tool {
 		}),
 		createLink)
 	// Saving a link makes Linksort fetch a URL from the open web.
-	createLink.Annotations.OpenWorldHint = true
+	*createLink.Annotations.OpenWorldHint = true
 
 	summarizeLink := newTool("summarize_link", "Summarize a link",
 		"Generate an AI summary of a link's article text and save it on the link. Only links that are "+
