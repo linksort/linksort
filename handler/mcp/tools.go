@@ -40,7 +40,7 @@ const (
 type tool struct {
 	*sdk.Tool
 
-	call func(ctx context.Context, s *config, u *model.User, args json.RawMessage) (interface{}, error)
+	call func(ctx context.Context, s *config, u *model.User, args json.RawMessage) (result, error)
 }
 
 type hint int
@@ -55,11 +55,13 @@ const (
 	_changes
 )
 
-func newTool(
+// newTool defines a tool. Its arguments are decoded into an A and validated
+// before call is invoked.
+func newTool[A any](
 	name, title, description string,
 	h hint,
 	inputSchema map[string]interface{},
-	call func(context.Context, *config, *model.User, json.RawMessage) (interface{}, error),
+	call func(context.Context, *config, *model.User, *A) (result, error),
 ) *tool {
 	destructive := h == _changes
 	// Tools work on the user's library only, unless they say otherwise.
@@ -81,8 +83,29 @@ func newTool(
 				OpenWorldHint:   &openWorld,
 			},
 		},
-		call: call,
+		call: func(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (result, error) {
+			args := new(A)
+			if err := bind(raw, args); err != nil {
+				return nil, err
+			}
+
+			return call(ctx, s, u, args)
+		},
 	}
+}
+
+// openWorld marks a tool that reaches beyond the user's library.
+func (t *tool) openWorld() *tool {
+	*t.Annotations.OpenWorldHint = true
+
+	return t
+}
+
+// idempotent marks a tool that adds something, but only the first time.
+func (t *tool) idempotent() *tool {
+	t.Annotations.IdempotentHint = true
+
+	return t
 }
 
 // newTools returns every tool the server offers, in the order they are
@@ -92,27 +115,7 @@ func newTools() []*tool {
 	highlightID := str("The ID of the highlight, as found in the link's 'highlights'.", "pattern", model.UUIDPattern)
 	folderID := str("The ID of the folder, as found in the 'folderTree' returned by get_user.", "pattern", model.UUIDPattern)
 
-	createLink := newTool("create_link", "Save a link",
-		"Save a new link to the user's library. Linksort fetches the page and fills in the title, "+
-			"description, image and article text itself. Returns the new link. To file it in a folder, "+
-			"tag it, add a note or correct its title or description, follow up with update_link.",
-		_adds,
-		object([]string{"url"}, props{
-			"url": str("The URL to save. Must start with http:// or https://.", "maxLength", 2048),
-		}),
-		createLink)
-	// Saving a link makes Linksort fetch a URL from the open web.
-	*createLink.Annotations.OpenWorldHint = true
-
-	summarizeLink := newTool("summarize_link", "Summarize a link",
-		"Generate an AI summary of a link's article text and save it on the link. Only links that are "+
-			"articles with text can be summarized. If the link already has a summary, the existing one is "+
-			"returned. Returns the link with its 'summary'.",
-		_adds,
-		object([]string{"linkId"}, props{"linkId": linkID}),
-		summarizeLink)
-	// A link is only ever summarized once.
-	summarizeLink.Annotations.IdempotentHint = true
+	linkOnly := object([]string{"linkId"}, props{"linkId": linkID})
 
 	return []*tool{
 		newTool("get_user", "Get user, folders and tags",
@@ -170,7 +173,16 @@ func newTools() []*tool {
 			}),
 			getLink),
 
-		createLink,
+		// Saving a link makes Linksort fetch a URL from the open web.
+		newTool("create_link", "Save a link",
+			"Save a new link to the user's library. Linksort fetches the page and fills in the title, "+
+				"description, image and article text itself. Returns the new link. To file it in a folder, "+
+				"tag it, add a note or correct its title or description, follow up with update_link.",
+			_adds,
+			object([]string{"url"}, props{
+				"url": str("The URL to save. Must start with http:// or https://.", "maxLength", 2048),
+			}),
+			createLink).openWorld(),
 
 		newTool("update_link", "Update a link",
 			"Update a saved link. Only the fields that are given are changed. Use this to edit a link's "+
@@ -203,11 +215,14 @@ func newTools() []*tool {
 		newTool("delete_link", "Delete a link",
 			"Permanently delete a link from the user's library, along with its note and highlights. "+
 				"This cannot be undone.",
-			_changes,
-			object([]string{"linkId"}, props{"linkId": linkID}),
-			deleteLink),
+			_changes, linkOnly, deleteLink),
 
-		summarizeLink,
+		// A link is only ever summarized once.
+		newTool("summarize_link", "Summarize a link",
+			"Generate an AI summary of a link's article text and save it on the link. Only links that are "+
+				"articles with text can be summarized. If the link already has a summary, the existing one is "+
+				"returned. Returns the link with its 'summary'.",
+			_adds, linkOnly, summarizeLink).idempotent(),
 
 		newTool("add_link_to_folder", "Add a link to a folder",
 			"Move a link into a folder. A link is in at most one folder at a time, so this takes it out of "+
@@ -218,9 +233,7 @@ func newTools() []*tool {
 
 		newTool("remove_link_from_folder", "Remove a link from its folder",
 			"Take a link out of the folder it is in. The link itself is kept. Returns the updated link.",
-			_changes,
-			object([]string{"linkId"}, props{"linkId": linkID}),
-			removeLinkFromFolder),
+			_changes, linkOnly, removeLinkFromFolder),
 
 		newTool("create_highlight", "Highlight a passage",
 			"Highlight a passage of a link's article text on the user's behalf, optionally with a note "+
@@ -398,17 +411,32 @@ type folderView struct {
 
 // Tool implementations.
 
-func getUser(_ context.Context, _ *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	if err := bind(raw, new(struct{})); err != nil {
+// result is what a tool returns: an object that is sent to the client as
+// JSON.
+type result map[string]interface{}
+
+// linkResult is the result of the tools that return one link.
+func linkResult(l *model.Link, err error) (result, error) {
+	if err != nil {
 		return nil, err
 	}
 
+	return result{"link": &linkView{Link: l}}, nil
+}
+
+// invalid is the error for arguments that a struct's validate tags cannot
+// rule out. The key is the name of the offending argument, or "message".
+func invalid(key, message string) error {
+	return errors.E(errors.Op("mcp.invalid"), errors.Str(message), http.StatusBadRequest, errors.M{key: message})
+}
+
+func getUser(_ context.Context, _ *config, u *model.User, _ *struct{}) (result, error) {
 	userTags := u.UserTags
 	if userTags == nil {
 		userTags = model.UserTags{}
 	}
 
-	return map[string]interface{}{"user": &userView{
+	return result{"user": &userView{
 		ID:         u.ID,
 		Email:      u.Email,
 		FirstName:  u.FirstName,
@@ -431,12 +459,7 @@ type getLinksArgs struct {
 	Size      int    `json:"size" validate:"min=0,max=100"`
 }
 
-func getLinks(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(getLinksArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func getLinks(ctx context.Context, s *config, u *model.User, args *getLinksArgs) (result, error) {
 	req := &link.GetLinksRequest{
 		Search:     args.Search,
 		FolderID:   args.FolderID,
@@ -473,11 +496,7 @@ func getLinks(ctx context.Context, s *config, u *model.User, raw json.RawMessage
 		items[i] = &linkListItem{Link: l, Highlights: highlights}
 	}
 
-	return map[string]interface{}{
-		"links": items,
-		"page":  req.Pagination.Page,
-		"size":  req.Pagination.Limit(),
-	}, nil
+	return result{"links": items, "page": req.Pagination.Page, "size": req.Pagination.Limit()}, nil
 }
 
 type getLinkArgs struct {
@@ -486,12 +505,7 @@ type getLinkArgs struct {
 	CorpusLimit  *int   `json:"corpusLimit" validate:"omitempty,min=0,max=100000"`
 }
 
-func getLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(getLinkArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func getLink(ctx context.Context, s *config, u *model.User, args *getLinkArgs) (result, error) {
 	l, err := s.LinkController.GetLink(ctx, u, args.LinkID)
 	if err != nil {
 		return nil, err
@@ -502,10 +516,7 @@ func getLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage)
 		limit = *args.CorpusLimit
 	}
 
-	return map[string]interface{}{
-		"link":   &linkView{Link: l},
-		"corpus": newCorpusView(l.Corpus, args.CorpusOffset, limit),
-	}, nil
+	return result{"link": &linkView{Link: l}, "corpus": newCorpusView(l.Corpus, args.CorpusOffset, limit)}, nil
 }
 
 // newCorpusView returns the window of the corpus that starts at the given
@@ -538,27 +549,17 @@ func newCorpusView(corpus string, offset, limit int) *corpusView {
 	return view
 }
 
+// createLinkArgs is link.CreateLinkRequest without the title, description,
+// favicon, image, site and corpus: the analyzer derives all of those from
+// the page and ignores what it is given, so the tool does not offer them.
 type createLinkArgs struct {
 	URL string `json:"url" validate:"required,url,startswith=http,max=2048"`
 }
 
-func createLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	// The REST API also takes a title, description, favicon, image, site and
-	// corpus here, but the analyzer derives all of those from the page and
-	// ignores what it is given, so the tool does not offer them.
-	args := new(createLinkArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
+func createLink(ctx context.Context, s *config, u *model.User, args *createLinkArgs) (result, error) {
+	l, _, err := s.LinkController.CreateLink(ctx, u, &link.CreateLinkRequest{URL: html.UnescapeString(args.URL)})
 
-	req := &link.CreateLinkRequest{URL: html.UnescapeString(args.URL)}
-
-	l, _, err := s.LinkController.CreateLink(ctx, u, req)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+	return linkResult(l, err)
 }
 
 type updateLinkArgs struct {
@@ -566,63 +567,33 @@ type updateLinkArgs struct {
 	link.UpdateLinkRequest
 }
 
-func updateLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(updateLinkArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func updateLink(ctx context.Context, s *config, u *model.User, args *updateLinkArgs) (result, error) {
 	if tag, found := args.InvalidUserTag(); found {
-		return nil, errors.E(
-			errors.Op("mcp.updateLink"),
-			errors.Str("invalid tag"),
-			http.StatusBadRequest,
-			errors.M{"userTags": fmt.Sprintf(
-				"%q is not a valid tag. Tags are made of lowercase letters and digits, "+
-					"with single dashes as separators.", tag)},
-		)
+		return nil, invalid("userTags", fmt.Sprintf("%q is not a valid tag. Tags are made of lowercase letters "+
+			"and digits, with single dashes as separators.", tag))
 	}
 
-	req := &args.UpdateLinkRequest
-	req.ID = args.LinkID
+	args.ID = args.LinkID
 
-	l, _, err := s.LinkController.UpdateLink(ctx, u, req)
-	if err != nil {
-		return nil, err
-	}
+	l, _, err := s.LinkController.UpdateLink(ctx, u, &args.UpdateLinkRequest)
 
-	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+	return linkResult(l, err)
 }
 
 type linkArgs struct {
 	LinkID string `json:"linkId" validate:"required"`
 }
 
-func deleteLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(linkArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func deleteLink(ctx context.Context, s *config, u *model.User, args *linkArgs) (result, error) {
 	if _, err := s.LinkController.DeleteLink(ctx, u, args.LinkID); err != nil {
 		return nil, err
 	}
 
-	return map[string]interface{}{"deleted": true, "linkId": args.LinkID}, nil
+	return result{"deleted": true, "linkId": args.LinkID}, nil
 }
 
-func summarizeLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(linkArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
-	l, err := s.LinkController.SummarizeLink(ctx, u, args.LinkID)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+func summarizeLink(ctx context.Context, s *config, u *model.User, args *linkArgs) (result, error) {
+	return linkResult(s.LinkController.SummarizeLink(ctx, u, args.LinkID))
 }
 
 type addLinkToFolderArgs struct {
@@ -630,33 +601,20 @@ type addLinkToFolderArgs struct {
 	FolderID string `json:"folderId" validate:"required,uuid"`
 }
 
-func addLinkToFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(addLinkToFolderArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func addLinkToFolder(ctx context.Context, s *config, u *model.User, args *addLinkToFolderArgs) (result, error) {
 	return moveLink(ctx, s, u, args.LinkID, args.FolderID)
 }
 
-func removeLinkFromFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(linkArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func removeLinkFromFolder(ctx context.Context, s *config, u *model.User, args *linkArgs) (result, error) {
 	return moveLink(ctx, s, u, args.LinkID, model.RootFolderID)
 }
 
 // moveLink files a link in the given folder, which is "root" for links that
 // are in no folder.
-func moveLink(ctx context.Context, s *config, u *model.User, linkID, folderID string) (interface{}, error) {
+func moveLink(ctx context.Context, s *config, u *model.User, linkID, folderID string) (result, error) {
 	l, _, err := s.LinkController.UpdateLink(ctx, u, &link.UpdateLinkRequest{ID: linkID, FolderID: &folderID})
-	if err != nil {
-		return nil, err
-	}
 
-	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+	return linkResult(l, err)
 }
 
 type createHighlightArgs struct {
@@ -664,28 +622,22 @@ type createHighlightArgs struct {
 	link.CreateHighlightRequest
 }
 
-func createHighlight(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(createHighlightArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
+func createHighlight(ctx context.Context, s *config, u *model.User, args *createHighlightArgs) (result, error) {
+	args.CreateHighlightRequest.LinkID = args.LinkID
 
-	req := &args.CreateHighlightRequest
-	req.LinkID = args.LinkID
-
-	l, err := s.LinkController.CreateHighlight(ctx, u, req)
+	l, err := s.LinkController.CreateHighlight(ctx, u, &args.CreateHighlightRequest)
 	if err != nil {
 		return nil, err
 	}
 
-	result := map[string]interface{}{"link": &linkView{Link: l}}
+	res := result{"link": &linkView{Link: l}}
 
 	// New highlights are appended, so the one just created is the last.
 	if n := len(l.Highlights); n > 0 {
-		result["highlight"] = l.Highlights[n-1]
+		res["highlight"] = l.Highlights[n-1]
 	}
 
-	return result, nil
+	return res, nil
 }
 
 type updateHighlightArgs struct {
@@ -694,29 +646,16 @@ type updateHighlightArgs struct {
 	link.UpdateHighlightRequest
 }
 
-func updateHighlight(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(updateHighlightArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func updateHighlight(ctx context.Context, s *config, u *model.User, args *updateHighlightArgs) (result, error) {
+	// The REST API takes a request without a note, which changes nothing.
 	if args.Note == nil {
-		return nil, errors.E(
-			errors.Op("mcp.updateHighlight"),
-			errors.Str("missing note"),
-			http.StatusBadRequest,
-			errors.M{"note": "This field is required."})
+		return nil, invalid("note", "This field is required.")
 	}
 
 	req := &args.UpdateHighlightRequest
 	req.LinkID, req.HighlightID = args.LinkID, args.HighlightID
 
-	l, err := s.LinkController.UpdateHighlight(ctx, u, req)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+	return linkResult(s.LinkController.UpdateHighlight(ctx, u, req))
 }
 
 type deleteHighlightArgs struct {
@@ -724,32 +663,17 @@ type deleteHighlightArgs struct {
 	HighlightID string `json:"highlightId" validate:"required"`
 }
 
-func deleteHighlight(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(deleteHighlightArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
-	l, err := s.LinkController.DeleteHighlight(ctx, u, args.LinkID, args.HighlightID)
-	if err != nil {
-		return nil, err
-	}
-
-	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+func deleteHighlight(ctx context.Context, s *config, u *model.User, args *deleteHighlightArgs) (result, error) {
+	return linkResult(s.LinkController.DeleteHighlight(ctx, u, args.LinkID, args.HighlightID))
 }
 
-func createFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	req := new(folder.CreateFolderRequest)
-	if err := bind(raw, req); err != nil {
-		return nil, err
-	}
-
+func createFolder(ctx context.Context, s *config, u *model.User, req *folder.CreateFolderRequest) (result, error) {
 	u, err := s.FolderController.CreateFolder(ctx, u, req)
 	if err != nil {
 		return nil, err
 	}
 
-	result := map[string]interface{}{"folderTree": u.FolderTree}
+	res := result{"folderTree": u.FolderTree}
 
 	parentID := req.ParentID
 	if parentID == "" {
@@ -760,10 +684,10 @@ func createFolder(ctx context.Context, s *config, u *model.User, raw json.RawMes
 	// the parent's last child.
 	if parent := u.FolderTree.BFS(parentID); parent != nil && len(parent.Children) > 0 {
 		created := parent.Children[len(parent.Children)-1]
-		result["folder"] = &folderView{ID: created.ID, Name: created.Name, ParentID: parent.ID}
+		res["folder"] = &folderView{ID: created.ID, Name: created.Name, ParentID: parent.ID}
 	}
 
-	return result, nil
+	return res, nil
 }
 
 // updateFolderArgs differs from folder.UpdateFolderRequest in that the name
@@ -774,19 +698,9 @@ type updateFolderArgs struct {
 	ParentID string `json:"parentId" validate:"omitempty,uuid|eq=root"`
 }
 
-func updateFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	op := errors.Op("mcp.updateFolder")
-
-	args := new(updateFolderArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func updateFolder(ctx context.Context, s *config, u *model.User, args *updateFolderArgs) (result, error) {
 	if args.Name == "" && args.ParentID == "" {
-		return nil, errors.E(op,
-			errors.Str("nothing to update"),
-			http.StatusBadRequest,
-			errors.M{"message": "Give a new 'name', a new 'parentId', or both."})
+		return nil, invalid("message", "Give a new 'name', a new 'parentId', or both.")
 	}
 
 	u, err := s.FolderController.UpdateFolder(ctx, u, &folder.UpdateFolderRequest{
@@ -798,41 +712,32 @@ func updateFolder(ctx context.Context, s *config, u *model.User, raw json.RawMes
 		return nil, err
 	}
 
-	result := map[string]interface{}{"folderTree": u.FolderTree}
+	res := result{"folderTree": u.FolderTree}
 
 	u.FolderTree.Walk(func(parent, node *model.Folder) bool {
 		if node.ID != args.FolderID {
 			return true
 		}
 
-		result["folder"] = &folderView{ID: node.ID, Name: node.Name, ParentID: parent.ID}
+		res["folder"] = &folderView{ID: node.ID, Name: node.Name, ParentID: parent.ID}
 
 		return false
 	})
 
-	return result, nil
+	return res, nil
 }
 
 type folderArgs struct {
 	FolderID string `json:"folderId" validate:"required,uuid"`
 }
 
-func deleteFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
-	args := new(folderArgs)
-	if err := bind(raw, args); err != nil {
-		return nil, err
-	}
-
+func deleteFolder(ctx context.Context, s *config, u *model.User, args *folderArgs) (result, error) {
 	u, err := s.FolderController.DeleteFolder(ctx, u, args.FolderID)
 	if err != nil {
 		return nil, err
 	}
 
-	return map[string]interface{}{
-		"deleted":    true,
-		"folderId":   args.FolderID,
-		"folderTree": u.FolderTree,
-	}, nil
+	return result{"deleted": true, "folderId": args.FolderID, "folderTree": u.FolderTree}, nil
 }
 
 // Argument handling.
