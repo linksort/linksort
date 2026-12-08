@@ -38,6 +38,11 @@ func init() {
 	})
 }
 
+// StatusClientClosedRequest is the status of a request that the client
+// abandoned before it could be answered. It is borrowed from nginx, as HTTP
+// itself has no status for a response that nobody is waiting for.
+const StatusClientClosedRequest = 499
+
 // ClientReporter provides information about an error such that client and
 // server errors can be distinguished and handled appropriately.
 type ClientReporter interface {
@@ -70,7 +75,20 @@ func WriteError(w http.ResponseWriter, r *http.Request, e error) {
 // message and status are meant for the client. Any other error, including a
 // ClientReporter with a 5XX status, triggers an alarm and should be reported
 // to the client in general terms only.
+//
+// The exception is an error that comes from the client canceling the request
+// that ctx belongs to, usually by disconnecting. That is the client's doing
+// and nothing to raise an alarm about, so it is reported as a
+// StatusClientClosedRequest.
 func ReportError(ctx context.Context, e error) (ClientReporter, bool) {
+	// Both must hold. A cancellation in the error alone is one of our own,
+	// and one in the context alone means that something else went wrong
+	// around the time that the client left. A timeout is neither.
+	if errors.Is(e, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+		e = errors.E(errors.Op("payload.ReportError"), e, StatusClientClosedRequest,
+			errors.M{"message": "Client closed request"})
+	}
+
 	// nolint
 	if cr, ok := e.(ClientReporter); ok && cr.Status() < http.StatusInternalServerError {
 		log.FromContext(ctx).Print(cr.Error())

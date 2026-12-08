@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	raven "github.com/getsentry/raven-go"
 	"github.com/icrowley/fake"
 
 	"github.com/linksort/linksort/analyze"
@@ -35,6 +36,7 @@ var (
 	_once              sync.Once
 	_closer            func() error
 	_h                 http.Handler
+	_config            *handler.Config
 	_mongo             *mongo.Client
 	_userStore         model.UserStore
 	_linkStore         model.LinkStore
@@ -76,7 +78,7 @@ func Handler() http.Handler {
 		_userStore = db.NewUserStore(mongo)
 		_linkStore = db.NewLinkStore(mongo)
 		_conversationStore = db.NewConversationStore(mongo)
-		_h = handler.New(&handler.Config{
+		_config = &handler.Config{
 			Transactor:        _txnClient,
 			UserStore:         _userStore,
 			LinkStore:         _linkStore,
@@ -85,10 +87,67 @@ func Handler() http.Handler {
 			Email:             _email,
 			Analyzer:          _analyzer,
 			BedrockClient:     _mockBedrock,
-		})
+		}
+		_h = handler.New(_config)
 	})
 
 	return _h
+}
+
+// HandlerWith returns a handler that is wired like the shared one except for
+// the changes that the given function makes to its config. Tests use it to
+// swap a dependency, such as a store, for one that misbehaves on purpose.
+func HandlerWith(change func(*handler.Config)) http.Handler {
+	_ = Handler()
+
+	c := *_config
+	change(&c)
+
+	return handler.New(&c)
+}
+
+// CaptureAlarms records the alarms that are raised from now until the end of
+// the test instead of sending them anywhere. The returned function waits for
+// the alarms raised so far and returns their messages.
+func CaptureAlarms(t *testing.T) func() []string {
+	t.Helper()
+
+	// Let alarms that are already on their way out finish first.
+	raven.Wait()
+
+	rec := new(alarmRecorder)
+	sentry := raven.DefaultClient.Transport
+	raven.DefaultClient.Transport = rec
+
+	t.Cleanup(func() {
+		raven.Wait()
+		raven.DefaultClient.Transport = sentry
+	})
+
+	return func() []string {
+		raven.Wait()
+
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+
+		return append([]string(nil), rec.messages...)
+	}
+}
+
+// alarmRecorder is a raven.Transport that keeps the messages of the events
+// it is asked to send.
+type alarmRecorder struct {
+	mu       sync.Mutex
+	messages []string
+}
+
+func (a *alarmRecorder) Send(_, _ string, packet *raven.Packet) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.messages = append(a.messages, packet.Message)
+
+	return nil
 }
 
 // Mongo returns the shared Mongo client so tests can inspect collections and
