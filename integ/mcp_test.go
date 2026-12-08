@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/steinfletcher/apitest"
-	jsonpath "github.com/steinfletcher/apitest-jsonpath"
 
 	"github.com/linksort/linksort/db"
 	"github.com/linksort/linksort/model"
@@ -21,6 +20,11 @@ import (
 const (
 	mcpPath          = "/mcp"
 	mcpModernVersion = "2026-07-28"
+	mcpPing          = `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+
+	// Well-formed IDs of a link and a folder that do not exist.
+	noSuchLinkID   = "000000000000000000000000"
+	noSuchFolderID = "8c2b0d6e-1f5a-4c3e-9b7d-2a4f6e8c0b1d"
 )
 
 // obj is a decoded JSON object.
@@ -33,9 +37,16 @@ type mcpResponse struct {
 	Body   obj
 }
 
-// postMCP POSTs a JSON-RPC message (a string is sent verbatim, anything else
-// is JSON-encoded) to the MCP endpoint and decodes the response.
+// postMCP POSTs a JSON-RPC message to the MCP endpoint.
 func postMCP(t *testing.T, token string, headers map[string]string, body interface{}) *mcpResponse {
+	t.Helper()
+
+	return postMCPTo(t, mcpPath, token, headers, body)
+}
+
+// postMCPTo POSTs a JSON-RPC message (a string is sent verbatim, anything
+// else is JSON-encoded) to the given path and decodes the response.
+func postMCPTo(t *testing.T, path, token string, headers map[string]string, body interface{}) *mcpResponse {
 	t.Helper()
 
 	raw, ok := body.(string)
@@ -52,7 +63,7 @@ func postMCP(t *testing.T, token string, headers map[string]string, body interfa
 		contentType = ct
 	}
 
-	req := apitest.New().Handler(testutil.Handler()).Post(mcpPath).
+	req := apitest.New().Handler(testutil.Handler()).Post(path).
 		ContentType(contentType).Body(raw)
 	if token != "" {
 		req = req.Header("Authorization", "Bearer "+token)
@@ -113,6 +124,20 @@ func modernHeaders(method, name string) map[string]string {
 	}
 
 	return h
+}
+
+// initializeParams are the parameters of the handshake that protocol
+// versions before 2026-07-28 start with.
+func initializeParams(version string) obj {
+	return obj{"protocolVersion": version, "capabilities": obj{}, "clientInfo": obj{"name": "test", "version": "1"}}
+}
+
+// modernCall makes a request the way protocol version 2026-07-28 wants it
+// and returns the result.
+func modernCall(t *testing.T, u *model.User, method, name string, params obj) obj {
+	t.Helper()
+
+	return rpcResult(t, postMCP(t, u.Token, modernHeaders(method, name), rpc(1, method, modernParams(params))))
 }
 
 func rpcError(t *testing.T, res *mcpResponse) (int, string) {
@@ -182,6 +207,19 @@ func toolJSON(t *testing.T, u *model.User, name string, args interface{}) obj {
 	return out
 }
 
+// toolLink calls a tool that must succeed and returns the link in its result,
+// which never includes the corpus.
+func toolLink(t *testing.T, u *model.User, name string, args interface{}) obj {
+	t.Helper()
+
+	l := toolJSON(t, u, name, args)["link"].(obj)
+	if _, ok := l["corpus"]; ok {
+		t.Errorf("%s must not return the corpus", name)
+	}
+
+	return l
+}
+
 // toolError calls a tool that must fail and returns its message.
 func toolError(t *testing.T, u *model.User, name string, args interface{}) string {
 	t.Helper()
@@ -192,6 +230,24 @@ func toolError(t *testing.T, u *model.User, name string, args interface{}) strin
 	}
 
 	return text
+}
+
+type toolErrorCase struct {
+	Name   string
+	Args   obj
+	Expect string
+}
+
+// assertToolErrors calls a tool with each case's arguments and expects it to
+// fail with the given message.
+func assertToolErrors(t *testing.T, u *model.User, name string, tests []toolErrorCase) {
+	t.Helper()
+
+	for _, tcase := range tests {
+		t.Run(tcase.Name, func(t *testing.T) {
+			assertEqual(t, toolError(t, u, name, tcase.Args), tcase.Expect)
+		})
+	}
 }
 
 func assertContains(t *testing.T, got, want string) {
@@ -219,14 +275,22 @@ func linkIDs(res obj) []string {
 	return ids
 }
 
-// restGetLink fetches a link through the REST API with the bearer token.
-func restGetLink(t *testing.T, u *model.User, id string, wantStatus int) {
+// restGetLink fetches a link through the REST API with the bearer token and
+// returns it, or nil if the status is not 200.
+func restGetLink(t *testing.T, u *model.User, id string, wantStatus int) obj {
 	t.Helper()
 
-	apitest.New().Handler(testutil.Handler()).
+	res := apitest.New().Handler(testutil.Handler()).
 		Get("/api/links/"+id).
 		Header("Authorization", "Bearer "+u.Token).
 		Expect(t).Status(wantStatus).End()
+
+	var body struct {
+		Link obj `json:"link"`
+	}
+	res.JSON(&body)
+
+	return body.Link
 }
 
 // The SDK lists tools sorted by name.
@@ -239,8 +303,6 @@ var mcpToolNames = []string{
 func TestMCPAuthAndHTTP(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
-	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
-
 	tests := []struct {
 		Name         string
 		Method       string
@@ -282,7 +344,7 @@ func TestMCPAuthAndHTTP(t *testing.T) {
 		t.Run(tcase.Name, func(t *testing.T) {
 			req := apitest.New(tcase.Name).Handler(testutil.Handler()).Method(tcase.Method).URL(mcpPath)
 			if tcase.Method == http.MethodPost {
-				req = req.ContentType("application/json").Body(ping).
+				req = req.ContentType("application/json").Body(mcpPing).
 					Header("Accept", "application/json, text/event-stream")
 			}
 			if tcase.Token != "" {
@@ -313,31 +375,19 @@ func TestMCPRouting(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
 
-	post := func(t *testing.T, path string) *http.Response {
-		t.Helper()
-
-		return apitest.New().Handler(testutil.Handler()).Post(path).
-			ContentType("application/json").Body(`{"jsonrpc":"2.0","id":1,"method":"ping"}`).
-			Header("Accept", "application/json, text/event-stream").
-			Header("Authorization", "Bearer "+usr.Token).
-			Expect(t).End().Response
-	}
-
 	t.Run("not under /api", func(t *testing.T) {
-		res := post(t, "/api/mcp")
-		body, _ := io.ReadAll(res.Body)
-		assertEqual(t, res.StatusCode, http.StatusNotFound)
-		assertEqual(t, string(body), `{"message":"Not found"}`)
+		res := postMCPTo(t, "/api/mcp", usr.Token, nil, mcpPing)
+		assertEqual(t, res.Status, http.StatusNotFound)
+		assertEqual(t, res.Raw, `{"message":"Not found"}`)
 	})
 
 	// Anything but the exact path belongs to the frontend, which is not
 	// running during tests.
 	for _, path := range []string{"/mcp/", "/mcp/tools", "/mcpx"} {
 		t.Run(path+" is left to the frontend", func(t *testing.T) {
-			res := post(t, path)
-			body, _ := io.ReadAll(res.Body)
-			if res.StatusCode == http.StatusOK || strings.Contains(string(body), "jsonrpc") {
-				t.Errorf("%s was answered by the MCP endpoint: %d %s", path, res.StatusCode, body)
+			res := postMCPTo(t, path, usr.Token, nil, mcpPing)
+			if res.Status == http.StatusOK || strings.Contains(res.Raw, "jsonrpc") {
+				t.Errorf("%s was answered by the MCP endpoint: %d %s", path, res.Status, res.Raw)
 			}
 		})
 	}
@@ -376,11 +426,11 @@ func TestMCPTransport(t *testing.T) {
 			{"parse error", nil, `{"jsonrpc":"2.0",`, http.StatusBadRequest},
 			{"wrong jsonrpc version", nil, `{"jsonrpc":"1.0","id":5,"method":"ping"}`, http.StatusBadRequest},
 			{"unsupported version header", map[string]string{"MCP-Protocol-Version": "1999-01-01"},
-				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusBadRequest},
+				mcpPing, http.StatusBadRequest},
 			{"content type", map[string]string{"Content-Type": "text/plain"},
-				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusUnsupportedMediaType},
+				mcpPing, http.StatusUnsupportedMediaType},
 			{"accept without event stream", map[string]string{"Accept": "application/json"},
-				`{"jsonrpc":"2.0","id":1,"method":"ping"}`, http.StatusBadRequest},
+				mcpPing, http.StatusBadRequest},
 			{"body too large", nil,
 				`{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("a", 4<<20) + `"}}`,
 				http.StatusRequestEntityTooLarge},
@@ -394,10 +444,7 @@ func TestMCPTransport(t *testing.T) {
 	})
 
 	t.Run("stateless: no session id", func(t *testing.T) {
-		res := postMCP(t, usr.Token, nil, rpc(1, "initialize", obj{
-			"protocolVersion": "2025-11-25", "capabilities": obj{},
-			"clientInfo": obj{"name": "test", "version": "1"},
-		}))
+		res := postMCP(t, usr.Token, nil, rpc(1, "initialize", initializeParams("2025-11-25")))
 		assertEqual(t, res.Status, http.StatusOK)
 		assertEqual(t, res.Header.Get("Mcp-Session-Id"), "")
 	})
@@ -416,10 +463,7 @@ func TestMCPLegacyEra(t *testing.T) {
 			{"1999-01-01", "2025-11-25"},
 		}
 		for _, tcase := range tests {
-			res := rpcResult(t, postMCP(t, usr.Token, nil, rpc(1, "initialize", obj{
-				"protocolVersion": tcase.Requested, "capabilities": obj{},
-				"clientInfo": obj{"name": "test", "version": "1"},
-			})))
+			res := rpcResult(t, postMCP(t, usr.Token, nil, rpc(1, "initialize", initializeParams(tcase.Requested))))
 			assertEqual(t, res["protocolVersion"], tcase.Expect)
 			assertEqual(t, res["serverInfo"], obj{"name": "linksort", "title": "Linksort", "version": "1.0.0"})
 			assertEqual(t, res["capabilities"], obj{"tools": obj{}})
@@ -495,8 +539,7 @@ func TestMCPModernEra(t *testing.T) {
 	}
 
 	t.Run("server/discover", func(t *testing.T) {
-		res := rpcResult(t, postMCP(t, usr.Token, modernHeaders("server/discover", ""),
-			rpc(1, "server/discover", modernParams(nil))))
+		res := modernCall(t, usr, "server/discover", "", nil)
 		assertModernResult(t, res)
 		assertEqual(t, res["supportedVersions"].([]interface{})[0], mcpModernVersion)
 		assertEqual(t, res["capabilities"], obj{"tools": obj{}})
@@ -508,8 +551,7 @@ func TestMCPModernEra(t *testing.T) {
 	})
 
 	t.Run("tools/list", func(t *testing.T) {
-		res := rpcResult(t, postMCP(t, usr.Token, modernHeaders("tools/list", ""),
-			rpc(1, "tools/list", modernParams(nil))))
+		res := modernCall(t, usr, "tools/list", "", nil)
 		assertModernResult(t, res)
 		assertEqual(t, len(res["tools"].([]interface{})), len(mcpToolNames))
 		assertEqual(t, res["cacheScope"], "public")
@@ -519,15 +561,13 @@ func TestMCPModernEra(t *testing.T) {
 	})
 
 	t.Run("tools/call", func(t *testing.T) {
-		res := rpcResult(t, postMCP(t, usr.Token, modernHeaders("tools/call", "get_user"),
-			rpc("a", "tools/call", modernParams(obj{"name": "get_user", "arguments": obj{}}))))
+		res := modernCall(t, usr, "tools/call", "get_user", obj{"name": "get_user", "arguments": obj{}})
 		assertModernResult(t, res)
 		assertEqual(t, res["isError"], nil)
 		assertContains(t, res["content"].([]interface{})[0].(obj)["text"].(string), usr.Email)
 
 		// Failures are reported the same way in this era.
-		res = rpcResult(t, postMCP(t, usr.Token, modernHeaders("tools/call", "get_link"),
-			rpc("b", "tools/call", modernParams(obj{"name": "get_link", "arguments": obj{}}))))
+		res = modernCall(t, usr, "tools/call", "get_link", obj{"name": "get_link", "arguments": obj{}})
 		assertModernResult(t, res)
 		assertEqual(t, res["isError"], true)
 	})
@@ -585,7 +625,7 @@ func TestMCPToolCallErrors(t *testing.T) {
 			`The argument "userTags" must be an array, not string.`)
 		assertEqual(t, toolError(t, usr, "get_link", obj{"linkId": 12}),
 			`The argument "linkId" must be a string, not number.`)
-		assertEqual(t, toolError(t, usr, "update_link", obj{"linkId": "000000000000000000000000", "userTags": []interface{}{1}}),
+		assertEqual(t, toolError(t, usr, "update_link", obj{"linkId": noSuchLinkID, "userTags": []interface{}{1}}),
 			`Each item of the argument "userTags" must be a string, not number.`)
 	})
 
@@ -787,7 +827,7 @@ func TestMCPGetLink(t *testing.T) {
 			"corpusLimit: This value exceeds the maximum of 100000.")
 		assertEqual(t, toolError(t, usr, "get_link", obj{"linkId": lnk.ID, "corpusOffset": -1}),
 			"corpusOffset: This value does not meet the minimum of 0.")
-		for _, id := range []string{"000000000000000000000000", "not-an-id", othersLink.ID} {
+		for _, id := range []string{noSuchLinkID, "not-an-id", othersLink.ID} {
 			assertEqual(t, toolError(t, usr, "get_link", obj{"linkId": id}), "The requested resource was not found")
 		}
 	})
@@ -797,21 +837,13 @@ func TestMCPCreateLink(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
 
-	res := toolJSON(t, usr, "create_link", obj{"url": "https://example.com/article?a=1&b=2"})
-	l := res["link"].(obj)
+	l := toolLink(t, usr, "create_link", obj{"url": "https://example.com/article?a=1&b=2"})
 	assertEqual(t, l["url"], "https://example.com/article?a=1&b=2")
 	assertEqual(t, l["title"], "Testing") // from the test analyzer
 	assertEqual(t, l["userId"], usr.ID)
-	if _, ok := l["corpus"]; ok {
-		t.Error("create_link must not return the corpus")
-	}
 	restGetLink(t, usr, l["id"].(string), http.StatusOK)
 
-	tests := []struct {
-		Name   string
-		Args   obj
-		Expect string
-	}{
+	assertToolErrors(t, usr, "create_link", []toolErrorCase{
 		{"no url", obj{}, "url: This field is required."},
 		{"not a url", obj{"url": "not a url"}, "url: This is not valid."},
 		{"not http", obj{"url": "ftp://example.com/file"}, "url: This is not valid."},
@@ -820,12 +852,7 @@ func TestMCPCreateLink(t *testing.T) {
 		// The analyzer ignores metadata passed on creation, so the tool only takes the URL.
 		{"metadata is not accepted", obj{"url": "https://example.com", "title": "x"}, `Unknown argument "title".`},
 		{"unknown argument", obj{"url": "https://example.com", "folderId": "root"}, `Unknown argument "folderId".`},
-	}
-	for _, tcase := range tests {
-		t.Run(tcase.Name, func(t *testing.T) {
-			assertEqual(t, toolError(t, usr, "create_link", tcase.Args), tcase.Expect)
-		})
-	}
+	})
 }
 
 func TestMCPUpdateLink(t *testing.T) {
@@ -837,21 +864,19 @@ func TestMCPUpdateLink(t *testing.T) {
 	update := func(t *testing.T, args obj) obj {
 		t.Helper()
 		args["linkId"] = lnk.ID
-		return toolJSON(t, usr, "update_link", args)["link"].(obj)
+		return toolLink(t, usr, "update_link", args)
 	}
 
 	t.Run("favorite", func(t *testing.T) {
 		assertEqual(t, update(t, obj{"isFavorite": true})["isFavorite"], true)
-		apitest.New().Handler(testutil.Handler()).Get("/api/links/"+lnk.ID).
-			Header("Authorization", "Bearer "+usr.Token).
-			Expect(t).Status(http.StatusOK).Assert(jsonpath.Equal("$.link.isFavorite", true)).End()
+		assertEqual(t, restGetLink(t, usr, lnk.ID, http.StatusOK)["isFavorite"], true)
 		assertEqual(t, update(t, obj{"isFavorite": false})["isFavorite"], false)
 	})
 
 	t.Run("folder", func(t *testing.T) {
 		assertEqual(t, update(t, obj{"folderId": f.ID})["folderId"], f.ID)
 		assertEqual(t, update(t, obj{"folderId": "root"})["folderId"], "root")
-		assertEqual(t, toolError(t, usr, "update_link", obj{"linkId": lnk.ID, "folderId": "8c2b0d6e-1f5a-4c3e-9b7d-2a4f6e8c0b1d"}),
+		assertEqual(t, toolError(t, usr, "update_link", obj{"linkId": lnk.ID, "folderId": noSuchFolderID}),
 			"folderId: This folder does not exist.")
 		assertEqual(t, toolError(t, usr, "update_link", obj{"linkId": lnk.ID, "folderId": "inbox"}),
 			"folderId: This is not valid.")
@@ -871,9 +896,6 @@ func TestMCPUpdateLink(t *testing.T) {
 		assertEqual(t, l["title"], "New title")
 		assertEqual(t, l["site"], "New site")
 		assertEqual(t, l["url"], lnk.URL)
-		if _, ok := l["corpus"]; ok {
-			t.Error("update_link must not return the corpus")
-		}
 	})
 
 	t.Run("user tags", func(t *testing.T) {
@@ -888,7 +910,7 @@ func TestMCPUpdateLink(t *testing.T) {
 			assertContains(t, msg, fmt.Sprintf("userTags: %q is not a valid tag.", bad))
 		}
 		// Nothing was changed by the failed calls.
-		assertEqual(t, toolJSON(t, usr, "get_link", obj{"linkId": lnk.ID})["link"].(obj)["userTags"], []interface{}{"go"})
+		assertEqual(t, toolLink(t, usr, "get_link", obj{"linkId": lnk.ID})["userTags"], []interface{}{"go"})
 
 		assertEqual(t, update(t, obj{"userTags": []string{}})["userTags"], []interface{}{})
 	})
@@ -908,7 +930,6 @@ func TestMCPLinkFolders(t *testing.T) {
 	lnk := testutil.NewLink(t, ctx, usr)
 	f1 := testutil.NewFolder(t, ctx, usr, "root")
 	f2 := testutil.NewFolder(t, ctx, usr, "root")
-	const missing = "8c2b0d6e-1f5a-4c3e-9b7d-2a4f6e8c0b1d"
 
 	inFolder := func(t *testing.T, folderID string) []string {
 		t.Helper()
@@ -916,21 +937,16 @@ func TestMCPLinkFolders(t *testing.T) {
 	}
 
 	t.Run("add", func(t *testing.T) {
-		l := toolJSON(t, usr, "add_link_to_folder", obj{"linkId": lnk.ID, "folderId": f1.ID})["link"].(obj)
+		l := toolLink(t, usr, "add_link_to_folder", obj{"linkId": lnk.ID, "folderId": f1.ID})
 		assertEqual(t, l["id"], lnk.ID)
 		assertEqual(t, l["folderId"], f1.ID)
-		if _, ok := l["corpus"]; ok {
-			t.Error("add_link_to_folder must not return the corpus")
-		}
 		assertEqual(t, inFolder(t, f1.ID), []string{lnk.ID})
-		apitest.New().Handler(testutil.Handler()).Get("/api/links/"+lnk.ID).
-			Header("Authorization", "Bearer "+usr.Token).
-			Expect(t).Status(http.StatusOK).Assert(jsonpath.Equal("$.link.folderId", f1.ID)).End()
+		assertEqual(t, restGetLink(t, usr, lnk.ID, http.StatusOK)["folderId"], f1.ID)
 	})
 
 	t.Run("add moves the link out of its previous folder", func(t *testing.T) {
 		for i := 0; i < 2; i++ { // the second call changes nothing
-			l := toolJSON(t, usr, "add_link_to_folder", obj{"linkId": lnk.ID, "folderId": f2.ID})["link"].(obj)
+			l := toolLink(t, usr, "add_link_to_folder", obj{"linkId": lnk.ID, "folderId": f2.ID})
 			assertEqual(t, l["folderId"], f2.ID)
 		}
 		assertEqual(t, inFolder(t, f1.ID), []string{})
@@ -938,32 +954,23 @@ func TestMCPLinkFolders(t *testing.T) {
 	})
 
 	t.Run("add errors", func(t *testing.T) {
-		tests := []struct {
-			Name   string
-			Args   obj
-			Expect string
-		}{
+		assertToolErrors(t, usr, "add_link_to_folder", []toolErrorCase{
 			{"no link", obj{"folderId": f1.ID}, "linkId: This field is required."},
 			{"no folder", obj{"linkId": lnk.ID}, "folderId: This field is required."},
 			{"root", obj{"linkId": lnk.ID, "folderId": "root"}, "folderId: This is not valid."},
 			{"not an id", obj{"linkId": lnk.ID, "folderId": "inbox"}, "folderId: This is not valid."},
-			{"missing folder", obj{"linkId": lnk.ID, "folderId": missing}, "folderId: This folder does not exist."},
-			{"missing link", obj{"linkId": "000000000000000000000000", "folderId": f1.ID},
+			{"missing folder", obj{"linkId": lnk.ID, "folderId": noSuchFolderID}, "folderId: This folder does not exist."},
+			{"missing link", obj{"linkId": noSuchLinkID, "folderId": f1.ID},
 				"The requested resource was not found"},
 			{"unknown argument", obj{"linkId": lnk.ID, "folderId": f1.ID, "title": "x"}, `Unknown argument "title".`},
-		}
-		for _, tcase := range tests {
-			t.Run(tcase.Name, func(t *testing.T) {
-				assertEqual(t, toolError(t, usr, "add_link_to_folder", tcase.Args), tcase.Expect)
-			})
-		}
+		})
 		// Nothing was changed by the failed calls.
 		assertEqual(t, inFolder(t, f2.ID), []string{lnk.ID})
 	})
 
 	t.Run("remove", func(t *testing.T) {
 		for i := 0; i < 2; i++ { // removing a link that is in no folder is fine
-			l := toolJSON(t, usr, "remove_link_from_folder", obj{"linkId": lnk.ID})["link"].(obj)
+			l := toolLink(t, usr, "remove_link_from_folder", obj{"linkId": lnk.ID})
 			assertEqual(t, l["id"], lnk.ID)
 			assertEqual(t, l["folderId"], "root")
 		}
@@ -976,7 +983,7 @@ func TestMCPLinkFolders(t *testing.T) {
 
 	t.Run("remove errors", func(t *testing.T) {
 		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{}), "linkId: This field is required.")
-		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{"linkId": "000000000000000000000000"}),
+		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{"linkId": noSuchLinkID}),
 			"The requested resource was not found")
 		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{"linkId": lnk.ID, "folderId": f1.ID}),
 			`Unknown argument "folderId".`)
@@ -1002,18 +1009,15 @@ func TestMCPDeleteAndSummarizeLink(t *testing.T) {
 	t.Run("summarize", func(t *testing.T) {
 		lnk := testutil.NewLink(t, ctx, usr) // an article with a corpus
 
-		l := toolJSON(t, usr, "summarize_link", obj{"linkId": lnk.ID})["link"].(obj)
+		l := toolLink(t, usr, "summarize_link", obj{"linkId": lnk.ID})
 		assertEqual(t, l["summary"], "summary") // from the test analyzer
 		assertEqual(t, l["isSummarized"], true)
-		if _, ok := l["corpus"]; ok {
-			t.Error("summarize_link must not return the corpus")
-		}
 
 		// Summarizing again returns the stored summary.
-		assertEqual(t, toolJSON(t, usr, "summarize_link", obj{"linkId": lnk.ID})["link"].(obj)["summary"], "summary")
-		assertEqual(t, toolJSON(t, usr, "get_link", obj{"linkId": lnk.ID})["link"].(obj)["summary"], "summary")
+		assertEqual(t, toolLink(t, usr, "summarize_link", obj{"linkId": lnk.ID})["summary"], "summary")
+		assertEqual(t, toolLink(t, usr, "get_link", obj{"linkId": lnk.ID})["summary"], "summary")
 
-		assertEqual(t, toolError(t, usr, "summarize_link", obj{"linkId": "000000000000000000000000"}),
+		assertEqual(t, toolError(t, usr, "summarize_link", obj{"linkId": noSuchLinkID}),
 			"The requested resource was not found")
 	})
 }
@@ -1050,10 +1054,10 @@ func TestMCPHighlights(t *testing.T) {
 	})
 
 	t.Run("update", func(t *testing.T) {
-		l := toolJSON(t, usr, "update_highlight", obj{"linkId": lnk.ID, "highlightId": hlID, "note": "updated"})["link"].(obj)
+		l := toolLink(t, usr, "update_highlight", obj{"linkId": lnk.ID, "highlightId": hlID, "note": "updated"})
 		assertEqual(t, l["highlights"].([]interface{})[0].(obj)["note"], "updated")
 
-		l = toolJSON(t, usr, "update_highlight", obj{"linkId": lnk.ID, "highlightId": hlID, "note": ""})["link"].(obj)
+		l = toolLink(t, usr, "update_highlight", obj{"linkId": lnk.ID, "highlightId": hlID, "note": ""})
 		assertEqual(t, l["highlights"].([]interface{})[0].(obj)["note"], "")
 
 		assertEqual(t, toolError(t, usr, "update_highlight", obj{"linkId": lnk.ID, "highlightId": hlID}),
@@ -1063,7 +1067,7 @@ func TestMCPHighlights(t *testing.T) {
 	})
 
 	t.Run("delete", func(t *testing.T) {
-		l := toolJSON(t, usr, "delete_highlight", obj{"linkId": lnk.ID, "highlightId": hlID})["link"].(obj)
+		l := toolLink(t, usr, "delete_highlight", obj{"linkId": lnk.ID, "highlightId": hlID})
 		hls := l["highlights"].([]interface{})
 		assertEqual(t, len(hls), 1)
 		assertEqual(t, hls[0].(obj)["id"], secondID)
@@ -1071,7 +1075,7 @@ func TestMCPHighlights(t *testing.T) {
 		assertEqual(t, toolError(t, usr, "delete_highlight", obj{"linkId": lnk.ID, "highlightId": hlID}),
 			"The requested resource was not found")
 
-		l = toolJSON(t, usr, "delete_highlight", obj{"linkId": lnk.ID, "highlightId": secondID})["link"].(obj)
+		l = toolLink(t, usr, "delete_highlight", obj{"linkId": lnk.ID, "highlightId": secondID})
 		assertEqual(t, l["highlights"], []interface{}{})
 		assertEqual(t, l["isAnnotated"], false)
 	})
@@ -1080,7 +1084,6 @@ func TestMCPHighlights(t *testing.T) {
 func TestMCPFolders(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
-	const missing = "8c2b0d6e-1f5a-4c3e-9b7d-2a4f6e8c0b1d"
 
 	parent := toolJSON(t, usr, "create_folder", obj{"name": "Reading"})
 	pf := parent["folder"].(obj)
@@ -1100,7 +1103,7 @@ func TestMCPFolders(t *testing.T) {
 
 	t.Run("create errors", func(t *testing.T) {
 		assertEqual(t, toolError(t, usr, "create_folder", obj{}), "name: This field is required.")
-		assertEqual(t, toolError(t, usr, "create_folder", obj{"name": "x", "parentId": missing}),
+		assertEqual(t, toolError(t, usr, "create_folder", obj{"name": "x", "parentId": noSuchFolderID}),
 			"The given parent folder was not found.")
 		assertEqual(t, toolError(t, usr, "create_folder", obj{"name": "x", "parentId": "root"}), "parentId: This is not valid.")
 	})
@@ -1124,9 +1127,9 @@ func TestMCPFolders(t *testing.T) {
 			"Give a new 'name', a new 'parentId', or both.")
 		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": "root", "name": "x"}), "folderId: This is not valid.")
 		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": "abc", "name": "x"}), "folderId: This is not valid.")
-		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": missing, "name": "x"}), "The given folder was not found.")
-		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": missing, "parentId": "root"}), "The given folder was not found.")
-		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": childID, "parentId": missing}),
+		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": noSuchFolderID, "name": "x"}), "The given folder was not found.")
+		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": noSuchFolderID, "parentId": "root"}), "The given folder was not found.")
+		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": childID, "parentId": noSuchFolderID}),
 			"The destination folder was not found.")
 		// Moving a folder into its own subtree fails and changes nothing.
 		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": parentID, "parentId": childID}),
@@ -1198,13 +1201,13 @@ func TestMCPUserIsolation(t *testing.T) {
 	})
 
 	t.Run("other user's data is unchanged", func(t *testing.T) {
-		l := toolJSON(t, other, "get_link", obj{"linkId": theirs.ID, "corpusLimit": 0})["link"].(obj)
+		l := toolLink(t, other, "get_link", obj{"linkId": theirs.ID, "corpusLimit": 0})
 		assertEqual(t, l["title"], theirs.Title)
 		assertEqual(t, l["highlights"], []interface{}{})
 		assertEqual(t, l["summary"], "")
 		assertEqual(t, l["folderId"], theirFolder.ID)
 		// The failed move into their folder left the caller's link where it was.
-		assertEqual(t, toolJSON(t, usr, "get_link", obj{"linkId": mine.ID, "corpusLimit": 0})["link"].(obj)["folderId"], "")
+		assertEqual(t, toolLink(t, usr, "get_link", obj{"linkId": mine.ID, "corpusLimit": 0})["folderId"], "")
 		if testutil.GetUser(t, ctx, other.Email).FolderTree.BFS(theirFolder.ID) == nil {
 			t.Error("other user's folder is gone")
 		}
