@@ -97,11 +97,11 @@ swag init --dir cmd/serve/,handler,model,payload,agent
 
 ## MCP Server
 
-Linksort is also a [Model Context Protocol](https://modelcontextprotocol.io) server, so AI agents and MCP clients can search, read and organize a user's links. The endpoint is `POST /api/mcp` (Streamable HTTP) and it authenticates with the same API token as the REST API, sent as `Authorization: Bearer <token>`. The token is shown under **API Access** on the Account page.
+Linksort is also a [Model Context Protocol](https://modelcontextprotocol.io) server, so AI agents and MCP clients can search, read and organize a user's links. The endpoint is `POST /mcp` (Streamable HTTP) and it authenticates with the same API token as the REST API, sent as `Authorization: Bearer <token>`. The token is shown under **API Access** on the Account page.
 
 ```bash
 # Claude Code
-claude mcp add --transport http linksort https://linksort.com/api/mcp \
+claude mcp add --transport http linksort https://linksort.com/mcp \
   --header "Authorization: Bearer $LINKSORT_TOKEN"
 ```
 
@@ -111,17 +111,17 @@ claude mcp add --transport http linksort https://linksort.com/api/mcp \
 {
   "mcpServers": {
     "linksort": {
-      "url": "https://linksort.com/api/mcp",
+      "url": "https://linksort.com/mcp",
       "headers": { "Authorization": "Bearer ${env:LINKSORT_TOKEN}" }
     }
   }
 }
 ```
 
-When running locally the URL is `http://localhost:8080/api/mcp`. To poke at it without a client:
+When running locally the URL is `http://localhost:8080/mcp` (port 8000 with Docker Compose). The Go server answers `/mcp` itself, in development and in production, before the frontend gets to see the request. To poke at it without a client:
 
 ```bash
-curl -s http://localhost:8080/api/mcp \
+curl -s http://localhost:8080/mcp \
   -H "Authorization: Bearer $LINKSORT_TOKEN" -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_links","arguments":{"search":"mongodb"}}}'

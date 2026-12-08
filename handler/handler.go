@@ -106,17 +106,20 @@ func New(c *Config) http.Handler {
 		ConversationController: conversationC,
 		CSRF:                   c.Magic,
 	})))
-	api.PathPrefix("/mcp").Handler(wrapWithCORS(mcp.Handler(&mcp.Config{
-		AuthController:   authC,
-		LinkController:   linkC,
-		FolderController: folderC,
-	}), mcp.AllowedHeaders, mcp.IsAllowedOrigin))
-
 	router.PathPrefix("/oauth").Handler(oauth.Handler(&oauth.Config{
 		AuthController:  authC,
 		OAuthController: oauthC,
 		CSRF:            c.Magic,
 	}))
+
+	// The MCP endpoint lives at the root, not under /api, because that is
+	// where MCP clients expect it. It is matched exactly so that everything
+	// else falls through to the frontend.
+	router.Path(mcp.Path).Handler(wrapWithCORS(mcp.Handler(&mcp.Config{
+		AuthController:   authC,
+		LinkController:   linkC,
+		FolderController: folderC,
+	}), mcp.AllowedHeaders, mcp.IsAllowedOrigin))
 
 	// Frontend Routes
 	if c.IsProd {

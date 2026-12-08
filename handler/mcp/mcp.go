@@ -3,7 +3,7 @@
 // folders.
 //
 // The server speaks the Streamable HTTP transport on a single endpoint,
-// POST /api/mcp, and authenticates with the same API bearer token as the REST
+// POST /mcp, and authenticates with the same API bearer token as the REST
 // API. It is stateless: every request is answered with a single JSON object,
 // there are no sessions, and no SSE streams are opened.
 //
@@ -34,7 +34,7 @@ import (
 
 const (
 	// Path is where the MCP endpoint is mounted.
-	Path = "/api/mcp"
+	Path = "/mcp"
 
 	_serverName    = "linksort"
 	_serverTitle   = "Linksort"

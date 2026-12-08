@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	mcpPath          = "/api/mcp"
+	mcpPath          = "/mcp"
 	mcpModernVersion = "2026-07-28"
 )
 
@@ -303,6 +303,41 @@ func TestMCPAuthAndHTTP(t *testing.T) {
 				tt.Body(tcase.ExpectBody)
 			}
 			tt.End()
+		})
+	}
+}
+
+// The endpoint is served at /mcp and nowhere else.
+func TestMCPRouting(t *testing.T) {
+	ctx := context.Background()
+	usr, _ := testutil.NewUser(t, ctx)
+
+	post := func(t *testing.T, path string) *http.Response {
+		t.Helper()
+
+		return apitest.New().Handler(testutil.Handler()).Post(path).
+			ContentType("application/json").Body(`{"jsonrpc":"2.0","id":1,"method":"ping"}`).
+			Header("Accept", "application/json, text/event-stream").
+			Header("Authorization", "Bearer "+usr.Token).
+			Expect(t).End().Response
+	}
+
+	t.Run("not under /api", func(t *testing.T) {
+		res := post(t, "/api/mcp")
+		body, _ := io.ReadAll(res.Body)
+		assertEqual(t, res.StatusCode, http.StatusNotFound)
+		assertEqual(t, string(body), `{"message":"Not found"}`)
+	})
+
+	// Anything but the exact path belongs to the frontend, which is not
+	// running during tests.
+	for _, path := range []string{"/mcp/", "/mcp/tools", "/mcpx"} {
+		t.Run(path+" is left to the frontend", func(t *testing.T) {
+			res := post(t, path)
+			body, _ := io.ReadAll(res.Body)
+			if res.StatusCode == http.StatusOK || strings.Contains(string(body), "jsonrpc") {
+				t.Errorf("%s was answered by the MCP endpoint: %d %s", path, res.StatusCode, body)
+			}
 		})
 	}
 }

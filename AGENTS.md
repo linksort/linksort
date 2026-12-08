@@ -11,7 +11,7 @@ Linksort is an open source bookmarking application with AI-powered features. It 
 ### Backend (Go)
 - **Entry point**: `cmd/serve/main.go` - Main server with dependency injection setup
 - **Handler layer**: `handler/` - HTTP routing and middleware, organized by domain (user, link, folder, conversation)
-- **MCP server**: `handler/mcp/` - Exposes the link and folder APIs as Model Context Protocol tools at `POST /api/mcp`
+- **MCP server**: `handler/mcp/` - Exposes the link and folder APIs as Model Context Protocol tools at `POST /mcp`
 - **Controller layer**: `controller/` - Business logic for each domain
 - **Model layer**: `model/` - Data structures and store interfaces
 - **Database layer**: `db/` - MongoDB implementations of store interfaces
@@ -134,7 +134,7 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 
 ## MCP Server
 
-`POST /api/mcp` is a stateless Model Context Protocol server (Streamable HTTP, JSON responses only, no sessions or SSE) over the same controllers as the REST API. See the "MCP Server" section of `README.md` for client setup.
+`POST /mcp` is a stateless Model Context Protocol server (Streamable HTTP, JSON responses only, no sessions or SSE) over the same controllers as the REST API. See the "MCP Server" section of `README.md` for client setup.
 
 - **Transport** (`handler/mcp/mcp.go`): the official Go SDK (`github.com/modelcontextprotocol/go-sdk`, which needs Go 1.25) does the protocol work: JSON-RPC, version negotiation for both the stateless `2026-07-28` revision and the `initialize`-based ones, and header validation. `Handler` builds one shared `sdk.Server`, registers the tools with the low-level `server.AddTool` (raw arguments, no SDK-side schema validation), and serves it with `sdk.NewStreamableHTTPHandler` in `Stateless` + `JSONResponse` mode. The authenticated user reaches tool handlers through the request context (`middleware.UserFromContext`). The SDK runs tool handlers on its own goroutines and does not recover panics, so `handle` does. Don't reimplement protocol behavior here; if the SDK gets something wrong, fix it upstream or with an SDK option.
 - **Tools** (`handler/mcp/tools.go`): one tool per REST operation, listed in `newTools()`. Arguments are decoded into the REST request structs (embedded next to the ID that the REST API takes from the path) and validated with `payload.Valid` via `bind()`, so validation rules live in one place. Tool failures are returned as results with `isError: true` built from the error's client-facing messages (a Go error returned from a handler would become a JSON-RPC protocol error instead, so handlers never return one); 5xx errors are alarmed on and replaced with a generic message, as in `payload.WriteError`. Results use view structs (`linkView`, `linkListItem`, `userView`) to leave out the API token and the corpus; only `get_link` returns the corpus, in windows.
