@@ -845,17 +845,15 @@ func bind(raw json.RawMessage, dst interface{}, embedded ...interface{}) error {
 func describeDecodeError(err error, dst interface{}) string {
 	var typeErr *json.UnmarshalTypeError
 	if errors.As(err, &typeErr) {
-		field := typeErr.Field
-		if i := strings.LastIndex(field, "."); i >= 0 {
-			field = field[i+1:]
-		}
-
-		if field == "" {
+		if typeErr.Field == "" {
 			return "The arguments must be an object."
 		}
 
-		// For a mistyped array element the decoder names the array.
-		if isSliceField(dst, field) && typeErr.Type.Kind() != reflect.Slice {
+		field, isSlice := argumentOf(dst, typeErr.Field)
+
+		// For a mistyped array element the decoder reports the type of
+		// the element, not of the array.
+		if isSlice && typeErr.Type.Kind() != reflect.Slice {
 			return fmt.Sprintf("Each item of the argument %q must be %s, not %s.",
 				field, describeType(typeErr.Type), typeErr.Value)
 		}
@@ -871,30 +869,43 @@ func describeDecodeError(err error, dst interface{}) string {
 	return "Could not decode the arguments."
 }
 
-// isSliceField reports whether the struct that v points to has a slice
-// field, possibly in an embedded struct, with the given JSON name.
-func isSliceField(v interface{}, name string) bool {
-	t := reflect.TypeOf(v)
+// argumentOf finds the argument that a decoding error is about, given the
+// path that json.UnmarshalTypeError reports in its Field, and tells whether
+// that argument is an array.
+//
+// What the path looks like depends on the Go version. For an element of
+// userTags, which update_link gets from an embedded struct, Go 1.25 and 1.26
+// report "UpdateLinkRequest.userTags" and Go 1.27 reports "userTags.0". So
+// rather than relying on the position of the name within the path, look for
+// the last segment that names one of the arguments.
+func argumentOf(dst interface{}, path string) (name string, isSlice bool) {
+	t := reflect.TypeOf(dst)
 	for t != nil && t.Kind() == reflect.Ptr {
 		t = t.Elem()
 	}
 
-	if t == nil || t.Kind() != reflect.Struct {
-		return false
-	}
+	segments := strings.Split(path, ".")
 
-	for _, f := range reflect.VisibleFields(t) {
-		if tag, _, _ := strings.Cut(f.Tag.Get("json"), ","); tag == name {
-			ft := f.Type
-			for ft.Kind() == reflect.Ptr {
-				ft = ft.Elem()
+	if t != nil && t.Kind() == reflect.Struct {
+		fields := reflect.VisibleFields(t)
+
+		for i := len(segments) - 1; i >= 0; i-- {
+			for _, f := range fields {
+				if tag, _, _ := strings.Cut(f.Tag.Get("json"), ","); tag != segments[i] || f.Anonymous {
+					continue
+				}
+
+				ft := f.Type
+				for ft.Kind() == reflect.Ptr {
+					ft = ft.Elem()
+				}
+
+				return segments[i], ft.Kind() == reflect.Slice
 			}
-
-			return ft.Kind() == reflect.Slice
 		}
 	}
 
-	return false
+	return segments[len(segments)-1], false
 }
 
 func describeType(t reflect.Type) string {

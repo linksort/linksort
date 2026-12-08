@@ -2,9 +2,12 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -48,5 +51,48 @@ func TestToolPanicIsRecovered(t *testing.T) {
 		if strings.Contains(string(body), "nil pointer") {
 			t.Fatalf("panic details leaked to the client: %s", body)
 		}
+	}
+}
+
+// The path in json.UnmarshalTypeError.Field differs between Go versions, so
+// both shapes are tested here no matter which one the tests run under.
+func TestDescribeDecodeError(t *testing.T) {
+	str, strs := reflect.TypeOf(""), reflect.TypeOf([]string{})
+
+	tests := []struct {
+		Name   string
+		Err    error
+		Expect string
+	}{
+		{"own field", &json.UnmarshalTypeError{Value: "number", Type: str, Field: "linkId"},
+			`The argument "linkId" must be a string, not number.`},
+		{"embedded field, Go 1.26", &json.UnmarshalTypeError{Value: "object", Type: str, Field: "UpdateLinkRequest.title"},
+			`The argument "title" must be a string, not object.`},
+		{"embedded field, Go 1.27", &json.UnmarshalTypeError{Value: "object", Type: str, Field: "title"},
+			`The argument "title" must be a string, not object.`},
+		{"array, Go 1.26", &json.UnmarshalTypeError{Value: "string", Type: strs, Field: "UpdateLinkRequest.userTags"},
+			`The argument "userTags" must be an array, not string.`},
+		{"array, Go 1.27", &json.UnmarshalTypeError{Value: "string", Type: strs, Field: "userTags"},
+			`The argument "userTags" must be an array, not string.`},
+		{"array item, Go 1.26", &json.UnmarshalTypeError{Value: "number", Type: str, Field: "UpdateLinkRequest.userTags"},
+			`Each item of the argument "userTags" must be a string, not number.`},
+		{"array item, Go 1.27", &json.UnmarshalTypeError{Value: "number", Type: str, Field: "userTags.0"},
+			`Each item of the argument "userTags" must be a string, not number.`},
+		{"later array item, Go 1.27", &json.UnmarshalTypeError{Value: "bool", Type: str, Field: "userTags.12"},
+			`Each item of the argument "userTags" must be a string, not bool.`},
+		{"not an object", &json.UnmarshalTypeError{Value: "array", Type: reflect.TypeOf(updateLinkArgs{})},
+			"The arguments must be an object."},
+		{"unknown path", &json.UnmarshalTypeError{Value: "number", Type: str, Field: "a.b"},
+			`The argument "b" must be a string, not number.`},
+		{"unknown field", errors.New(`json: unknown field "foo"`), `Unknown argument "foo".`},
+		{"syntax error", errors.New("unexpected end of JSON input"), "Could not decode the arguments."},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.Name, func(t *testing.T) {
+			if got := describeDecodeError(tcase.Err, new(updateLinkArgs)); got != tcase.Expect {
+				t.Errorf("got %q, want %q", got, tcase.Expect)
+			}
+		})
 	}
 }
