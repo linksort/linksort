@@ -143,7 +143,12 @@ func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 
 	ld, err := c.extract(nctx, rlog, urlobj)
 	if err != nil {
-		return nil, fmt.Errorf("failed to extract any info: %w", err)
+		// The page is empty, is not ours to read or cannot be reached from
+		// here. None of that makes it any less worth keeping, so we make do
+		// with what came with the request.
+		rlog.Printf("failed to extract any info: %v", err)
+
+		ld = nullResponse(req, urlobj)
 	}
 
 	ld, err = c.classifer.Classify(nctx, ld)
