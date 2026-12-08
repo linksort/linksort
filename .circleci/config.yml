@@ -7,7 +7,11 @@ jobs:
     working_directory: ~/repo
     docker:
       - image: cimg/go:1.22
-      - image: candis/mongo-replica-set
+      # Official MongoDB image run as a single-member replica set (the tests
+      # use transactions, which need one). Same major version as
+      # docker/mongo.Dockerfile. The set is initiated by .circleci/rsinit.go.
+      - image: mongo:7
+        command: [--replSet, rs0, --bind_ip_all]
     steps:
       - checkout
       - restore_cache:
@@ -20,6 +24,9 @@ jobs:
           key: go-mod-v5-{{ checksum "go.sum" }}
           paths:
             - "/go/pkg/mod"
+      - run:
+          name: Initiate MongoDB replica set
+          command: go run .circleci/rsinit.go -uri "mongodb://localhost:27017/?directConnection=true" -host localhost:27017
       - run:
           name: Run tests
           command: |
