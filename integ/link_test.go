@@ -3,16 +3,19 @@ package integ_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/steinfletcher/apitest"
 	jsonpath "github.com/steinfletcher/apitest-jsonpath"
 
+	"github.com/linksort/linksort/analyze"
 	"github.com/linksort/linksort/model"
 	"github.com/linksort/linksort/testutil"
 )
@@ -578,5 +581,239 @@ func TestImportPocketVariableFields(t *testing.T) {
 		Expect(t).
 		Status(http.StatusOK).
 		Assert(jsonpath.Len("$.links", 5)).
+		End()
+}
+
+func TestCreateLinkCorpusUpdateDoesNotOverwriteConcurrentEdits(t *testing.T) {
+	ctx := context.Background()
+	h := testutil.Handler()
+	usr, _ := testutil.NewUser(t, ctx)
+	folder := testutil.NewFolder(t, ctx, usr, "root")
+
+	const (
+		targetURL      = "https://corpus-race.example.com/article"
+		expectedCorpus = "Diffbot test corpus with uniquecorpustoken."
+	)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce sync.Once
+	var releaseOnce sync.Once
+	releaseFetch := func() { releaseOnce.Do(func() { close(release) }) }
+
+	testutil.Analyzer().SetGatherCorpusHook(func(ctx context.Context, url string) (*analyze.Response, error) {
+		if url == targetURL {
+			startOnce.Do(func() { close(started) })
+			<-release
+			return &analyze.Response{
+				URL:       url,
+				Corpus:    expectedCorpus,
+				IsArticle: true,
+			}, nil
+		}
+		return &analyze.Response{
+			URL:       url,
+			Corpus:    "Diffbot test corpus.",
+			IsArticle: true,
+		}, nil
+	})
+	t.Cleanup(func() {
+		releaseFetch()
+		testutil.Analyzer().SetGatherCorpusHook(nil)
+	})
+
+	var createResp struct {
+		Link model.Link `json:"link"`
+	}
+	apitest.New("create link").
+		Handler(h).
+		Post("/api/links").
+		Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+		Cookie("session_id", usr.SessionID).
+		JSON(map[string]string{"url": targetURL}).
+		Expect(t).
+		Status(http.StatusCreated).
+		Assert(func(res *http.Response, _ *http.Request) error {
+			return json.NewDecoder(res.Body).Decode(&createResp)
+		}).
+		End()
+
+	linkID := createResp.Link.ID
+	if linkID == "" {
+		t.Fatal("expected created link ID")
+	}
+
+	// Wait until the background corpus goroutine is blocked in GatherCorpus.
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for GatherCorpus to start")
+	}
+
+	// Update the link while GatherCorpus is still in flight.
+	var patchResp struct {
+		Link model.Link `json:"link"`
+	}
+	apitest.New("update link while corpus in flight").
+		Handler(h).
+		Patch(fmt.Sprintf("/api/links/%s", linkID)).
+		Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+		Cookie("session_id", usr.SessionID).
+		JSON(map[string]interface{}{
+			"isFavorite": true,
+			"folderId":   folder.ID,
+			"userTags":   []string{"important", "read-later"},
+			"annotation": "My personal note.",
+			"title":      "Edited Title",
+		}).
+		Expect(t).
+		Status(http.StatusOK).
+		Assert(func(res *http.Response, _ *http.Request) error {
+			return json.NewDecoder(res.Body).Decode(&patchResp)
+		}).
+		End()
+
+	// Release GatherCorpus and poll until the background write lands.
+	releaseFetch()
+
+	var got model.Link
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var getResp struct {
+			Link model.Link `json:"link"`
+		}
+		apitest.New("poll link for corpus").
+			Handler(h).
+			Get(fmt.Sprintf("/api/links/%s", linkID)).
+			Cookie("session_id", usr.SessionID).
+			Expect(t).
+			Status(http.StatusOK).
+			Assert(func(res *http.Response, _ *http.Request) error {
+				return json.NewDecoder(res.Body).Decode(&getResp)
+			}).
+			End()
+
+		got = getResp.Link
+		if got.Corpus == expectedCorpus {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if got.Corpus != expectedCorpus {
+		t.Fatalf("corpus was not updated: got %q, want %q", got.Corpus, expectedCorpus)
+	}
+	if !got.IsArticle {
+		t.Errorf("isArticle = false, want true")
+	}
+	if !got.IsFavorite {
+		t.Errorf("isFavorite was overwritten: got false, want true")
+	}
+	if got.FolderID != folder.ID {
+		t.Errorf("folderId was overwritten: got %q, want %q", got.FolderID, folder.ID)
+	}
+	if got.Annotation != "My personal note." {
+		t.Errorf("annotation was overwritten: got %q, want %q", got.Annotation, "My personal note.")
+	}
+	if !got.IsAnnotated {
+		t.Errorf("isAnnotated was overwritten: got false, want true")
+	}
+	if got.Title != "Edited Title" {
+		t.Errorf("title was overwritten: got %q, want %q", got.Title, "Edited Title")
+	}
+	if len(got.UserTags) != 2 || got.UserTags[0] != "important" || got.UserTags[1] != "read-later" {
+		t.Errorf("userTags were overwritten: got %v, want [important read-later]", got.UserTags)
+	}
+	if !got.UpdatedAt.Truncate(time.Millisecond).Equal(patchResp.Link.UpdatedAt.Truncate(time.Millisecond)) {
+		t.Errorf("updatedAt changed by background corpus write: got %v, want %v", got.UpdatedAt, patchResp.Link.UpdatedAt)
+	}
+
+	// Verify the links text index picked up the updated corpus.
+	apitest.New("search updated corpus").
+		Handler(h).
+		Get("/api/links").
+		Query("search", "uniquecorpustoken").
+		Cookie("session_id", usr.SessionID).
+		Expect(t).
+		Status(http.StatusOK).
+		Assert(jsonpath.Len("$.links", 1)).
+		Assert(jsonpath.Equal("$.links[0].id", linkID)).
+		End()
+}
+
+func TestCreateLinkCorpusUpdateAfterDeleteDoesNotRecreate(t *testing.T) {
+	ctx := context.Background()
+	h := testutil.Handler()
+	usr, _ := testutil.NewUser(t, ctx)
+
+	const targetURL = "https://corpus-delete-race.example.com/article"
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce sync.Once
+	var releaseOnce sync.Once
+	releaseFetch := func() { releaseOnce.Do(func() { close(release) }) }
+
+	testutil.Analyzer().SetGatherCorpusHook(func(ctx context.Context, url string) (*analyze.Response, error) {
+		if url == targetURL {
+			startOnce.Do(func() { close(started) })
+			<-release
+		}
+		return &analyze.Response{
+			URL:       url,
+			Corpus:    "Diffbot test corpus.",
+			IsArticle: true,
+		}, nil
+	})
+	t.Cleanup(func() {
+		releaseFetch()
+		testutil.Analyzer().SetGatherCorpusHook(nil)
+	})
+
+	var createResp struct {
+		Link model.Link `json:"link"`
+	}
+	apitest.New("create link").
+		Handler(h).
+		Post("/api/links").
+		Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+		Cookie("session_id", usr.SessionID).
+		JSON(map[string]string{"url": targetURL}).
+		Expect(t).
+		Status(http.StatusCreated).
+		Assert(func(res *http.Response, _ *http.Request) error {
+			return json.NewDecoder(res.Body).Decode(&createResp)
+		}).
+		End()
+
+	linkID := createResp.Link.ID
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for GatherCorpus to start")
+	}
+
+	apitest.New("delete link while corpus in flight").
+		Handler(h).
+		Delete(fmt.Sprintf("/api/links/%s", linkID)).
+		Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+		Cookie("session_id", usr.SessionID).
+		Expect(t).
+		Status(http.StatusOK).
+		End()
+
+	releaseFetch()
+
+	// Give the background goroutine a moment to attempt the store update, then
+	// verify the deleted link was not recreated.
+	time.Sleep(50 * time.Millisecond)
+
+	apitest.New("deleted link stays gone").
+		Handler(h).
+		Get(fmt.Sprintf("/api/links/%s", linkID)).
+		Cookie("session_id", usr.SessionID).
+		Expect(t).
+		Status(http.StatusNotFound).
 		End()
 }

@@ -84,6 +84,7 @@ type LinkStore interface {
 	GetLinkByID(context.Context, string) (*Link, error)
 	CreateLink(context.Context, *Link) (*Link, error)
 	UpdateLink(context.Context, *Link) (*Link, error)
+	UpdateLinkCorpus(context.Context, string, string, bool) error
 	DeleteLink(context.Context, *Link) error
 	DeleteAllLinksByUser(ctx context.Context, u *User) error
 }
