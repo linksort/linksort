@@ -8,6 +8,7 @@ import Layout from "../components/Layout"
 import Metadata from "../components/Metadata"
 import DeviceStage from "../components/home/DeviceStage"
 import AssistantDemo from "../components/home/AssistantDemo"
+import McpSection from "../components/home/McpSection"
 import FeatureBox from "../components/home/FeatureBox"
 import MobileSection from "../components/home/MobileSection"
 import Closing from "../components/home/Closing"
@@ -152,6 +153,7 @@ export default function Index({ data, location }) {
           }}
         />
         <AssistantDemo />
+        <McpSection />
         <FeatureBox />
         <MobileSection
           images={{
