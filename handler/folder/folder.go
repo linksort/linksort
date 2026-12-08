@@ -13,13 +13,17 @@ import (
 	"github.com/linksort/linksort/payload"
 )
 
+// Controller is what the handlers of the REST API and the tools of the MCP
+// server need from the folder controller.
+type Controller interface {
+	CreateFolder(context.Context, *model.User, *CreateFolderRequest) (*model.User, error)
+	UpdateFolder(context.Context, *model.User, *UpdateFolderRequest) (*model.User, error)
+	DeleteFolder(context.Context, *model.User, string) (*model.User, error)
+}
+
 type Config struct {
-	FolderController interface {
-		CreateFolder(context.Context, *model.User, *CreateFolderRequest) (*model.User, error)
-		UpdateFolder(context.Context, *model.User, *UpdateFolderRequest) (*model.User, error)
-		DeleteFolder(context.Context, *model.User, string) (*model.User, error)
-	}
-	AuthController interface {
+	FolderController Controller
+	AuthController   interface {
 		WithCookie(context.Context, string) (*model.User, error)
 		WithToken(context.Context, string) (*model.User, error)
 	}

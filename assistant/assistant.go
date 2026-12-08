@@ -403,7 +403,7 @@ func (t *GetLinkTool) Spec() agent.Spec {
 			"properties": map[string]any{
 				"id": map[string]string{
 					"type": "string",
-					"pattern": "^[0-9a-f]{24}$",
+					"pattern": model.LinkIDPattern,
 				},
 			},
 			"required": []string{"id"},
@@ -511,7 +511,7 @@ func (t *CreateFolderTool) Spec() agent.Spec {
 				},
 				"parentId": map[string]any{
 					"type":    "string",
-					"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+					"pattern": model.UUIDPattern,
 				},
 			},
 			"required": []string{"name"},
@@ -591,7 +591,7 @@ func (t *DeleteFolderTool) Spec() agent.Spec {
 			"properties": map[string]any{
 				"folderId": map[string]any{
 					"type":    "string",
-					"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+					"pattern": model.UUIDPattern,
 				},
 			},
 			"required": []string{"folderId"},
@@ -647,7 +647,7 @@ func (t *RenameFolderTool) Spec() agent.Spec {
 			"properties": map[string]any{
 				"folderId": map[string]any{
 					"type":    "string",
-					"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+					"pattern": model.UUIDPattern,
 				},
 				"name": map[string]any{
 					"type":      "string",
@@ -722,11 +722,11 @@ func (t *AddLinkToFolderTool) Spec() agent.Spec {
 			"properties": map[string]any{
 				"linkId": map[string]any{
 					"type":    "string",
-					"pattern": "^[0-9a-f]{24}$",
+					"pattern": model.LinkIDPattern,
 				},
 				"folderId": map[string]any{
 					"type":    "string",
-					"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+					"pattern": model.UUIDPattern,
 				},
 			},
 			"required": []string{"linkId", "folderId"},
@@ -795,7 +795,7 @@ func (t *RemoveLinkFromFolderTool) Spec() agent.Spec {
 			"properties": map[string]any{
 				"linkId": map[string]any{
 					"type":    "string",
-					"pattern": "^[0-9a-f]{24}$",
+					"pattern": model.LinkIDPattern,
 				},
 			},
 			"required": []string{"linkId"},
@@ -820,7 +820,7 @@ func (t *RemoveLinkFromFolderTool) Use(ctx context.Context, id, input string) ag
 		}
 	}
 
-	rootFolder := "root"
+	rootFolder := model.RootFolderID
 	updateReq := &link.UpdateLinkRequest{
 		ID:       linkID,
 		FolderID: &rootFolder,
@@ -857,7 +857,7 @@ func (t *SummarizeLinkTool) Spec() agent.Spec {
 			"properties": map[string]any{
 				"linkId": map[string]any{
 					"type": "string",
-					"pattern": "^[0-9a-f]{24}$",
+					"pattern": model.LinkIDPattern,
 				},
 			},
 			"required": []string{"linkId"},

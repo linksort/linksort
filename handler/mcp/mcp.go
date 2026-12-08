@@ -72,23 +72,9 @@ var AllowedHeaders = []string{
 }
 
 type Config struct {
-	LinkController interface {
-		CreateLink(context.Context, *model.User, *link.CreateLinkRequest) (*model.Link, *model.User, error)
-		GetLink(context.Context, *model.User, string) (*model.Link, error)
-		GetLinks(context.Context, *model.User, *link.GetLinksRequest) ([]*model.Link, error)
-		UpdateLink(context.Context, *model.User, *link.UpdateLinkRequest) (*model.Link, *model.User, error)
-		DeleteLink(context.Context, *model.User, string) (*model.User, error)
-		SummarizeLink(context.Context, *model.User, string) (*model.Link, error)
-		CreateHighlight(context.Context, *model.User, *link.CreateHighlightRequest) (*model.Link, error)
-		UpdateHighlight(context.Context, *model.User, *link.UpdateHighlightRequest) (*model.Link, error)
-		DeleteHighlight(context.Context, *model.User, string, string) (*model.Link, error)
-	}
-	FolderController interface {
-		CreateFolder(context.Context, *model.User, *folder.CreateFolderRequest) (*model.User, error)
-		UpdateFolder(context.Context, *model.User, *folder.UpdateFolderRequest) (*model.User, error)
-		DeleteFolder(context.Context, *model.User, string) (*model.User, error)
-	}
-	AuthController interface {
+	LinkController   link.Controller
+	FolderController folder.Controller
+	AuthController   interface {
 		WithToken(context.Context, string) (*model.User, error)
 	}
 }
@@ -164,12 +150,7 @@ func (s *config) handle(t *tool) sdk.ToolHandler {
 			}
 		}()
 
-		u := middleware.UserFromContext(ctx)
-		if u == nil {
-			return toolErrorResult(ctx, errors.E(op, errors.Str("no user in context"))), nil
-		}
-
-		out, err := t.call(ctx, s, u, req.Params.Arguments)
+		out, err := t.call(ctx, s, middleware.UserFromContext(ctx), req.Params.Arguments)
 		if err != nil {
 			return toolErrorResult(ctx, errors.E(op, err)), nil
 		}
@@ -189,13 +170,8 @@ func (s *config) handle(t *tool) sdk.ToolHandler {
 func toolErrorResult(ctx context.Context, err error) *sdk.CallToolResult {
 	text := "Something has gone wrong on the Linksort server. Please try again later."
 
-	// nolint
-	if cr, ok := err.(payload.ClientReporter); ok && cr.Status() < http.StatusInternalServerError {
-		log.FromContext(ctx).Print(cr.Error())
-
+	if cr, ok := payload.ReportError(ctx, err); ok {
 		text = describeMessages(cr.Message())
-	} else {
-		log.AlarmWithContext(ctx, err)
 	}
 
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}, IsError: true}
@@ -242,9 +218,7 @@ func withAllowedOrigin(next http.Handler) http.Handler {
 // they are for the rest of the API, and so are pages served from the user's
 // own machine, which is where local MCP developer tools run.
 func IsAllowedOrigin(origin string) bool {
-	if strings.HasPrefix(origin, "moz-extension://") ||
-		strings.HasPrefix(origin, "chrome-extension://") ||
-		strings.HasPrefix(origin, "safari-web-extension://") {
+	if middleware.IsExtensionOrigin(origin) {
 		return true
 	}
 
@@ -268,10 +242,4 @@ func isSameOrigin(origin, host string) bool {
 	}
 
 	return host != "" && strings.EqualFold(u.Host, host)
-}
-
-func isJSONNull(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-
-	return len(trimmed) == 0 || string(trimmed) == "null"
 }

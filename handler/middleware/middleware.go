@@ -47,8 +47,7 @@ func WithUser(auth interface {
 					payload.WriteError(w, r, err)
 					return
 				}
-				log.UpdateContext(ctx, "UserID", user.ID)
-				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
+				serveAs(user, next, w, r)
 				return
 			}
 
@@ -79,8 +78,7 @@ func WithUser(auth interface {
 				}
 			}
 
-			log.UpdateContext(ctx, "UserID", user.ID)
-			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
+			serveAs(user, next, w, r)
 		})
 	}
 }
@@ -121,10 +119,17 @@ func WithBearerToken(auth interface {
 				return
 			}
 
-			log.UpdateContext(ctx, "UserID", user.ID)
-			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
+			serveAs(user, next, w, r)
 		})
 	}
+}
+
+// serveAs calls the next handler with the authenticated user in the context.
+func serveAs(user *model.User, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	log.UpdateContext(ctx, "UserID", user.ID)
+	next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
 }
 
 // WithCSRF validates the X-Csrf-Token header for anonymous users.
@@ -176,6 +181,14 @@ func GetAuthBearerToken(h http.Header) (string, bool) {
 	}
 
 	return "", false
+}
+
+// IsExtensionOrigin reports whether the given origin is that of a browser
+// extension. Extensions may make cross-origin requests to the API.
+func IsExtensionOrigin(origin string) bool {
+	return strings.HasPrefix(origin, "moz-extension://") ||
+		strings.HasPrefix(origin, "chrome-extension://") ||
+		strings.HasPrefix(origin, "safari-web-extension://")
 }
 
 // WithPanicHandling reports errors to Sentry and returns a 500 error to the user.

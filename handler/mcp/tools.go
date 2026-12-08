@@ -32,14 +32,6 @@ const (
 	// one window at a time.
 	_defaultCorpusLimit = 30000
 	_maxCorpusLimit     = 100000
-
-	_rootFolderID = "root"
-
-	// Patterns for the IDs that tools take. Folder and highlight IDs are
-	// UUIDs in the form that the validator's "uuid" rule accepts.
-	_linkIDPattern     = "^[0-9a-f]{24}$"
-	_uuidPattern       = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-	_uuidOrRootPattern = "^(root|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
 
 // tool is an MCP tool definition together with its implementation. Each tool
@@ -96,9 +88,9 @@ func newTool(
 // newTools returns every tool the server offers, in the order they are
 // listed to clients.
 func newTools() []*tool {
-	linkID := str("The ID of the link: a 24-character hex string, as returned by get_links.", "pattern", _linkIDPattern)
-	highlightID := str("The ID of the highlight, as found in the link's 'highlights'.", "pattern", _uuidPattern)
-	folderID := str("The ID of the folder, as found in the 'folderTree' returned by get_user.", "pattern", _uuidPattern)
+	linkID := str("The ID of the link: a 24-character hex string, as returned by get_links.", "pattern", model.LinkIDPattern)
+	highlightID := str("The ID of the highlight, as found in the link's 'highlights'.", "pattern", model.UUIDPattern)
+	folderID := str("The ID of the folder, as found in the 'folderTree' returned by get_user.", "pattern", model.UUIDPattern)
 
 	createLink := newTool("create_link", "Save a link",
 		"Save a new link to the user's library. Linksort fetches the page and fills in the title, "+
@@ -149,7 +141,7 @@ func newTools() []*tool {
 				"favorite":  boolean("Set to true to return only links the user marked as favorites."),
 				"annotated": boolean("Set to true to return only links that have a note or highlights."),
 				"folderId": str("Return only links in the folder with this ID. Folder IDs are found in the "+
-					"'folderTree' returned by get_user.", "pattern", _uuidPattern),
+					"'folderTree' returned by get_user.", "pattern", model.UUIDPattern),
 				"tagPath": str("Return only links with this automatically assigned topic tag, given as a "+
 					"path from the 'tagTree' returned by get_user, such as \"Science/Computer Science\".",
 					"maxLength", 512),
@@ -195,7 +187,7 @@ func newTools() []*tool {
 				"site":        str("A new site name.", "maxLength", 512),
 				"isFavorite":  boolean("Whether the link is one of the user's favorites."),
 				"folderId": str("The ID of the folder to move the link into, or \"root\" to take the link "+
-					"out of its folder. A link is in at most one folder.", "pattern", _uuidOrRootPattern),
+					"out of its folder. A link is in at most one folder.", "pattern", model.FolderIDOrRootPattern),
 				"annotation": str("The user's note on the link. Replaces the existing note; pass an empty " +
 					"string to clear it."),
 				"userTags": map[string]interface{}{
@@ -203,7 +195,7 @@ func newTools() []*tool {
 					"description": "The link's user-defined tags. Replaces the existing tags, so include the " +
 						"ones to keep; pass an empty array to remove them all.",
 					"items": str("A tag made of lowercase letters and digits, with single dashes as "+
-						"separators, such as \"to-read\".", "pattern", "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength", 64),
+						"separators, such as \"to-read\".", "pattern", link.UserTagPattern, "maxLength", 64),
 				},
 			}),
 			updateLink),
@@ -276,7 +268,7 @@ func newTools() []*tool {
 			object([]string{"name"}, props{
 				"name": str("The name of the folder.", "minLength", 1, "maxLength", 128),
 				"parentId": str("The ID of an existing folder to nest the new folder under. Leave out to "+
-					"create the folder at the top level.", "pattern", _uuidPattern),
+					"create the folder at the top level.", "pattern", model.UUIDPattern),
 			}),
 			createFolder),
 
@@ -288,7 +280,7 @@ func newTools() []*tool {
 				"folderId": folderID,
 				"name":     str("A new name for the folder.", "minLength", 1, "maxLength", 128),
 				"parentId": str("The ID of the folder to move this folder under, or \"root\" to move it to "+
-					"the top level.", "pattern", _uuidOrRootPattern),
+					"the top level.", "pattern", model.FolderIDOrRootPattern),
 			}),
 			updateFolder),
 
@@ -576,23 +568,19 @@ type updateLinkArgs struct {
 
 func updateLink(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
 	args := new(updateLinkArgs)
-	if err := bind(raw, args, &args.UpdateLinkRequest); err != nil {
+	if err := bind(raw, args); err != nil {
 		return nil, err
 	}
 
-	if args.UserTags != nil {
-		for _, t := range *args.UserTags {
-			if !link.IsValidUserTag(t) {
-				return nil, errors.E(
-					errors.Op("mcp.updateLink"),
-					errors.Str("invalid tag"),
-					http.StatusBadRequest,
-					errors.M{"userTags": fmt.Sprintf(
-						"%q is not a valid tag. Tags are made of lowercase letters and digits, "+
-							"with single dashes as separators.", t)},
-				)
-			}
-		}
+	if tag, found := args.InvalidUserTag(); found {
+		return nil, errors.E(
+			errors.Op("mcp.updateLink"),
+			errors.Str("invalid tag"),
+			http.StatusBadRequest,
+			errors.M{"userTags": fmt.Sprintf(
+				"%q is not a valid tag. Tags are made of lowercase letters and digits, "+
+					"with single dashes as separators.", tag)},
+		)
 	}
 
 	req := &args.UpdateLinkRequest
@@ -657,7 +645,7 @@ func removeLinkFromFolder(ctx context.Context, s *config, u *model.User, raw jso
 		return nil, err
 	}
 
-	return moveLink(ctx, s, u, args.LinkID, _rootFolderID)
+	return moveLink(ctx, s, u, args.LinkID, model.RootFolderID)
 }
 
 // moveLink files a link in the given folder, which is "root" for links that
@@ -678,7 +666,7 @@ type createHighlightArgs struct {
 
 func createHighlight(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
 	args := new(createHighlightArgs)
-	if err := bind(raw, args, &args.CreateHighlightRequest); err != nil {
+	if err := bind(raw, args); err != nil {
 		return nil, err
 	}
 
@@ -701,9 +689,9 @@ func createHighlight(ctx context.Context, s *config, u *model.User, raw json.Raw
 }
 
 type updateHighlightArgs struct {
-	LinkID      string  `json:"linkId" validate:"required"`
-	HighlightID string  `json:"highlightId" validate:"required"`
-	Note        *string `json:"note" validate:"omitempty,max=10000"`
+	LinkID      string `json:"linkId" validate:"required"`
+	HighlightID string `json:"highlightId" validate:"required"`
+	link.UpdateHighlightRequest
 }
 
 func updateHighlight(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
@@ -720,11 +708,10 @@ func updateHighlight(ctx context.Context, s *config, u *model.User, raw json.Raw
 			errors.M{"note": "This field is required."})
 	}
 
-	l, err := s.LinkController.UpdateHighlight(ctx, u, &link.UpdateHighlightRequest{
-		LinkID:      args.LinkID,
-		HighlightID: args.HighlightID,
-		Note:        args.Note,
-	})
+	req := &args.UpdateHighlightRequest
+	req.LinkID, req.HighlightID = args.LinkID, args.HighlightID
+
+	l, err := s.LinkController.UpdateHighlight(ctx, u, req)
 	if err != nil {
 		return nil, err
 	}
@@ -766,7 +753,7 @@ func createFolder(ctx context.Context, s *config, u *model.User, raw json.RawMes
 
 	parentID := req.ParentID
 	if parentID == "" {
-		parentID = _rootFolderID
+		parentID = model.RootFolderID
 	}
 
 	// New folders are appended to their parent, so the one just created is
@@ -865,14 +852,10 @@ func deleteFolder(ctx context.Context, s *config, u *model.User, raw json.RawMes
 // bind decodes a tool's arguments into dst and validates them the way the
 // REST API validates request bodies: unknown fields are rejected, strings
 // are trimmed and sanitized, and the structs' validate tags are enforced.
-//
-// payload.Valid only sanitizes a struct's own string fields, so request
-// structs that are embedded in dst must be passed as well in order to be
-// sanitized before the whole is validated.
-func bind(raw json.RawMessage, dst interface{}, embedded ...interface{}) error {
+func bind(raw json.RawMessage, dst interface{}) error {
 	op := errors.Op("mcp.bind")
 
-	if isJSONNull(raw) {
+	if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || string(trimmed) == "null" {
 		raw = json.RawMessage("{}")
 	}
 
@@ -883,10 +866,8 @@ func bind(raw json.RawMessage, dst interface{}, embedded ...interface{}) error {
 		return errors.E(op, err, http.StatusBadRequest, errors.M{"message": describeDecodeError(err, dst)})
 	}
 
-	for _, e := range append(embedded, dst) {
-		if err := payload.Valid(e); err != nil {
-			return errors.E(op, err)
-		}
+	if err := payload.Valid(dst); err != nil {
+		return errors.E(op, err)
 	}
 
 	return nil

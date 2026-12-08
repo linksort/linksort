@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/gorilla/handlers"
 	"github.com/gorilla/mux"
@@ -140,11 +139,7 @@ func New(c *Config) http.Handler {
 }
 
 func wrap(h *mux.Router) http.Handler {
-	return wrapWithCORS(h, []string{"Content-Type", "Authorization"}, func(origin string) bool {
-		return strings.HasPrefix(origin, "moz-extension://") ||
-			strings.HasPrefix(origin, "chrome-extension://") ||
-			strings.HasPrefix(origin, "safari-web-extension://")
-	})
+	return wrapWithCORS(h, []string{"Content-Type", "Authorization"}, middleware.IsExtensionOrigin)
 }
 
 func wrapWithCORS(h *mux.Router, allowedHeaders []string, isAllowedOrigin func(string) bool) http.Handler {

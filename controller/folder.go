@@ -24,7 +24,7 @@ func (f *Folder) CreateFolder(
 ) (*model.User, error) {
 	op := errors.Op("controller.CreateFolder")
 
-	parentID := "root"
+	parentID := model.RootFolderID
 	if req.ParentID != "" {
 		parentID = req.ParentID
 	}
