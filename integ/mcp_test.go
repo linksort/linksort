@@ -231,8 +231,9 @@ func restGetLink(t *testing.T, u *model.User, id string, wantStatus int) {
 
 // The SDK lists tools sorted by name.
 var mcpToolNames = []string{
-	"create_folder", "create_highlight", "create_link", "delete_folder", "delete_highlight", "delete_link",
-	"get_link", "get_links", "get_user", "summarize_link", "update_folder", "update_highlight", "update_link",
+	"add_link_to_folder", "create_folder", "create_highlight", "create_link", "delete_folder", "delete_highlight",
+	"delete_link", "get_link", "get_links", "get_user", "remove_link_from_folder", "summarize_link", "update_folder",
+	"update_highlight", "update_link",
 }
 
 func TestMCPAuthAndHTTP(t *testing.T) {
@@ -457,12 +458,22 @@ func TestMCPLegacyEra(t *testing.T) {
 				}
 			}
 
+			// Tools that overwrite or remove something are marked as
+			// destructive. Moving a link replaces the folder it was in.
 			name := tl["name"].(string)
-			assertEqual(t, hint("readOnlyHint"), strings.HasPrefix(name, "get_"))
+			verb, _, _ := strings.Cut(name, "_")
+			assertEqual(t, hint("readOnlyHint"), verb == "get")
 			assertEqual(t, hint("destructiveHint"),
-				strings.HasPrefix(name, "update_") || strings.HasPrefix(name, "delete_"))
-			assertEqual(t, hint("idempotentHint"), !strings.HasPrefix(name, "create_"))
+				verb == "update" || verb == "delete" || verb == "add" || verb == "remove")
+			assertEqual(t, hint("idempotentHint"), verb != "create")
 			assertEqual(t, hint("openWorldHint"), name == "create_link")
+
+			// IDs are constrained to the shapes the server accepts.
+			for prop, raw := range schema["properties"].(obj) {
+				if _, ok := raw.(obj)["pattern"]; strings.HasSuffix(prop, "Id") && !ok {
+					t.Errorf("%s: %q has no pattern", name, prop)
+				}
+			}
 		}
 		assertEqual(t, names, mcpToolNames)
 	})
@@ -891,6 +902,87 @@ func TestMCPUpdateLink(t *testing.T) {
 	})
 }
 
+func TestMCPLinkFolders(t *testing.T) {
+	ctx := context.Background()
+	usr, _ := testutil.NewUser(t, ctx)
+	lnk := testutil.NewLink(t, ctx, usr)
+	f1 := testutil.NewFolder(t, ctx, usr, "root")
+	f2 := testutil.NewFolder(t, ctx, usr, "root")
+	const missing = "8c2b0d6e-1f5a-4c3e-9b7d-2a4f6e8c0b1d"
+
+	inFolder := func(t *testing.T, folderID string) []string {
+		t.Helper()
+		return linkIDs(toolJSON(t, usr, "get_links", obj{"folderId": folderID}))
+	}
+
+	t.Run("add", func(t *testing.T) {
+		l := toolJSON(t, usr, "add_link_to_folder", obj{"linkId": lnk.ID, "folderId": f1.ID})["link"].(obj)
+		assertEqual(t, l["id"], lnk.ID)
+		assertEqual(t, l["folderId"], f1.ID)
+		if _, ok := l["corpus"]; ok {
+			t.Error("add_link_to_folder must not return the corpus")
+		}
+		assertEqual(t, inFolder(t, f1.ID), []string{lnk.ID})
+		apitest.New().Handler(testutil.Handler()).Get("/api/links/"+lnk.ID).
+			Header("Authorization", "Bearer "+usr.Token).
+			Expect(t).Status(http.StatusOK).Assert(jsonpath.Equal("$.link.folderId", f1.ID)).End()
+	})
+
+	t.Run("add moves the link out of its previous folder", func(t *testing.T) {
+		for i := 0; i < 2; i++ { // the second call changes nothing
+			l := toolJSON(t, usr, "add_link_to_folder", obj{"linkId": lnk.ID, "folderId": f2.ID})["link"].(obj)
+			assertEqual(t, l["folderId"], f2.ID)
+		}
+		assertEqual(t, inFolder(t, f1.ID), []string{})
+		assertEqual(t, inFolder(t, f2.ID), []string{lnk.ID})
+	})
+
+	t.Run("add errors", func(t *testing.T) {
+		tests := []struct {
+			Name   string
+			Args   obj
+			Expect string
+		}{
+			{"no link", obj{"folderId": f1.ID}, "linkId: This field is required."},
+			{"no folder", obj{"linkId": lnk.ID}, "folderId: This field is required."},
+			{"root", obj{"linkId": lnk.ID, "folderId": "root"}, "folderId: This is not valid."},
+			{"not an id", obj{"linkId": lnk.ID, "folderId": "inbox"}, "folderId: This is not valid."},
+			{"missing folder", obj{"linkId": lnk.ID, "folderId": missing}, "folderId: This folder does not exist."},
+			{"missing link", obj{"linkId": "000000000000000000000000", "folderId": f1.ID},
+				"The requested resource was not found"},
+			{"unknown argument", obj{"linkId": lnk.ID, "folderId": f1.ID, "title": "x"}, `Unknown argument "title".`},
+		}
+		for _, tcase := range tests {
+			t.Run(tcase.Name, func(t *testing.T) {
+				assertEqual(t, toolError(t, usr, "add_link_to_folder", tcase.Args), tcase.Expect)
+			})
+		}
+		// Nothing was changed by the failed calls.
+		assertEqual(t, inFolder(t, f2.ID), []string{lnk.ID})
+	})
+
+	t.Run("remove", func(t *testing.T) {
+		for i := 0; i < 2; i++ { // removing a link that is in no folder is fine
+			l := toolJSON(t, usr, "remove_link_from_folder", obj{"linkId": lnk.ID})["link"].(obj)
+			assertEqual(t, l["id"], lnk.ID)
+			assertEqual(t, l["folderId"], "root")
+		}
+		assertEqual(t, inFolder(t, f2.ID), []string{})
+		restGetLink(t, usr, lnk.ID, http.StatusOK)
+		if testutil.GetUser(t, ctx, usr.Email).FolderTree.BFS(f2.ID) == nil {
+			t.Error("the folder itself must be kept")
+		}
+	})
+
+	t.Run("remove errors", func(t *testing.T) {
+		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{}), "linkId: This field is required.")
+		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{"linkId": "000000000000000000000000"}),
+			"The requested resource was not found")
+		assertEqual(t, toolError(t, usr, "remove_link_from_folder", obj{"linkId": lnk.ID, "folderId": f1.ID}),
+			`Unknown argument "folderId".`)
+	})
+}
+
 func TestMCPDeleteAndSummarizeLink(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
@@ -1067,6 +1159,8 @@ func TestMCPUserIsolation(t *testing.T) {
 	theirs := testutil.NewLink(t, ctx, other)
 	theirFolder := testutil.NewFolder(t, ctx, other, "root")
 	mine := testutil.NewLink(t, ctx, usr)
+	myFolder := testutil.NewFolder(t, ctx, usr, "root")
+	toolJSON(t, other, "add_link_to_folder", obj{"linkId": theirs.ID, "folderId": theirFolder.ID})
 
 	const notFound = "The requested resource was not found"
 	for _, tcase := range []struct {
@@ -1077,6 +1171,8 @@ func TestMCPUserIsolation(t *testing.T) {
 		{"update_link", obj{"linkId": theirs.ID, "title": "pwned"}},
 		{"delete_link", obj{"linkId": theirs.ID}},
 		{"summarize_link", obj{"linkId": theirs.ID}},
+		{"add_link_to_folder", obj{"linkId": theirs.ID, "folderId": myFolder.ID}},
+		{"remove_link_from_folder", obj{"linkId": theirs.ID}},
 		{"create_highlight", obj{"linkId": theirs.ID, "exact": "x"}},
 		{"update_highlight", obj{"linkId": theirs.ID, "highlightId": "x", "note": "x"}},
 		{"delete_highlight", obj{"linkId": theirs.ID, "highlightId": "x"}},
@@ -1089,6 +1185,9 @@ func TestMCPUserIsolation(t *testing.T) {
 	t.Run("other user's folder", func(t *testing.T) {
 		assertEqual(t, toolError(t, usr, "update_link", obj{"linkId": mine.ID, "folderId": theirFolder.ID}),
 			"folderId: This folder does not exist.")
+		assertEqual(t, toolError(t, usr, "add_link_to_folder", obj{"linkId": mine.ID, "folderId": theirFolder.ID}),
+			"folderId: This folder does not exist.")
+		assertEqual(t, linkIDs(toolJSON(t, usr, "get_links", obj{"folderId": theirFolder.ID})), []string{})
 		assertEqual(t, toolError(t, usr, "delete_folder", obj{"folderId": theirFolder.ID}), "The given folder was not found.")
 		assertEqual(t, toolError(t, usr, "update_folder", obj{"folderId": theirFolder.ID, "name": "x"}),
 			"The given folder was not found.")
@@ -1103,6 +1202,9 @@ func TestMCPUserIsolation(t *testing.T) {
 		assertEqual(t, l["title"], theirs.Title)
 		assertEqual(t, l["highlights"], []interface{}{})
 		assertEqual(t, l["summary"], "")
+		assertEqual(t, l["folderId"], theirFolder.ID)
+		// The failed move into their folder left the caller's link where it was.
+		assertEqual(t, toolJSON(t, usr, "get_link", obj{"linkId": mine.ID, "corpusLimit": 0})["link"].(obj)["folderId"], "")
 		if testutil.GetUser(t, ctx, other.Email).FolderTree.BFS(theirFolder.ID) == nil {
 			t.Error("other user's folder is gone")
 		}

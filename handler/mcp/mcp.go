@@ -54,8 +54,8 @@ const (
 		"Call get_user to see the folder tree and the tags in use, get_links to search and filter the " +
 		"library, and get_link to read one link in full, including the article text, the user's note " +
 		"('annotation') and their highlights. Link IDs are 24-character hex strings; folder and highlight " +
-		"IDs are UUIDs. To file a link in a folder, call update_link with 'folderId' (use \"root\" to take " +
-		"it out of its folder)."
+		"IDs are UUIDs. To file a link in a folder, call add_link_to_folder; remove_link_from_folder takes " +
+		"it out again."
 )
 
 // AllowedHeaders lists the request headers that MCP clients send. It is used

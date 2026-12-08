@@ -33,8 +33,13 @@ const (
 	_defaultCorpusLimit = 30000
 	_maxCorpusLimit     = 100000
 
-	_linkIDPattern = "^[0-9a-f]{24}$"
-	_rootFolderID  = "root"
+	_rootFolderID = "root"
+
+	// Patterns for the IDs that tools take. Folder and highlight IDs are
+	// UUIDs in the form that the validator's "uuid" rule accepts.
+	_linkIDPattern     = "^[0-9a-f]{24}$"
+	_uuidPattern       = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+	_uuidOrRootPattern = "^(root|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
 
 // tool is an MCP tool definition together with its implementation. Each tool
@@ -92,8 +97,8 @@ func newTool(
 // listed to clients.
 func newTools() []*tool {
 	linkID := str("The ID of the link: a 24-character hex string, as returned by get_links.", "pattern", _linkIDPattern)
-	highlightID := str("The ID of the highlight, as found in the link's 'highlights'.")
-	folderID := str("The ID of the folder, as found in the 'folderTree' returned by get_user.", "format", "uuid")
+	highlightID := str("The ID of the highlight, as found in the link's 'highlights'.", "pattern", _uuidPattern)
+	folderID := str("The ID of the folder, as found in the 'folderTree' returned by get_user.", "pattern", _uuidPattern)
 
 	createLink := newTool("create_link", "Save a link",
 		"Save a new link to the user's library. Linksort fetches the page and fills in the title, "+
@@ -144,7 +149,7 @@ func newTools() []*tool {
 				"favorite":  boolean("Set to true to return only links the user marked as favorites."),
 				"annotated": boolean("Set to true to return only links that have a note or highlights."),
 				"folderId": str("Return only links in the folder with this ID. Folder IDs are found in the "+
-					"'folderTree' returned by get_user.", "format", "uuid"),
+					"'folderTree' returned by get_user.", "pattern", _uuidPattern),
 				"tagPath": str("Return only links with this automatically assigned topic tag, given as a "+
 					"path from the 'tagTree' returned by get_user, such as \"Science/Computer Science\".",
 					"maxLength", 512),
@@ -189,8 +194,8 @@ func newTools() []*tool {
 				"image":       str("A new preview image URL.", "maxLength", 512),
 				"site":        str("A new site name.", "maxLength", 512),
 				"isFavorite":  boolean("Whether the link is one of the user's favorites."),
-				"folderId": str("The ID of the folder to move the link into, or \"root\" to take the link " +
-					"out of its folder. A link is in at most one folder."),
+				"folderId": str("The ID of the folder to move the link into, or \"root\" to take the link "+
+					"out of its folder. A link is in at most one folder.", "pattern", _uuidOrRootPattern),
 				"annotation": str("The user's note on the link. Replaces the existing note; pass an empty " +
 					"string to clear it."),
 				"userTags": map[string]interface{}{
@@ -212,6 +217,19 @@ func newTools() []*tool {
 
 		summarizeLink,
 
+		newTool("add_link_to_folder", "Add a link to a folder",
+			"Move a link into a folder. A link is in at most one folder at a time, so this takes it out of "+
+				"the folder it was in before. Returns the updated link.",
+			_changes,
+			object([]string{"linkId", "folderId"}, props{"linkId": linkID, "folderId": folderID}),
+			addLinkToFolder),
+
+		newTool("remove_link_from_folder", "Remove a link from its folder",
+			"Take a link out of the folder it is in. The link itself is kept. Returns the updated link.",
+			_changes,
+			object([]string{"linkId"}, props{"linkId": linkID}),
+			removeLinkFromFolder),
+
 		newTool("create_highlight", "Highlight a passage",
 			"Highlight a passage of a link's article text on the user's behalf, optionally with a note "+
 				"attached. Returns the new highlight and the updated link.",
@@ -219,7 +237,7 @@ func newTools() []*tool {
 			object([]string{"linkId", "exact"}, props{
 				"linkId": linkID,
 				"exact": str("The passage to highlight, copied exactly from the link's text ('corpus').",
-					"maxLength", model.HighlightMaxExactLen),
+					"minLength", 1, "maxLength", model.HighlightMaxExactLen),
 				"prefix": str("Up to 64 characters of the text right before the passage. Helps to anchor the "+
 					"highlight when the passage occurs more than once.", "maxLength", model.HighlightMaxAffixLen),
 				"suffix": str("Up to 64 characters of the text right after the passage.",
@@ -253,12 +271,12 @@ func newTools() []*tool {
 
 		newTool("create_folder", "Create a folder",
 			"Create a new folder for organizing links. Returns the new folder and the updated folder tree. "+
-				"To put links into the folder, call update_link with its ID as 'folderId'.",
+				"To put links into the folder, call add_link_to_folder with its ID.",
 			_adds,
 			object([]string{"name"}, props{
-				"name": str("The name of the folder.", "maxLength", 128),
+				"name": str("The name of the folder.", "minLength", 1, "maxLength", 128),
 				"parentId": str("The ID of an existing folder to nest the new folder under. Leave out to "+
-					"create the folder at the top level.", "format", "uuid"),
+					"create the folder at the top level.", "pattern", _uuidPattern),
 			}),
 			createFolder),
 
@@ -268,9 +286,9 @@ func newTools() []*tool {
 			_changes,
 			object([]string{"folderId"}, props{
 				"folderId": folderID,
-				"name":     str("A new name for the folder.", "maxLength", 128),
-				"parentId": str("The ID of the folder to move this folder under, or \"root\" to move it to " +
-					"the top level."),
+				"name":     str("A new name for the folder.", "minLength", 1, "maxLength", 128),
+				"parentId": str("The ID of the folder to move this folder under, or \"root\" to move it to "+
+					"the top level.", "pattern", _uuidOrRootPattern),
 			}),
 			updateFolder),
 
@@ -612,6 +630,40 @@ func summarizeLink(ctx context.Context, s *config, u *model.User, raw json.RawMe
 	}
 
 	l, err := s.LinkController.SummarizeLink(ctx, u, args.LinkID)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{"link": &linkView{Link: l}}, nil
+}
+
+type addLinkToFolderArgs struct {
+	LinkID   string `json:"linkId" validate:"required"`
+	FolderID string `json:"folderId" validate:"required,uuid"`
+}
+
+func addLinkToFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
+	args := new(addLinkToFolderArgs)
+	if err := bind(raw, args); err != nil {
+		return nil, err
+	}
+
+	return moveLink(ctx, s, u, args.LinkID, args.FolderID)
+}
+
+func removeLinkFromFolder(ctx context.Context, s *config, u *model.User, raw json.RawMessage) (interface{}, error) {
+	args := new(linkArgs)
+	if err := bind(raw, args); err != nil {
+		return nil, err
+	}
+
+	return moveLink(ctx, s, u, args.LinkID, _rootFolderID)
+}
+
+// moveLink files a link in the given folder, which is "root" for links that
+// are in no folder.
+func moveLink(ctx context.Context, s *config, u *model.User, linkID, folderID string) (interface{}, error) {
+	l, _, err := s.LinkController.UpdateLink(ctx, u, &link.UpdateLinkRequest{ID: linkID, FolderID: &folderID})
 	if err != nil {
 		return nil, err
 	}
