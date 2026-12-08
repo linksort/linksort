@@ -266,7 +266,7 @@ func (s *config) UpdateLink(w http.ResponseWriter, r *http.Request) {
 
 	if req.UserTags != nil {
 		for _, t := range *req.UserTags {
-			if !tagRegex.MatchString(t) {
+			if !IsValidUserTag(t) {
 				payload.WriteError(w, r, errors.E(
 					op,
 					errors.Str("invalid tag"),
@@ -481,3 +481,9 @@ func (s *config) DeleteHighlight(w http.ResponseWriter, r *http.Request) {
 // Define a regex to check if the tag is valid.
 // It must be lowercase and only have dashes as separators.
 var tagRegex = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// IsValidUserTag reports whether the given string is an acceptable user tag:
+// lowercase letters and digits, with single dashes as separators.
+func IsValidUserTag(tag string) bool {
+	return tagRegex.MatchString(tag)
+}

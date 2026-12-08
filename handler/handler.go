@@ -18,6 +18,7 @@ import (
 	"github.com/linksort/linksort/handler/folder"
 	"github.com/linksort/linksort/handler/frontend"
 	"github.com/linksort/linksort/handler/link"
+	"github.com/linksort/linksort/handler/mcp"
 	"github.com/linksort/linksort/handler/middleware"
 	"github.com/linksort/linksort/handler/oauth"
 	"github.com/linksort/linksort/handler/user"
@@ -105,6 +106,11 @@ func New(c *Config) http.Handler {
 		ConversationController: conversationC,
 		CSRF:                   c.Magic,
 	})))
+	api.PathPrefix("/mcp").Handler(wrapWithCORS(mcp.Handler(&mcp.Config{
+		AuthController:   authC,
+		LinkController:   linkC,
+		FolderController: folderC,
+	}), mcp.AllowedHeaders, mcp.IsAllowedOrigin))
 
 	router.PathPrefix("/oauth").Handler(oauth.Handler(&oauth.Config{
 		AuthController:  authC,
@@ -131,16 +137,20 @@ func New(c *Config) http.Handler {
 }
 
 func wrap(h *mux.Router) http.Handler {
+	return wrapWithCORS(h, []string{"Content-Type", "Authorization"}, func(origin string) bool {
+		return strings.HasPrefix(origin, "moz-extension://") ||
+			strings.HasPrefix(origin, "chrome-extension://") ||
+			strings.HasPrefix(origin, "safari-web-extension://")
+	})
+}
+
+func wrapWithCORS(h *mux.Router, allowedHeaders []string, isAllowedOrigin func(string) bool) http.Handler {
 	h.NotFoundHandler = http.HandlerFunc(notFound)
 	h.MethodNotAllowedHandler = http.HandlerFunc(methodNotAllowed)
 
 	return handlers.CORS(
-		handlers.AllowedHeaders([]string{"Content-Type", "Authorization"}),
-		handlers.AllowedOriginValidator(func(origin string) bool {
-			return strings.HasPrefix(origin, "moz-extension://") ||
-				strings.HasPrefix(origin, "chrome-extension://") ||
-				strings.HasPrefix(origin, "safari-web-extension://")
-		}),
+		handlers.AllowedHeaders(allowedHeaders),
+		handlers.AllowedOriginValidator(isAllowedOrigin),
 	)(h)
 }
 

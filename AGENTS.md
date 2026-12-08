@@ -11,6 +11,7 @@ Linksort is an open source bookmarking application with AI-powered features. It 
 ### Backend (Go)
 - **Entry point**: `cmd/serve/main.go` - Main server with dependency injection setup
 - **Handler layer**: `handler/` - HTTP routing and middleware, organized by domain (user, link, folder, conversation)
+- **MCP server**: `handler/mcp/` - Exposes the link and folder APIs as Model Context Protocol tools at `POST /api/mcp`
 - **Controller layer**: `controller/` - Business logic for each domain
 - **Model layer**: `model/` - Data structures and store interfaces
 - **Database layer**: `db/` - MongoDB implementations of store interfaces
@@ -128,8 +129,17 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 
 1. **Link Creation**: Links go through content analysis (`analyze/`) for metadata extraction, classification, and summarization
 2. **AI Features**: User conversations (`controller/conversation.go`) use the assistant system to interact with links/folders via AI agents
-3. **Authentication**: Session-based auth with CSRF protection via magic tokens
+3. **Authentication**: Session-based auth with CSRF protection via magic tokens, or the user's API token as `Authorization: Bearer <token>` (no CSRF token needed). The MCP endpoint accepts only the bearer token (`middleware.WithBearerToken`)
 4. **Database**: All operations use transaction support via the `Transactor` interface
+
+## MCP Server
+
+`POST /api/mcp` is a stateless Model Context Protocol server (Streamable HTTP, JSON responses only, no sessions or SSE) over the same controllers as the REST API. See the "MCP Server" section of `README.md` for client setup.
+
+- **Transport** (`handler/mcp/mcp.go`): hand-rolled JSON-RPC, because the Go MCP SDKs need a newer Go than `go.mod` declares. One endpoint serves two protocol eras: requests with `params._meta["io.modelcontextprotocol/protocolVersion"]` are handled per the stateless `2026-07-28` revision (`server/discover`, `tools/list`, `tools/call`; the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must match the body; results carry `resultType`), everything else per the `initialize`-based revisions (`initialize`, `ping`, `tools/list`, `tools/call`). Notifications get 202. Protocol-level failures are JSON-RPC errors; the spec dictates the HTTP status for some of them (400 for header mismatch and unsupported versions, 404 for unknown methods in the modern era).
+- **Tools** (`handler/mcp/tools.go`): one tool per REST operation, listed in `newTools()`. Arguments are decoded into the REST request structs (embedded next to the ID that the REST API takes from the path) and validated with `payload.Valid` via `bind()`, so validation rules live in one place. Tool failures are returned as results with `isError: true` built from the error's client-facing messages; 5xx errors are alarmed on and replaced with a generic message, as in `payload.WriteError`. Results use view structs (`linkView`, `linkListItem`, `userView`) to leave out the API token and the corpus; only `get_link` returns the corpus, in windows.
+- **Adding a tool**: add a `newTool(...)` entry with a JSON Schema for its arguments (`additionalProperties: false` comes from `object()`), implement it against a controller, and cover it in `integ/mcp_test.go`. Keep tool names and argument names stable; clients cache the tool list.
+- **Auth and origins**: `middleware.WithBearerToken` (no cookie fallback, so no CSRF). `withAllowedOrigin` rejects cross-origin browser requests except from browser extensions and localhost; `mcp.AllowedHeaders` feeds the CORS preflight in `handler/handler.go`.
 
 ## Notes and Highlights
 
@@ -147,7 +157,7 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 
 ## Testing Strategy
 
-- Integration tests in `integ/` cover end-to-end API functionality (`integ/highlight_test.go` covers highlights, note search, and the text-index migration)
+- Integration tests in `integ/` cover end-to-end API functionality (`integ/highlight_test.go` covers highlights, note search, and the text-index migration; `integ/mcp_test.go` covers the MCP endpoint)
 - Tests require MongoDB replica set for transaction support
 - The Go side primarily uses integration tests rather than unit tests
 - `testutil/mock_bedrock.go` provides the mock Bedrock client used by all Go tests. It streams a fixed "Hello world" reply by default; tests can script multi-turn replies, including tool calls, via `testutil.Bedrock().SetScript(testutil.MockTurn{...}, ...)` and must call `testutil.Bedrock().Reset()` afterwards (see `integ/link_review_test.go`)
