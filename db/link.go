@@ -207,6 +207,31 @@ func (s *LinkStore) UpdateLink(ctx context.Context, l *model.Link) (*model.Link,
 	return l, nil
 }
 
+func (s *LinkStore) UpdateLinkCorpus(ctx context.Context, id, corpus string, isArticle bool) error {
+	op := errors.Opf("LinkStore.UpdateLinkCorpus(%q)", id)
+
+	docID, err := primitive.ObjectIDFromHex(id)
+	if err != nil {
+		return errors.E(op, err, http.StatusNotFound)
+	}
+
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, bson.M{
+		"$set": bson.M{
+			"corpus":    corpus,
+			"isarticle": isArticle,
+		},
+	})
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	if res.MatchedCount < 1 {
+		return errors.E(op, errors.Str("no document match"), http.StatusNotFound)
+	}
+
+	return nil
+}
+
 func (s *LinkStore) DeleteLink(ctx context.Context, l *model.Link) error {
 	op := errors.Opf("LinkStore.DeleteLink(%q)", l.ID)
 

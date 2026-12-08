@@ -95,18 +95,17 @@ func (l *Link) CreateLink(
 		return nil, nil, errors.E(op, err)
 	}
 
+	linkID, linkURL := link.ID, link.URL
 	go func() {
-		res, err := l.Analyzer.GatherCorpus(context.Background(), link.URL)
+		res, err := l.Analyzer.GatherCorpus(context.Background(), linkURL)
 		if err != nil {
-			log.Printf("async corpus gathering failed for link %s: %v", link.ID, err)
+			log.Printf("async corpus gathering failed for link %s: %v", linkID, err)
 			return
 		}
 
 		if res.Corpus != "" {
-			link.Corpus = res.Corpus
-			link.IsArticle = res.IsArticle
-			if _, err := l.Store.UpdateLink(context.Background(), link); err != nil {
-				log.Printf("async corpus update failed for link %s: %v", link.ID, err)
+			if err := l.Store.UpdateLinkCorpus(context.Background(), linkID, res.Corpus, res.IsArticle); err != nil {
+				log.Printf("async corpus update failed for link %s: %v", linkID, err)
 			}
 		}
 	}()
