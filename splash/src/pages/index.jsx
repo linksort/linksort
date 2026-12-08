@@ -153,8 +153,8 @@ export default function Index({ data, location }) {
           }}
         />
         <AssistantDemo />
-        <McpSection />
         <FeatureBox />
+        <McpSection />
         <MobileSection
           images={{
             iphoneDetail: data.iphoneDetail.childImageSharp.fluid,

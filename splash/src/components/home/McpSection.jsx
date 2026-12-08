@@ -208,7 +208,7 @@ export default function McpSection() {
               color="gray.900"
               mb={4}
             >
-              Or bring your own AI.
+              Access with MCP.
             </Heading>
             <Text fontSize={{ base: "md", md: "lg" }} color="gray.700" mb={4}>
               Linksort is now an MCP server. Connect Claude Code, Cursor, VS
