@@ -16,18 +16,22 @@ import (
 	"github.com/linksort/linksort/payload"
 )
 
+// Controller is what the handlers of the REST API and the tools of the MCP
+// server need from the link controller.
+type Controller interface {
+	CreateLink(context.Context, *model.User, *CreateLinkRequest) (*model.Link, *model.User, error)
+	GetLink(context.Context, *model.User, string) (*model.Link, error)
+	GetLinks(context.Context, *model.User, *GetLinksRequest) ([]*model.Link, error)
+	UpdateLink(context.Context, *model.User, *UpdateLinkRequest) (*model.Link, *model.User, error)
+	DeleteLink(context.Context, *model.User, string) (*model.User, error)
+	SummarizeLink(context.Context, *model.User, string) (*model.Link, error)
+	CreateHighlight(context.Context, *model.User, *CreateHighlightRequest) (*model.Link, error)
+	UpdateHighlight(context.Context, *model.User, *UpdateHighlightRequest) (*model.Link, error)
+	DeleteHighlight(context.Context, *model.User, string, string) (*model.Link, error)
+}
+
 type Config struct {
-	LinkController interface {
-		CreateLink(context.Context, *model.User, *CreateLinkRequest) (*model.Link, *model.User, error)
-		GetLink(context.Context, *model.User, string) (*model.Link, error)
-		GetLinks(context.Context, *model.User, *GetLinksRequest) ([]*model.Link, error)
-		UpdateLink(context.Context, *model.User, *UpdateLinkRequest) (*model.Link, *model.User, error)
-		DeleteLink(context.Context, *model.User, string) (*model.User, error)
-		SummarizeLink(context.Context, *model.User, string) (*model.Link, error)
-		CreateHighlight(context.Context, *model.User, *CreateHighlightRequest) (*model.Link, error)
-		UpdateHighlight(context.Context, *model.User, *UpdateHighlightRequest) (*model.Link, error)
-		DeleteHighlight(context.Context, *model.User, string, string) (*model.Link, error)
-	}
+	LinkController Controller
 	AuthController interface {
 		WithCookie(context.Context, string) (*model.User, error)
 		WithToken(context.Context, string) (*model.User, error)
@@ -264,19 +268,15 @@ func (s *config) UpdateLink(w http.ResponseWriter, r *http.Request) {
 
 	req.ID = id
 
-	if req.UserTags != nil {
-		for _, t := range *req.UserTags {
-			if !tagRegex.MatchString(t) {
-				payload.WriteError(w, r, errors.E(
-					op,
-					errors.Str("invalid tag"),
-					http.StatusBadRequest,
-					errors.M{"message": "Invalid tag."},
-				))
+	if _, found := req.InvalidUserTag(); found {
+		payload.WriteError(w, r, errors.E(
+			op,
+			errors.Str("invalid tag"),
+			http.StatusBadRequest,
+			errors.M{"message": "Invalid tag."},
+		))
 
-				return
-			}
-		}
+		return
 	}
 
 	l, u, err := s.LinkController.UpdateLink(ctx, u, req)
@@ -478,6 +478,22 @@ func (s *config) DeleteHighlight(w http.ResponseWriter, r *http.Request) {
 	payload.Write(w, r, &HighlightResponse{l}, http.StatusOK)
 }
 
-// Define a regex to check if the tag is valid.
-// It must be lowercase and only have dashes as separators.
-var tagRegex = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+// UserTagPattern is the regular expression that user tags must match: they
+// are lowercase and only have dashes as separators.
+const UserTagPattern = `^[a-z0-9]+(-[a-z0-9]+)*$`
+
+var tagRegex = regexp.MustCompile(UserTagPattern)
+
+// InvalidUserTag returns the first of the request's user tags that is not a
+// valid tag, if there is one.
+func (r *UpdateLinkRequest) InvalidUserTag() (string, bool) {
+	if r.UserTags != nil {
+		for _, t := range *r.UserTags {
+			if !tagRegex.MatchString(t) {
+				return t, true
+			}
+		}
+	}
+
+	return "", false
+}

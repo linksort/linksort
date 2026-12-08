@@ -3,6 +3,7 @@
 package payload
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -55,23 +56,31 @@ type Error struct {
 // the case of a 5XX error, where the error is logged and a default message is
 // written to the response.
 func WriteError(w http.ResponseWriter, r *http.Request, e error) {
-	// nolint
-	if cr, ok := e.(ClientReporter); ok {
-		status := cr.Status()
-		if status >= http.StatusInternalServerError {
-			handleInternalServerError(w, r, e)
-
-			return
-		}
-
-		log.FromRequest(r).Print(cr.Error())
-
-		Write(w, r, cr.Message(), status)
+	if cr, ok := ReportError(r.Context(), e); ok {
+		Write(w, r, cr.Message(), cr.Status())
 
 		return
 	}
 
-	handleInternalServerError(w, r, e)
+	writeInternalServerError(w)
+}
+
+// ReportError logs the given error and tells whether it is one that the
+// client should hear about: if so, it is returned as a ClientReporter, whose
+// message and status are meant for the client. Any other error, including a
+// ClientReporter with a 5XX status, triggers an alarm and should be reported
+// to the client in general terms only.
+func ReportError(ctx context.Context, e error) (ClientReporter, bool) {
+	// nolint
+	if cr, ok := e.(ClientReporter); ok && cr.Status() < http.StatusInternalServerError {
+		log.FromContext(ctx).Print(cr.Error())
+
+		return cr, true
+	}
+
+	log.AlarmWithContext(ctx, e)
+
+	return nil, false
 }
 
 // Read unmarshals the payload from the incoming request to the given sturct pointer.
@@ -101,7 +110,8 @@ func Write(w http.ResponseWriter, r *http.Request, payload interface{}, status i
 
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		handleInternalServerError(w, r, errors.E(op, err))
+		log.AlarmWithContext(r.Context(), errors.E(op, err))
+		writeInternalServerError(w)
 	} else {
 		w.Header().Add("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -117,30 +127,10 @@ func Write(w http.ResponseWriter, r *http.Request, payload interface{}, status i
 	}
 }
 
-// Valid validates the given struct.
+// Valid sanitizes the string fields of the given struct, and of the structs
+// that are embedded in it, and then validates it.
 func Valid(dst interface{}) error {
-	rv := reflect.ValueOf(dst).Elem()
-
-	for i := 0; i < rv.NumField(); i++ {
-		val, ok := rv.Field(i).Interface().(string)
-		if !ok {
-			continue
-		}
-
-		switch rv.Type().Field(i).Name {
-		case "Password":
-			// Do nothing.
-		case "Corpus":
-			val = html.UnescapeString(bluemonday.UGCPolicy().Sanitize(val))
-		default:
-			val = strings.TrimSpace(val)
-			val = html.UnescapeString(bluemonday.StrictPolicy().Sanitize(val))
-		}
-
-		if rv.Field(i).CanSet() {
-			rv.Field(i).SetString(val)
-		}
-	}
+	sanitize(reflect.ValueOf(dst).Elem())
 
 	err := v.Struct(dst)
 	if err == nil {
@@ -182,6 +172,37 @@ func Valid(dst interface{}) error {
 	return errors.E(errors.Op("payload.Valid"), err, userFacingErrors, http.StatusBadRequest)
 }
 
+func sanitize(rv reflect.Value) {
+	for i := 0; i < rv.NumField(); i++ {
+		field := rv.Type().Field(i)
+
+		if field.Anonymous && field.Type.Kind() == reflect.Struct {
+			sanitize(rv.Field(i))
+
+			continue
+		}
+
+		val, ok := rv.Field(i).Interface().(string)
+		if !ok {
+			continue
+		}
+
+		switch field.Name {
+		case "Password":
+			// Do nothing.
+		case "Corpus":
+			val = html.UnescapeString(bluemonday.UGCPolicy().Sanitize(val))
+		default:
+			val = strings.TrimSpace(val)
+			val = html.UnescapeString(bluemonday.StrictPolicy().Sanitize(val))
+		}
+
+		if rv.Field(i).CanSet() {
+			rv.Field(i).SetString(val)
+		}
+	}
+}
+
 // ReadValid is equivalent to calling Read followed by Valid.
 func ReadValid(dst interface{}, r *http.Request) error {
 	op := errors.Op("payload.ReadValid")
@@ -197,14 +218,12 @@ func ReadValid(dst interface{}, r *http.Request) error {
 	return nil
 }
 
-// handleInternalServerError writes the given error to stderr and returns a
-// 500 response with a default message.
-func handleInternalServerError(w http.ResponseWriter, r *http.Request, e error) {
-	log.AlarmWithContext(r.Context(), e)
+// writeInternalServerError writes a 500 response with a default message.
+func writeInternalServerError(w http.ResponseWriter) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
 
 	if _, err := w.Write(encodedErrResp); err != nil {
-		panic(errors.E(errors.Op("payload.handleInternalServerError"), err))
+		panic(errors.E(errors.Op("payload.writeInternalServerError"), err))
 	}
 }

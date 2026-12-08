@@ -178,7 +178,10 @@ func NewFolder(
 ) *model.Folder {
 	t.Helper()
 
-	name := fake.Words()
+	// fake.Words() repeats itself often enough that a test with several
+	// folders would now and then get two with the same name, and the lookup
+	// by name below would return the wrong one.
+	name := fmt.Sprintf("%s %s", fake.Words(), random.String(8))
 	c := controller.Folder{Store: _userStore, Transactor: _txnClient}
 
 	u, err := c.CreateFolder(ctx, u, &folder.CreateFolderRequest{

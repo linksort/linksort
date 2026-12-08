@@ -7,6 +7,21 @@ import (
 	"github.com/linksort/linksort/random"
 )
 
+const (
+	// RootFolderID is the ID of the top of every user's folder tree. A link
+	// whose folder is the root is in no folder.
+	RootFolderID = "root"
+
+	_uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+	// UUIDPattern is a regular expression that matches the IDs of folders
+	// and highlights, in the form that the validator's "uuid" rule accepts.
+	UUIDPattern = "^" + _uuid + "$"
+
+	// FolderIDOrRootPattern matches the ID of a folder or of the root.
+	FolderIDOrRootPattern = "^(" + RootFolderID + "|" + _uuid + ")$"
+)
+
 type Folder struct {
 	Name     string    `json:"name"`
 	ID       string    `json:"id"`

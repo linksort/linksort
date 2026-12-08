@@ -24,7 +24,7 @@ func (f *Folder) CreateFolder(
 ) (*model.User, error) {
 	op := errors.Op("controller.CreateFolder")
 
-	parentID := "root"
+	parentID := model.RootFolderID
 	if req.ParentID != "" {
 		parentID = req.ParentID
 	}
@@ -72,7 +72,11 @@ func (f *Folder) UpdateFolder(
 				http.StatusBadRequest)
 		}
 
-		folder.Name = req.Name
+		// The REST API always gives a name. Callers that only move the
+		// folder leave it out, and the folder keeps the name it has.
+		if req.Name != "" {
+			folder.Name = req.Name
+		}
 
 		if req.ParentID != "" {
 			if err := usr.FolderTree.Move(req.ID, req.ParentID, -1); err != nil {

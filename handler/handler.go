@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/gorilla/handlers"
 	"github.com/gorilla/mux"
@@ -18,6 +17,7 @@ import (
 	"github.com/linksort/linksort/handler/folder"
 	"github.com/linksort/linksort/handler/frontend"
 	"github.com/linksort/linksort/handler/link"
+	"github.com/linksort/linksort/handler/mcp"
 	"github.com/linksort/linksort/handler/middleware"
 	"github.com/linksort/linksort/handler/oauth"
 	"github.com/linksort/linksort/handler/user"
@@ -105,12 +105,20 @@ func New(c *Config) http.Handler {
 		ConversationController: conversationC,
 		CSRF:                   c.Magic,
 	})))
-
 	router.PathPrefix("/oauth").Handler(oauth.Handler(&oauth.Config{
 		AuthController:  authC,
 		OAuthController: oauthC,
 		CSRF:            c.Magic,
 	}))
+
+	// The MCP endpoint lives at the root, not under /api, because that is
+	// where MCP clients expect it. It is matched exactly so that everything
+	// else falls through to the frontend.
+	router.Path(mcp.Path).Handler(wrapWithCORS(mcp.Handler(&mcp.Config{
+		AuthController:   authC,
+		LinkController:   linkC,
+		FolderController: folderC,
+	}), mcp.AllowedHeaders, mcp.IsAllowedOrigin))
 
 	// Frontend Routes
 	if c.IsProd {
@@ -131,16 +139,16 @@ func New(c *Config) http.Handler {
 }
 
 func wrap(h *mux.Router) http.Handler {
+	return wrapWithCORS(h, []string{"Content-Type", "Authorization"}, middleware.IsExtensionOrigin)
+}
+
+func wrapWithCORS(h *mux.Router, allowedHeaders []string, isAllowedOrigin func(string) bool) http.Handler {
 	h.NotFoundHandler = http.HandlerFunc(notFound)
 	h.MethodNotAllowedHandler = http.HandlerFunc(methodNotAllowed)
 
 	return handlers.CORS(
-		handlers.AllowedHeaders([]string{"Content-Type", "Authorization"}),
-		handlers.AllowedOriginValidator(func(origin string) bool {
-			return strings.HasPrefix(origin, "moz-extension://") ||
-				strings.HasPrefix(origin, "chrome-extension://") ||
-				strings.HasPrefix(origin, "safari-web-extension://")
-		}),
+		handlers.AllowedHeaders(allowedHeaders),
+		handlers.AllowedOriginValidator(isAllowedOrigin),
 	)(h)
 }
 

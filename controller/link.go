@@ -472,7 +472,7 @@ func findHighlight(link *model.Link, id string) int {
 }
 
 func doesFolderExist(u *model.User, folderID string) bool {
-	if folderID == "root" {
+	if folderID == model.RootFolderID {
 		return true
 	}
 

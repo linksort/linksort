@@ -25,6 +25,9 @@ type Highlight struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// LinkIDPattern is a regular expression that matches the IDs of links.
+const LinkIDPattern = "^[0-9a-f]{24}$"
+
 // Limits enforced on highlights.
 const (
 	HighlightMaxPerLink  = 200

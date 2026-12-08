@@ -47,8 +47,7 @@ func WithUser(auth interface {
 					payload.WriteError(w, r, err)
 					return
 				}
-				log.UpdateContext(ctx, "UserID", user.ID)
-				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
+				serveAs(user, next, w, r)
 				return
 			}
 
@@ -79,10 +78,58 @@ func WithUser(auth interface {
 				}
 			}
 
-			log.UpdateContext(ctx, "UserID", user.ID)
-			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
+			serveAs(user, next, w, r)
 		})
 	}
+}
+
+// WithBearerToken adds the authenticated user to the context using only the
+// API token from the Authorization header. Unlike WithUser, there is no
+// fallback to cookie-based auth, so handlers behind this middleware carry no
+// ambient browser credentials and need no CSRF protection. If the token is
+// missing or invalid, a 401 unauthorized response is returned.
+func WithBearerToken(auth interface {
+	WithToken(context.Context, string) (*model.User, error)
+}) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			op := errors.Op("middleware.WithBearerToken")
+			ctx := r.Context()
+
+			token, found := GetAuthBearerToken(r.Header)
+			if !found || strings.TrimSpace(token) == "" {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				payload.WriteError(w, r, errors.E(op,
+					errors.Str("missing bearer token"),
+					http.StatusUnauthorized,
+					errors.M{"message": "Unauthorized"}))
+
+				return
+			}
+
+			user, err := auth.WithToken(ctx, token)
+			if err != nil {
+				// nolint
+				if cr, ok := err.(payload.ClientReporter); ok && cr.Status() == http.StatusUnauthorized {
+					w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+				}
+
+				payload.WriteError(w, r, errors.E(op, err))
+
+				return
+			}
+
+			serveAs(user, next, w, r)
+		})
+	}
+}
+
+// serveAs calls the next handler with the authenticated user in the context.
+func serveAs(user *model.User, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	log.UpdateContext(ctx, "UserID", user.ID)
+	next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, _userKey, user)))
 }
 
 // WithCSRF validates the X-Csrf-Token header for anonymous users.
@@ -134,6 +181,14 @@ func GetAuthBearerToken(h http.Header) (string, bool) {
 	}
 
 	return "", false
+}
+
+// IsExtensionOrigin reports whether the given origin is that of a browser
+// extension. Extensions may make cross-origin requests to the API.
+func IsExtensionOrigin(origin string) bool {
+	return strings.HasPrefix(origin, "moz-extension://") ||
+		strings.HasPrefix(origin, "chrome-extension://") ||
+		strings.HasPrefix(origin, "safari-web-extension://")
 }
 
 // WithPanicHandling reports errors to Sentry and returns a 500 error to the user.

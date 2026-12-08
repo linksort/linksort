@@ -11,6 +11,7 @@ Linksort is an open source bookmarking application with AI-powered features. It 
 ### Backend (Go)
 - **Entry point**: `cmd/serve/main.go` - Main server with dependency injection setup
 - **Handler layer**: `handler/` - HTTP routing and middleware, organized by domain (user, link, folder, conversation)
+- **MCP server**: `handler/mcp/` - Exposes the link and folder APIs as Model Context Protocol tools at `POST /mcp`
 - **Controller layer**: `controller/` - Business logic for each domain
 - **Model layer**: `model/` - Data structures and store interfaces
 - **Database layer**: `db/` - MongoDB implementations of store interfaces
@@ -128,8 +129,17 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 
 1. **Link Creation**: Links go through content analysis (`analyze/`) for metadata extraction, classification, and summarization
 2. **AI Features**: User conversations (`controller/conversation.go`) use the assistant system to interact with links/folders via AI agents
-3. **Authentication**: Session-based auth with CSRF protection via magic tokens
+3. **Authentication**: Session-based auth with CSRF protection via magic tokens, or the user's API token as `Authorization: Bearer <token>` (no CSRF token needed). The MCP endpoint accepts only the bearer token (`middleware.WithBearerToken`)
 4. **Database**: All operations use transaction support via the `Transactor` interface
+
+## MCP Server
+
+`POST /mcp` is a stateless Model Context Protocol server (Streamable HTTP, JSON responses only, no sessions or SSE) over the same controllers as the REST API. See the "MCP Server" section of `README.md` for client setup.
+
+- **Transport** (`handler/mcp/mcp.go`): the official Go SDK (`github.com/modelcontextprotocol/go-sdk`, which needs Go 1.25) does the protocol work: JSON-RPC, version negotiation for both the stateless `2026-07-28` revision and the `initialize`-based ones, and header validation. `Handler` builds one shared `sdk.Server`, registers the tools with the low-level `server.AddTool` (raw arguments, no SDK-side schema validation), and serves it with `sdk.NewStreamableHTTPHandler` in `Stateless` + `JSONResponse` mode. The authenticated user reaches tool handlers through the request context (`middleware.UserFromContext`). The SDK runs tool handlers on its own goroutines and does not recover panics, so `handle` does. Don't reimplement protocol behavior here; if the SDK gets something wrong, fix it upstream or with an SDK option.
+- **Tools** (`handler/mcp/tools.go`): one tool per REST operation, plus `add_link_to_folder` and `remove_link_from_folder` (shorthands for `update_link` with a `folderId`, named like the assistant's tools), listed in `newTools()`. `newTool` is generic over the tool's argument struct: it decodes the arguments and validates them with `payload.Valid` (via `bind()`) before the implementation runs, so implementations only talk to controllers. Where the REST API has a request struct, the argument struct embeds it next to the ID that the REST API takes from the path, so validation rules live in one place (`payload.Valid` sanitizes embedded structs too). The controller interfaces (`link.Controller`, `folder.Controller`), the ID patterns (`model.LinkIDPattern`, `model.UUIDPattern`, `model.FolderIDOrRootPattern`) and the tag rule (`link.UserTagPattern`, `UpdateLinkRequest.InvalidUserTag`) are shared with the REST handlers and the assistant's tools rather than copied. Tool failures are returned as results with `isError: true` built from the error's client-facing messages (a Go error returned from a handler would become a JSON-RPC protocol error instead, so handlers never return one); `payload.ReportError`, which `payload.WriteError` uses as well, decides what the client gets to see: 5xx errors are alarmed on and replaced with a generic message. Results use view structs (`linkView`, `linkListItem`, `userView`) to leave out the API token and the corpus; only `get_link` returns the corpus, in windows.
+- **Adding a tool**: add a `newTool(...)` entry with a JSON Schema for its arguments (`additionalProperties: false` comes from `object()`), write a `func(ctx, *config, *model.User, *yourArgs) (result, error)` against a controller (`linkResult` wraps the common "return the link" case, `invalid` builds errors for what validate tags can't express), and cover it in `integ/mcp_test.go`. The schema is what the model sees and the struct's `validate` tags are what is enforced, so keep the two in step. Keep tool names and argument names stable; clients cache the tool list.
+- **Auth and origins**: `middleware.WithBearerToken` (no cookie fallback, so no CSRF). `withAllowedOrigin` rejects cross-origin browser requests except from browser extensions and localhost; `mcp.AllowedHeaders` feeds the CORS preflight in `handler/handler.go`. The SDK's own loopback `Host` check (DNS rebinding protection) is left on.
 
 ## Notes and Highlights
 
@@ -147,7 +157,7 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 
 ## Testing Strategy
 
-- Integration tests in `integ/` cover end-to-end API functionality (`integ/highlight_test.go` covers highlights, note search, and the text-index migration)
+- Integration tests in `integ/` cover end-to-end API functionality (`integ/highlight_test.go` covers highlights, note search, and the text-index migration; `integ/mcp_test.go` covers the MCP endpoint)
 - Tests require MongoDB replica set for transaction support
 - The Go side primarily uses integration tests rather than unit tests
 - `testutil/mock_bedrock.go` provides the mock Bedrock client used by all Go tests. It streams a fixed "Hello world" reply by default; tests can script multi-turn replies, including tool calls, via `testutil.Bedrock().SetScript(testutil.MockTurn{...}, ...)` and must call `testutil.Bedrock().Reset()` afterwards (see `integ/link_review_test.go`)
