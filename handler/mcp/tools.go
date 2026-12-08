@@ -766,6 +766,8 @@ func createFolder(ctx context.Context, s *config, u *model.User, raw json.RawMes
 	return result, nil
 }
 
+// updateFolderArgs differs from folder.UpdateFolderRequest in that the name
+// is optional: a folder that is only being moved keeps its name.
 type updateFolderArgs struct {
 	FolderID string `json:"folderId" validate:"required,uuid"`
 	Name     string `json:"name" validate:"omitempty,max=128"`
@@ -785,20 +787,6 @@ func updateFolder(ctx context.Context, s *config, u *model.User, raw json.RawMes
 			errors.Str("nothing to update"),
 			http.StatusBadRequest,
 			errors.M{"message": "Give a new 'name', a new 'parentId', or both."})
-	}
-
-	// The REST API always takes a name, so when the folder is only being
-	// moved, it keeps the name it has.
-	if args.Name == "" {
-		existing := u.FolderTree.BFS(args.FolderID)
-		if existing == nil {
-			return nil, errors.E(op,
-				errors.Str("folder not found"),
-				http.StatusBadRequest,
-				errors.M{"message": "The given folder was not found."})
-		}
-
-		args.Name = existing.Name
 	}
 
 	u, err := s.FolderController.UpdateFolder(ctx, u, &folder.UpdateFolderRequest{
