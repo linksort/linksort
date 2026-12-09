@@ -211,6 +211,9 @@ var blockedPhrases = []string{
 	"verify you are human", "captcha", "attention required", "subscribe to continue",
 	"please disable your ad blocker", "unusual traffic", "you have been blocked",
 	"checking your browser", "javascript is not available", "something went wrong",
+	// Paywalls and legal notices that stand in for the article.
+	"subscribe to unlock", "continue reading your article", "try unlimited access",
+	"only $1 for", "subscribe now", "data mine or scrape",
 }
 
 // assess records simple signs of whether a corpus is a page's main content:
