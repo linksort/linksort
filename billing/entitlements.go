@@ -73,9 +73,9 @@ func (e *Entitlements) enabled() bool {
 //     (Smart Retries); access continues until Stripe gives up and moves the
 //     subscription to canceled or unpaid according to the dashboard's
 //     "manage failed payments" settings.
-//   - unpaid: reported as "past_due" (the user has to update their payment
-//     method in the portal) but without access.
-//   - canceled or paused: "canceled", no access. Stripe keeps a subscription
+//   - unpaid or paused: reported as "past_due" (the user has to update their
+//     payment method in the portal, not check out again) but without access.
+//   - canceled: "canceled", no access. Stripe keeps a subscription
 //     that is canceled at period end "active" until the period ends, so
 //     access until the period end falls under the active rule above.
 //   - incomplete, incomplete_expired, none: free.
@@ -102,9 +102,9 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 		return model.BillingStatus(st.Status), true
 	case "past_due":
 		return model.BillingStatusPastDue, true
-	case "unpaid":
+	case "unpaid", "paused":
 		return model.BillingStatusPastDue, false
-	case "canceled", "paused":
+	case "canceled":
 		return model.BillingStatusCanceled, false
 	default:
 		return model.BillingStatusNone, false

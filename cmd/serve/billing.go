@@ -43,13 +43,13 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 		return cfg, nil
 	case "stripe":
 		var missing []string
-		for name, v := range map[string]string{
-			"STRIPE_SECRET_KEY":     secretKey,
-			"STRIPE_WEBHOOK_SECRET": webhookSecret,
-			"STRIPE_PRICE_ID":       priceID,
+		for _, v := range [][2]string{
+			{"STRIPE_SECRET_KEY", secretKey},
+			{"STRIPE_WEBHOOK_SECRET", webhookSecret},
+			{"STRIPE_PRICE_ID", priceID},
 		} {
-			if v == "" {
-				missing = append(missing, name)
+			if v[1] == "" {
+				missing = append(missing, v[0])
 			}
 		}
 
