@@ -152,7 +152,7 @@ answer 404.
 | `STRIPE_SECRET_KEY` | Stripe secret key (`sk_live_...`/`sk_test_...`) or a restricted key with write access to Customers, Checkout Sessions, Customer portal and read access to Subscriptions and Prices. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint (`whsec_...`). Required for `stripe`. |
 | `STRIPE_PRICE_ID` | The recurring Price of Linksort Plus (`price_...`). Required for `stripe`. |
-| `BILLING_GRANDFATHER_BEFORE` | RFC 3339 instant, e.g. `2026-12-15T00:00:00Z`. Accounts created before it keep every feature for free (status `grandfathered`). Unset means nobody is grandfathered. |
+| `BILLING_GRANDFATHER_BEFORE` | RFC 3339 instant, e.g. `2026-12-15T00:00:00Z`. Accounts created before it keep every feature for free (status `grandfathered`). Unset means nobody is grandfathered (the server logs a warning at startup). An account is compared by its `createdAt`; a document without one (zero value) falls back to the creation time in its ObjectID, so it is grandfathered like any account of that age. |
 | `APP_URL` | Where Stripe sends users back after checkout and the portal. Defaults to `https://linksort.com`, or `http://localhost:$PORT` when `PRODUCTION=0`. |
 
 The server refuses to start on an inconsistent configuration (for
@@ -201,14 +201,22 @@ as "no subscription", and the indexes are created at startup.
 - `POST /api/billing/checkout` returns a Stripe Checkout URL;
   `POST /api/billing/portal` returns a customer portal URL. After
   checkout Stripe redirects to `/account?billing=success` (or
-  `?billing=canceled`); the portal returns to `/account`.
+  `?billing=canceled`); the portal returns to `/account`. Before creating
+  a session, checkout re-reads the customer's subscriptions from Stripe and
+  answers 409 if one is still billed (a subscription set to cancel whose
+  period is over does not count, matching the plan the user is shown).
+  Sessions are created with an idempotency key per user, minute and
+  billing state, so two simultaneous clicks get the same session.
 - `POST /api/billing/webhook` is called by Stripe. It has no session or
   CSRF check; it verifies the `Stripe-Signature` header against the raw
   body and answers 400 if it does not match. Each event is processed once
   (event IDs are kept for 30 days), and processing never trusts the
   event's contents: it re-reads the customer's subscriptions from Stripe
   and stores what Stripe says now, so duplicate, late and out-of-order
-  events are harmless.
+  events are harmless. If `STRIPE_WEBHOOK_SECRET` is somehow empty the
+  endpoint refuses every event (500) instead of verifying against it. A
+  sync never overwrites the result of one that started later
+  (`billing.syncedAt`).
 - Gated routes answer `402` with
   `{"message": "...", "code": "upgrade_required", "feature": "assistant"}`:
   `POST /api/conversations`, `PUT /api/conversations/{id}/converse`,

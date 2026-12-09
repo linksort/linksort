@@ -109,10 +109,13 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if billingCfg.Provider != nil {
-		log.Printf("Billing is on (grandfathering accounts created before %v)", billingCfg.GrandfatherBefore)
-	} else {
+	if billingCfg.Provider == nil {
 		log.Print("Billing is off; every user has every feature")
+	} else if billingCfg.GrandfatherBefore.IsZero() {
+		log.Print("WARNING: Billing is on with no grandfathering (BILLING_GRANDFATHER_BEFORE is unset); existing users without a subscription are on the free plan")
+	} else {
+		log.Printf("Billing is on; accounts created before %s are grandfathered",
+			billingCfg.GrandfatherBefore.UTC().Format(time.RFC3339))
 	}
 
 	srv := http.Server{

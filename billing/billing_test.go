@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stripe/stripe-go/v87"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	"github.com/linksort/linksort/billing"
 	"github.com/linksort/linksort/errors"
@@ -366,4 +367,43 @@ func TestStripe(t *testing.T) {
 			t.Errorf("missing customer: %v", err)
 		}
 	})
+}
+
+func TestStatusWithoutCreatedAt(t *testing.T) {
+	// Documents without createdAt fall back to the time in their ObjectID.
+	old := &model.User{Key: primitive.NewObjectIDFromTimestamp(cutoff.Add(-time.Hour))}
+	if status, _ := on().Status(old); status != model.BillingStatusGrandfathered {
+		t.Errorf("old account without createdAt: expected grandfathered, got %q", status)
+	}
+
+	recent := &model.User{Key: primitive.NewObjectIDFromTimestamp(cutoff.Add(time.Hour))}
+	if status, _ := on().Status(recent); status != model.BillingStatusNone {
+		t.Errorf("recent account without createdAt: expected none, got %q", status)
+	}
+
+	if status, _ := on().Status(&model.User{}); status != model.BillingStatusNone {
+		t.Errorf("user without createdAt or key: expected none, got %q", status)
+	}
+}
+
+func TestFakeCheckoutIdempotency(t *testing.T) {
+	ctx := context.Background()
+	f := billing.NewFake()
+
+	cus, err := f.CreateCustomer(ctx, &billing.CustomerParams{UserID: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := &billing.CheckoutParams{CustomerID: cus, PriceID: billing.FakePriceID, UserID: "u1", IdempotencyKey: "k1"}
+	a, _ := f.CreateCheckoutSession(ctx, p)
+	b, _ := f.CreateCheckoutSession(ctx, p)
+	if a != b {
+		t.Errorf("same idempotency key: expected the same session, got %q and %q", a, b)
+	}
+
+	p.IdempotencyKey = "k2"
+	if c, _ := f.CreateCheckoutSession(ctx, p); c == a {
+		t.Error("different idempotency key: expected a new session")
+	}
 }

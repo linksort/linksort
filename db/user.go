@@ -280,13 +280,31 @@ func (s *UserStore) UpdateUserBilling(ctx context.Context, customerID string, st
 		update["$unset"] = unset
 	}
 
-	res, err := s.col.UpdateOne(ctx, bson.M{"billing.customerId": customerID}, update)
+	// Two syncs can overlap (Stripe sends several events at once). Each
+	// stamps SyncedAt with the time it started reading from the provider,
+	// and a sync never overwrites the result of one that started later.
+	res, err := s.col.UpdateOne(ctx, bson.M{
+		"billing.customerId": customerID,
+		"$or": bson.A{
+			bson.M{"billing.syncedAt": bson.M{"$exists": false}},
+			bson.M{"billing.syncedAt": bson.M{"$lte": st.SyncedAt}},
+		},
+	}, update)
 	if err != nil {
 		return errors.E(op, err)
 	}
 
 	if res.MatchedCount < 1 {
-		return errors.E(op, ErrNoDocuments, http.StatusNotFound)
+		n, err := s.col.CountDocuments(ctx, bson.M{"billing.customerId": customerID})
+		if err != nil {
+			return errors.E(op, err)
+		}
+
+		if n < 1 {
+			return errors.E(op, ErrNoDocuments, http.StatusNotFound)
+		}
+
+		// A newer sync already stored its result.
 	}
 
 	return nil

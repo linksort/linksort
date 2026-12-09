@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -62,7 +63,24 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 			errors.M{"message": "Your account already includes " + billing.PlusDisplayName + " at no charge."})
 	}
 
-	if st := u.BillingState; st != nil && billing.IsOngoing(st.Status) {
+	// Decide on the provider's current state, not on what the last webhook
+	// left: a subscription bought in another tab may not have been
+	// announced yet, and one that was set to cancel may have ended without
+	// its deletion event having arrived.
+	if st := u.BillingState; st != nil && st.CustomerID != "" {
+		if err := b.SyncCustomer(ctx, st.CustomerID); err != nil {
+			return "", errors.E(op, err)
+		}
+
+		fresh, err := b.Store.GetUserByID(ctx, u.ID)
+		if err != nil {
+			return "", errors.E(op, err)
+		}
+
+		u.BillingState = fresh.BillingState
+	}
+
+	if b.hasOngoingSubscription(u) {
 		return "", errors.E(op, errors.Str("already subscribed"), http.StatusConflict,
 			errors.M{"message": "You already have a subscription. Manage it from the billing portal."})
 	}
@@ -73,17 +91,53 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 	}
 
 	url, err := b.Provider.CreateCheckoutSession(ctx, &billing.CheckoutParams{
-		CustomerID: customerID,
-		PriceID:    b.PriceID,
-		UserID:     u.ID,
-		SuccessURL: b.AppURL + BillingSuccessPath,
-		CancelURL:  b.AppURL + BillingCancelPath,
+		CustomerID:     customerID,
+		PriceID:        b.PriceID,
+		UserID:         u.ID,
+		SuccessURL:     b.AppURL + BillingSuccessPath,
+		CancelURL:      b.AppURL + BillingCancelPath,
+		IdempotencyKey: checkoutIdempotencyKey(u),
 	})
 	if err != nil {
 		return "", errors.E(op, err)
 	}
 
 	return url, nil
+}
+
+// checkoutIdempotencyWindow is the length, in seconds, of the window in
+// which checkout requests of one user share an idempotency key.
+const checkoutIdempotencyWindow = 60
+
+// checkoutIdempotencyKey is the same for checkout requests of one user in
+// the same minute while her billing state does not change. Simultaneous
+// clicks (two tabs, a double submit) so get the same session and cannot pay
+// for two subscriptions, while a user whose subscription ended a moment ago
+// does not get back the session she already completed.
+func checkoutIdempotencyKey(u *model.User) string {
+	var subID, status string
+	if st := u.BillingState; st != nil {
+		subID, status = st.SubscriptionID, st.Status
+	}
+
+	return fmt.Sprintf("linksort-checkout-%s-%d-%s-%s",
+		u.ID, time.Now().Unix()/checkoutIdempotencyWindow, subID, status)
+}
+
+// hasOngoingSubscription reports whether the user has a subscription that a
+// new checkout would duplicate. That is the case while Stripe still bills
+// it (active, trialing, past_due, unpaid, paused), except when it was set to
+// cancel and its period is over: Entitlements already treats that as
+// canceled, and so does checkout.
+func (b *Billing) hasOngoingSubscription(u *model.User) bool {
+	st := u.BillingState
+	if st == nil || !billing.IsOngoing(st.Status) {
+		return false
+	}
+
+	status, _ := b.Entitlements.Status(u)
+
+	return status != model.BillingStatusCanceled
 }
 
 // ensureCustomer returns the user's customer ID, creating the customer at
@@ -203,6 +257,11 @@ func (b *Billing) HandleWebhook(ctx context.Context, payload []byte, signature s
 		return errBillingOff(op)
 	}
 
+	if b.WebhookSecret == "" {
+		// Never verify against an empty secret.
+		return errors.E(op, errors.Str("webhook secret is not configured"))
+	}
+
 	// The SDK checks the signature and the timestamp (default tolerance of
 	// five minutes). The API version check is skipped because only IDs are
 	// read from the event; everything else comes from the API, whose
@@ -317,12 +376,15 @@ func (b *Billing) SyncCustomer(ctx context.Context, customerID string) error {
 		return errors.E(op, err)
 	}
 
+	// Taken before reading, so that a concurrent sync that read later wins.
+	startedAt := time.Now()
+
 	subs, err := b.Provider.ListSubscriptions(ctx, customerID)
 	if err != nil {
 		return errors.E(op, err)
 	}
 
-	state := &model.BillingState{CustomerID: customerID, SyncedAt: time.Now()}
+	state := &model.BillingState{CustomerID: customerID, SyncedAt: startedAt}
 	if sub := billing.Current(subs); sub != nil {
 		state.SubscriptionID = sub.ID
 		state.Status = sub.Status

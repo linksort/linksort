@@ -30,6 +30,14 @@ type BillingEnv struct {
 func BillingHandler(t *testing.T, grandfatherBefore time.Time) *BillingEnv {
 	t.Helper()
 
+	return BillingHandlerWith(t, grandfatherBefore, nil)
+}
+
+// BillingHandlerWith is BillingHandler, with change (if not nil) applied to
+// the billing config.
+func BillingHandlerWith(t *testing.T, grandfatherBefore time.Time, change func(*handler.BillingConfig)) *BillingEnv {
+	t.Helper()
+
 	_ = Handler()
 
 	fake := billing.NewFake()
@@ -46,6 +54,9 @@ func BillingHandler(t *testing.T, grandfatherBefore time.Time) *BillingEnv {
 			WebhookSecret:     fake.WebhookSecret,
 			GrandfatherBefore: grandfatherBefore,
 			Prices:            &billing.PriceCache{Provider: fake, PriceID: billing.FakePriceID},
+		}
+		if change != nil {
+			change(&c.Billing)
 		}
 	})
 
@@ -136,6 +147,13 @@ func LinkStore() model.LinkStore {
 	_ = Handler()
 
 	return _linkStore
+}
+
+// UserStore returns the database user store the test handlers use.
+func UserStore() *db.UserStore {
+	_ = Handler()
+
+	return _userStore.(*db.UserStore)
 }
 
 // HandlerWithAnalyzer returns a billing-off handler that uses the given

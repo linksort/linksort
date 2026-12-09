@@ -84,7 +84,13 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 		return model.BillingStatusNone, true
 	}
 
-	if !e.GrandfatherBefore.IsZero() && !u.CreatedAt.IsZero() && u.CreatedAt.Before(e.GrandfatherBefore) {
+	createdAt := u.CreatedAt
+	if createdAt.IsZero() && !u.Key.IsZero() {
+		// Very old documents may lack createdAt; the ObjectID has it.
+		createdAt = u.Key.Timestamp()
+	}
+
+	if !e.GrandfatherBefore.IsZero() && !createdAt.IsZero() && createdAt.Before(e.GrandfatherBefore) {
 		return model.BillingStatusGrandfathered, true
 	}
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/linksort/linksort/billing"
+	"github.com/linksort/linksort/handler"
 	"github.com/linksort/linksort/model"
 	"github.com/linksort/linksort/testutil"
 )
@@ -776,4 +777,126 @@ func TestBillingMCP(t *testing.T) {
 		assertEqual(t, out["user"].(obj)["plan"], "free")
 		assertEqual(t, out["user"].(obj)["features"], obj{"assistant": false, "autoTags": false, "summaries": false})
 	})
+}
+
+func TestBillingCheckoutUsesProviderState(t *testing.T) {
+	ctx := context.Background()
+	env := testutil.BillingHandler(t, grandfatherCutoff)
+
+	t.Run("canceled at Stripe, deletion event not yet received", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		subscribe(t, env, u)
+		openPortal(t, env, u, "cancel")
+
+		// The period ends and Stripe cancels the subscription, but
+		// customer.subscription.deleted has not arrived: the stored state
+		// still says active, set to cancel, period in the past.
+		subID := storedBilling(t, u).SubscriptionID
+		past := time.Now().Add(-time.Minute)
+		env.Fake.UpdateSubscription(subID, func(s *billing.Subscription) {
+			s.Status = "canceled"
+			s.CurrentPeriodEnd = past
+		})
+		testutil.SetRawUserField(t, ctx, u, "billing.currentPeriodEnd", past)
+		assertEqual(t, storedBilling(t, u).Status, "active")
+		assertEqual(t, getUserJSON(t, env.Handler, u)["billing"].(obj)["status"], "canceled")
+
+		// The user is shown as canceled, so she can subscribe again.
+		subscribe(t, env, u)
+		assertEqual(t, getUserJSON(t, env.Handler, u)["plan"], "plus")
+	})
+
+	t.Run("period over, Stripe not done canceling", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		subscribe(t, env, u)
+		openPortal(t, env, u, "cancel")
+
+		// Stripe itself still reports active with cancel_at_period_end and
+		// a period that has ended. Entitlements treat that as canceled, and
+		// so does checkout.
+		subID := storedBilling(t, u).SubscriptionID
+		past := time.Now().Add(-time.Minute)
+		env.Fake.UpdateSubscription(subID, func(s *billing.Subscription) { s.CurrentPeriodEnd = past })
+		testutil.SetRawUserField(t, ctx, u, "billing.currentPeriodEnd", past)
+
+		rec := call(t, env.Handler, http.MethodPost, "/api/billing/checkout", u, "")
+		expectStatus(t, rec, http.StatusOK)
+	})
+
+	t.Run("subscription bought elsewhere, event not yet received", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		subscribe(t, env, u)
+
+		// Make the stored state stale, as if the checkout's webhook events
+		// were still in flight.
+		testutil.SetRawUserField(t, ctx, u, "billing.status", "canceled")
+		assertEqual(t, getUserJSON(t, env.Handler, u)["plan"], "free")
+
+		// Checkout asks Stripe and refuses to sell a second subscription.
+		expectStatus(t, call(t, env.Handler, http.MethodPost, "/api/billing/checkout", u, ""), http.StatusConflict)
+		assertEqual(t, storedBilling(t, u).Status, "active")
+	})
+
+	t.Run("simultaneous checkouts share one session", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+
+		checkoutURL := func() string {
+			rec := call(t, env.Handler, http.MethodPost, "/api/billing/checkout", u, "")
+			expectStatus(t, rec, http.StatusOK)
+			return decode(t, rec)["url"].(string)
+		}
+
+		// The key changes once a minute; if this happened to straddle the
+		// change, the next pair cannot.
+		a, b := checkoutURL(), checkoutURL()
+		if a != b {
+			a, b = checkoutURL(), checkoutURL()
+		}
+		assertEqual(t, a, b)
+	})
+}
+
+func TestBillingWebhookWithoutSecret(t *testing.T) {
+	env := testutil.BillingHandlerWith(t, grandfatherCutoff, func(c *handler.BillingConfig) { c.WebhookSecret = "" })
+
+	// An event signed with the empty secret is refused, not processed.
+	env.Fake.WebhookSecret = ""
+	payload, sig := env.Fake.Event("invoice.paid", map[string]interface{}{
+		"id": "in_fake_1", "object": "invoice", "customer": "cus_fake_1",
+	})
+	expectStatus(t, postWebhook(t, env.Handler, payload, sig), http.StatusInternalServerError)
+	expectStatus(t, postWebhook(t, env.Handler, payload, ""), http.StatusInternalServerError)
+}
+
+func TestBillingOlderSyncDoesNotOverwrite(t *testing.T) {
+	ctx := context.Background()
+	env := testutil.BillingHandler(t, grandfatherCutoff)
+	store := testutil.UserStore()
+
+	u, _ := testutil.NewUser(t, ctx)
+	subscribe(t, env, u)
+	st := storedBilling(t, u)
+
+	// A sync that started before the stored one finishes last.
+	older := *st
+	older.Status = "canceled"
+	older.SyncedAt = st.SyncedAt.Add(-time.Second)
+	if err := store.UpdateUserBilling(ctx, st.CustomerID, &older); err != nil {
+		t.Fatal(err)
+	}
+	assertEqual(t, storedBilling(t, u).Status, "active")
+
+	// A newer one is stored.
+	newer := *st
+	newer.Status = "past_due"
+	newer.SyncedAt = st.SyncedAt.Add(time.Second)
+	if err := store.UpdateUserBilling(ctx, st.CustomerID, &newer); err != nil {
+		t.Fatal(err)
+	}
+	assertEqual(t, storedBilling(t, u).Status, "past_due")
+
+	// An unknown customer is still an error.
+	if err := store.UpdateUserBilling(ctx, "cus_nobody", &newer); err == nil {
+		t.Error("expected an error for an unknown customer")
+	}
 }

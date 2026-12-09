@@ -46,7 +46,7 @@ func (s *Stripe) CreateCustomer(ctx context.Context, p *CustomerParams) (string,
 }
 
 func (s *Stripe) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (string, error) {
-	sess, err := s.client.V1CheckoutSessions.Create(ctx, &stripe.CheckoutSessionCreateParams{
+	params := &stripe.CheckoutSessionCreateParams{
 		Mode:              stripe.String(string(stripe.CheckoutSessionModeSubscription)),
 		Customer:          stripe.String(p.CustomerID),
 		ClientReferenceID: stripe.String(p.UserID),
@@ -58,7 +58,12 @@ func (s *Stripe) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (
 		},
 		SuccessURL: stripe.String(p.SuccessURL),
 		CancelURL:  stripe.String(p.CancelURL),
-	})
+	}
+	if p.IdempotencyKey != "" {
+		params.SetIdempotencyKey(p.IdempotencyKey)
+	}
+
+	sess, err := s.client.V1CheckoutSessions.Create(ctx, params)
 	if err != nil {
 		return "", err
 	}

@@ -40,6 +40,9 @@ type CheckoutParams struct {
 	UserID     string
 	SuccessURL string
 	CancelURL  string
+	// IdempotencyKey makes repeated requests with the same key return the
+	// same session (Stripe keeps keys for at least 24 hours).
+	IdempotencyKey string
 }
 
 // Subscription is the provider's subscription, reduced to what Linksort

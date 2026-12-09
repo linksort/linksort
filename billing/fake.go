@@ -50,7 +50,9 @@ type Fake struct {
 	subs      map[string]*Subscription
 	checkouts map[string]*fakeCheckout
 	portals   map[string]*fakePortal
-	failWith  error
+	// idempotent maps checkout idempotency keys to session IDs.
+	idempotent map[string]string
+	failWith   error
 }
 
 type fakeCustomer struct {
@@ -81,6 +83,7 @@ func NewFake() *Fake {
 		subs:          map[string]*Subscription{},
 		checkouts:     map[string]*fakeCheckout{},
 		portals:       map[string]*fakePortal{},
+		idempotent:    map[string]string{},
 	}
 }
 
@@ -118,9 +121,17 @@ func (f *Fake) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (st
 		return "", errors.Strf("fake: no such customer %q", p.CustomerID)
 	}
 
+	if id, ok := f.idempotent[p.IdempotencyKey]; ok && p.IdempotencyKey != "" {
+		return FakePathPrefix + "checkout/" + id, nil
+	}
+
 	cp := *p
 	s := &fakeCheckout{ID: "cs_fake_" + fakeID(24), CheckoutParams: &cp}
 	f.checkouts[s.ID] = s
+
+	if p.IdempotencyKey != "" {
+		f.idempotent[p.IdempotencyKey] = s.ID
+	}
 
 	return FakePathPrefix + "checkout/" + s.ID, nil
 }
