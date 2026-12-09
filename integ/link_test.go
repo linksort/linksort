@@ -902,3 +902,123 @@ func TestCreateLinkCorpusUpdateMarksArticleForSummary(t *testing.T) {
 		}
 	}
 }
+
+// When a provider read the page that the save could not, the link takes the
+// provider's details, except where the user has edited them in the meantime.
+func TestCreateLinkCorpusFromProviderRefreshesDetails(t *testing.T) {
+	ctx := context.Background()
+	h := testutil.Handler()
+	usr, _ := testutil.NewUser(t, ctx)
+
+	const (
+		untouchedURL = "https://details-refresh.example.com/untouched"
+		editedURL    = "https://details-refresh.example.com/edited"
+		localURL     = "https://details-refresh.example.com/local"
+	)
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseFetch := func() { releaseOnce.Do(func() { close(release) }) }
+
+	testutil.Analyzer().SetGatherCorpusHook(func(ctx context.Context, url string) (*analyze.Response, error) {
+		<-release
+		return &analyze.Response{
+			URL:          url,
+			Corpus:       "<p>Provider corpus.</p>",
+			IsArticle:    true,
+			FromProvider: url != localURL,
+			Title:        "$ Provider Title",
+			Description:  "Provider description.",
+			Image:        "https://details-refresh.example.com/provider.png",
+			Site:         "Provider Site",
+			// No favicon: the saved one stays.
+		}, nil
+	})
+	t.Cleanup(func() {
+		releaseFetch()
+		testutil.Analyzer().SetGatherCorpusHook(nil)
+	})
+
+	create := func(url string) string {
+		var resp struct {
+			Link model.Link `json:"link"`
+		}
+		apitest.New("create link").
+			Handler(h).
+			Post("/api/links").
+			Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+			Cookie("session_id", usr.SessionID).
+			JSON(map[string]string{"url": url}).
+			Expect(t).
+			Status(http.StatusCreated).
+			Assert(func(res *http.Response, _ *http.Request) error {
+				return json.NewDecoder(res.Body).Decode(&resp)
+			}).
+			End()
+		return resp.Link.ID
+	}
+	get := func(id string) model.Link {
+		var resp struct {
+			Link model.Link `json:"link"`
+		}
+		apitest.New("get link").
+			Handler(h).
+			Get(fmt.Sprintf("/api/links/%s", id)).
+			Cookie("session_id", usr.SessionID).
+			Expect(t).
+			Status(http.StatusOK).
+			Assert(func(res *http.Response, _ *http.Request) error {
+				return json.NewDecoder(res.Body).Decode(&resp)
+			}).
+			End()
+		return resp.Link
+	}
+
+	untouchedID, editedID, localID := create(untouchedURL), create(editedURL), create(localURL)
+
+	// The user renames one link while its corpus is still being gathered.
+	apitest.New("edit title").
+		Handler(h).
+		Patch(fmt.Sprintf("/api/links/%s", editedID)).
+		Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+		Cookie("session_id", usr.SessionID).
+		JSON(map[string]string{"title": "My Title"}).
+		Expect(t).
+		Status(http.StatusOK).
+		End()
+
+	releaseFetch()
+
+	waitFor := func(id string, done func(model.Link) bool) model.Link {
+		var l model.Link
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if l = get(id); done(l) {
+				break
+			}
+		}
+		return l
+	}
+	refreshed := func(l model.Link) bool { return l.Description == "Provider description." }
+	corpusIn := func(l model.Link) bool { return l.Corpus == "<p>Provider corpus.</p>" }
+
+	// TestClient.Do saves every link as "Testing", "It's only a test.",
+	// placeholder image and favicon, site "testing.com".
+	got := waitFor(untouchedID, refreshed)
+	if got.Title != "$ Provider Title" || got.Description != "Provider description." ||
+		got.Image != "https://details-refresh.example.com/provider.png" || got.Site != "Provider Site" ||
+		got.Favicon != "https://via.placeholder.com/16" {
+		t.Errorf("untouched link: %+v", got)
+	}
+
+	got = waitFor(editedID, refreshed)
+	if got.Title != "My Title" || got.Description != "Provider description." || got.Site != "Provider Site" {
+		t.Errorf("edited link: title %q, description %q, site %q", got.Title, got.Description, got.Site)
+	}
+
+	// Not from a provider (Diffbot without EXTRACTION_PROVIDER, or a
+	// good local result): details stay as saved.
+	got = waitFor(localID, corpusIn)
+	if !corpusIn(got) || got.Title != "Testing" || got.Description != "It's only a test." || got.Site != "testing.com" {
+		t.Errorf("local link: corpus %q, title %q, description %q, site %q", got.Corpus, got.Title, got.Description, got.Site)
+	}
+}

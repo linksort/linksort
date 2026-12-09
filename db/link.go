@@ -247,6 +247,59 @@ func (s *LinkStore) UpdateLinkCorpus(ctx context.Context, id, corpus string, isA
 	return nil
 }
 
+// RefreshLinkDetails replaces a link's details with fresh ones, field by
+// field, only where the stored value is still the one the save wrote
+// (saved) or is empty, so that it never overwrites what the user edited in
+// the meantime. Empty fresh values are ignored. The check and the write are
+// one atomic update.
+func (s *LinkStore) RefreshLinkDetails(ctx context.Context, id string, saved, fresh model.LinkDetails) error {
+	op := errors.Opf("LinkStore.RefreshLinkDetails(%q)", id)
+
+	docID, err := primitive.ObjectIDFromHex(id)
+	if err != nil {
+		return errors.E(op, err, http.StatusNotFound)
+	}
+
+	set := bson.M{}
+	for _, f := range []struct {
+		field        string
+		saved, fresh string
+	}{
+		{"title", saved.Title, fresh.Title},
+		{"description", saved.Description, fresh.Description},
+		{"image", saved.Image, fresh.Image},
+		{"favicon", saved.Favicon, fresh.Favicon},
+		{"site", saved.Site, fresh.Site},
+	} {
+		if f.fresh == "" || f.fresh == f.saved {
+			continue
+		}
+
+		stored := bson.M{"$ifNull": bson.A{"$" + f.field, ""}}
+		set[f.field] = bson.M{"$cond": bson.A{
+			bson.M{"$in": bson.A{stored, bson.A{bson.M{"$literal": f.saved}, ""}}},
+			bson.M{"$literal": f.fresh},
+			"$" + f.field,
+		}}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, mongo.Pipeline{
+		{{Key: "$set", Value: set}},
+	})
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	if res.MatchedCount < 1 {
+		return errors.E(op, errors.Str("no document match"), http.StatusNotFound)
+	}
+
+	return nil
+}
+
 func (s *LinkStore) DeleteLink(ctx context.Context, l *model.Link) error {
 	op := errors.Opf("LinkStore.DeleteLink(%q)", l.ID)
 

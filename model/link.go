@@ -79,6 +79,15 @@ func (l *Link) HasAnnotations() bool {
 	return len(l.Annotation) > 0 || len(l.Highlights) > 0
 }
 
+// LinkDetails are the parts of a link that describe the page it points to.
+type LinkDetails struct {
+	Title       string
+	Description string
+	Image       string
+	Favicon     string
+	Site        string
+}
+
 type GetLinksOption func(map[string]interface{})
 
 type LinkStore interface {
@@ -88,6 +97,7 @@ type LinkStore interface {
 	CreateLink(context.Context, *Link) (*Link, error)
 	UpdateLink(context.Context, *Link) (*Link, error)
 	UpdateLinkCorpus(context.Context, string, string, bool) error
+	RefreshLinkDetails(ctx context.Context, id string, saved, fresh LinkDetails) error
 	DeleteLink(context.Context, *Link) error
 	DeleteAllLinksByUser(ctx context.Context, u *User) error
 }
