@@ -12,6 +12,7 @@ import { useToast, useDisclosure } from "@chakra-ui/react";
 import { useLocation, useParams } from "react-router-dom";
 
 import apiFetch, { csrfStore } from "../utils/apiFetch";
+import { hasFeature, isUpgradeRequiredError } from "../utils/billing";
 import { useLocalStorage } from "./localStorage";
 import { useUser } from "./auth";
 import useQueryString from "./queryString";
@@ -134,6 +135,7 @@ export function useConverse() {
   const [status, setStatus] = useState('idle') // idle, connecting, streaming, done, error
   const [response, setResponse] = useState({ content: [], text: '', toolUses: {} })
   const [error, setError] = useState(null)
+  const [upgradeRequired, setUpgradeRequired] = useState(false)
   const abortControllerRef = useRef(null)
   const queryClient = useQueryClient()
   const pageContext = usePageContext()
@@ -146,6 +148,7 @@ export function useConverse() {
     setStatus('connecting')
     setResponse({ content: [], text: '', toolUses: {} })
     setError(null)
+    setUpgradeRequired(false)
 
     try {
       // Create abort controller for this request
@@ -166,7 +169,20 @@ export function useConverse() {
       })
 
       if (!httpResponse.ok) {
-        throw new Error(`HTTP error! status: ${httpResponse.status}`)
+        let json = null
+        try {
+          json = await httpResponse.json()
+        } catch (parseErr) {
+          // Ignore non-JSON error responses
+        }
+        if (httpResponse.status === 402 || json?.code === 'upgrade_required') {
+          setUpgradeRequired(true)
+          setStatus('idle')
+          setError(null)
+          queryClient.invalidateQueries('user')
+          return
+        }
+        throw new Error(json?.message || `HTTP error! status: ${httpResponse.status}`)
       }
 
       setStatus('streaming')
@@ -295,6 +311,11 @@ export function useConverse() {
     } catch (err) {
       if (err.name === 'AbortError') {
         setStatus('idle')
+      } else if (isUpgradeRequiredError(err)) {
+        setUpgradeRequired(true)
+        setStatus('idle')
+        queryClient.invalidateQueries('user')
+        queryClient.invalidateQueries(['conversations', 'detail', conversationId])
       } else {
         setError(err.message)
         setStatus('error')
@@ -323,20 +344,33 @@ export function useConverse() {
     status,
     response,
     error,
+    upgradeRequired,
     isStreaming: status === 'streaming' || status === 'connecting'
   }
 }
 
 export function useChat() {
   const [activeConversationId, setActiveConversationId] = useState(null)
+  const [upgradeRequired, setUpgradeRequired] = useState(false)
+  const user = useUser()
   const toast = useToast()
   const queryClient = useQueryClient()
 
+  const hasAssistantFeature = hasFeature(user, "assistant")
   const conversationsQuery = useListConversations()
   // Only call useConversation when we have a valid ID
   const conversationQuery = useConversation(activeConversationId)
   const { mutateAsync: createConversation, isLoading: isCreatingConversation } = useCreateConversation()
   const converse = useConverse()
+
+  const isUpgradeRequired = upgradeRequired || converse.upgradeRequired
+  const canUseAssistant = hasAssistantFeature && !isUpgradeRequired
+
+  useEffect(() => {
+    if (hasAssistantFeature) {
+      setUpgradeRequired(false)
+    }
+  }, [hasAssistantFeature])
 
   // Auto-select conversation when conversations are loaded
   useEffect(() => {
@@ -346,11 +380,16 @@ export function useChat() {
       if (conversations.length > 0) {
         // Select the most recent conversation (first in the list)
         setActiveConversationId(conversations[0].id)
-      } else {
+      } else if (canUseAssistant) {
         // No conversations exist, create a new one
         createConversation().then((result) => {
           setActiveConversationId(result.conversation.id)
         }).catch((error) => {
+          if (isUpgradeRequiredError(error)) {
+            setUpgradeRequired(true)
+            queryClient.invalidateQueries("user")
+            return
+          }
           toast({
             title: "Failed to create initial conversation",
             description: error.message,
@@ -361,15 +400,23 @@ export function useChat() {
         })
       }
     }
-  }, [conversationsQuery.data, activeConversationId, isCreatingConversation, createConversation, toast])
+  }, [conversationsQuery.data, activeConversationId, isCreatingConversation, createConversation, canUseAssistant, queryClient, toast])
 
   return useMemo(() => {
     async function handleCreateConversation() {
+      if (!canUseAssistant) {
+        return null
+      }
       try {
         const result = await createConversation()
         setActiveConversationId(result.conversation.id)
         return result.conversation
       } catch (error) {
+        if (isUpgradeRequiredError(error)) {
+          setUpgradeRequired(true)
+          queryClient.invalidateQueries("user")
+          return null
+        }
         toast({
           title: "Failed to create conversation",
           description: error.message,
@@ -393,12 +440,18 @@ export function useChat() {
     }
 
     async function handleSendMessage(message) {
+      if (!canUseAssistant) {
+        return null
+      }
       try {
         let conversationId = activeConversationId
 
         // Create a new conversation if none is selected
         if (!conversationId) {
           const conversation = await handleCreateConversation()
+          if (!conversation) {
+            return null
+          }
           conversationId = conversation.id
         }
 
@@ -431,6 +484,12 @@ export function useChat() {
         // Rollback optimistic update on error
         if (activeConversationId) {
           queryClient.invalidateQueries(['conversations', 'detail', activeConversationId])
+        }
+
+        if (isUpgradeRequiredError(error)) {
+          setUpgradeRequired(true)
+          queryClient.invalidateQueries("user")
+          return null
         }
 
         toast({
@@ -469,6 +528,10 @@ export function useChat() {
       isStreaming: converse.isStreaming,
       abortStreaming: converse.abort,
 
+      // Entitlements
+      canUseAssistant,
+      upgradeRequired: isUpgradeRequired,
+
       // Loading states
       isCreatingConversation,
       isLoading: conversationsQuery.isLoading || isCreatingConversation
@@ -484,6 +547,8 @@ export function useChat() {
     createConversation,
     isCreatingConversation,
     converse,
+    canUseAssistant,
+    isUpgradeRequired,
     toast,
     queryClient
   ])
@@ -516,6 +581,7 @@ export function ChatProvider({ children }) {
   isChatVisibleRef.current = isChatVisible;
 
   const userId = user?.id;
+  const canUseAssistant = hasFeature(user, "assistant");
 
   // On authenticated app load, ask the server whether a link review is due.
   // The review is only started when the chat pane is actually on screen (the
@@ -524,7 +590,7 @@ export function ChatProvider({ children }) {
   // the server-side stamp, so the review simply happens on a later visit when
   // the pane is visible.
   useEffect(() => {
-    if (!userId || hasAttemptedReviewThisLoad) {
+    if (!userId || !canUseAssistant || hasAttemptedReviewThisLoad) {
       return;
     }
 
@@ -566,10 +632,12 @@ export function ChatProvider({ children }) {
         await chatRef.current.handleStartLinkReview(conversation.id);
       } catch (error) {
         // Reviews are best-effort; never block the app on them.
-        console.warn("Link review failed:", error);
+        if (!isUpgradeRequiredError(error)) {
+          console.warn("Link review failed:", error);
+        }
       }
     })();
-  }, [userId, queryClient]);
+  }, [userId, canUseAssistant, queryClient]);
 
   const value = useMemo(
     () => ({

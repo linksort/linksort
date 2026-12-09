@@ -19,6 +19,13 @@ To get started, you might try asking me to:
 - Or just say hi :)
 `
 
+const GATED_INTRO = `Your Linksort AI assistant can help you manage and explore your saved links:
+
+- Organize links into folders and keep your collection tidy.
+- Summarize, compare, and answer questions about saved articles.
+- Review your recently saved links automatically.
+`;
+
 // Helper function to group messages for proper display with ordered content
 function groupMessages(messages) {
   const grouped = [];
@@ -88,7 +95,14 @@ function isHiddenMessage(message) {
   return message.kind === "link_review_trigger";
 }
 
-export default function MessageList({ messages = [], streamingResponse, isStreaming, handleCreateConversation, onSendMessage }) {
+export default function MessageList({
+  messages = [],
+  streamingResponse,
+  isStreaming,
+  handleCreateConversation,
+  onSendMessage,
+  canUseAssistant = true,
+}) {
   const scrollRef = useRef(null);
 
   // Group messages to combine tool use sequences
@@ -115,7 +129,7 @@ export default function MessageList({ messages = [], streamingResponse, isStream
           message={{
             id: "intro",
             role: "assistant",
-            text: INTRO,
+            text: canUseAssistant ? INTRO : GATED_INTRO,
             isStreaming: false
           }}
         />
@@ -143,7 +157,7 @@ export default function MessageList({ messages = [], streamingResponse, isStream
             <MessageItem
               key={message.id}
               message={message}
-              choicesLive={isLastMessage && !isStreaming && message.role === "assistant"}
+              choicesLive={canUseAssistant && isLastMessage && !isStreaming && message.role === "assistant"}
               answeredText={nextUserText}
               onChoiceSelect={onSendMessage}
             />

@@ -5,6 +5,7 @@ import pick from "lodash/pick";
 import queryString from "query-string";
 
 import apiFetch from "../utils/apiFetch";
+import { isUpgradeRequiredError } from "../utils/billing";
 import {
   useFilterParams,
   FILTER_KEY_SORT,
@@ -113,7 +114,14 @@ export function useGenerateSummary(linkId) {
         }
       },
       onError: (error) => {
-        queryClient.setQueryData(["links", "detail", linkId], (link) => Object.assign(link, { isSummarized: true }));
+        if (isUpgradeRequiredError(error)) {
+          queryClient.invalidateQueries("user");
+          return;
+        }
+
+        queryClient.setQueryData(["links", "detail", linkId], (link) =>
+          link ? Object.assign({}, link, { isSummarized: true }) : link
+        );
 
         toast({
           title: error.toString(),
@@ -228,7 +236,11 @@ export function useLinkOperations(link = {}) {
   const { mutateAsync: updateLink } = useUpdateLink(link.id, {
     supressToast: true,
   });
-  const { mutateAsync: generateSummary, isLoading: isGeneratingSummary } = useGenerateSummary(link.id);
+  const {
+    mutateAsync: generateSummary,
+    isLoading: isGeneratingSummary,
+    error: summaryError,
+  } = useGenerateSummary(link.id);
   const [isFavoriting, setIsFavoriting] = useState(false);
   const [isMovingFolders, setIsMovingFolders] = useState(false);
   const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
@@ -243,7 +255,11 @@ export function useLinkOperations(link = {}) {
     }
 
     async function handleGenerateSummary() {
-      await generateSummary();
+      try {
+        await generateSummary();
+      } catch (e) {
+        // Error handling is done in useGenerateSummary's onError and via summaryError.
+      }
     }
 
     async function handleToggleIsFavorite() {
@@ -314,6 +330,7 @@ export function useLinkOperations(link = {}) {
       isDeleting,
       handleGenerateSummary,
       isGeneratingSummary,
+      summaryError,
       handleToggleIsFavorite,
       isFavoriting,
       handleMoveToFolder,
@@ -326,6 +343,7 @@ export function useLinkOperations(link = {}) {
     link,
     isDeleting,
     isGeneratingSummary,
+    summaryError,
     isFavoriting,
     isMovingFolders,
     isSavingAnnotation,

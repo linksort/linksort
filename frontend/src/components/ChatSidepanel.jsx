@@ -5,15 +5,19 @@ import { EditIcon } from "@chakra-ui/icons";
 import { useChatContext } from "../hooks/chat";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
+import UpgradePrompt from "./UpgradePrompt";
 import { HEADER_HEIGHT } from "../theme/theme";
+import { PLUS_PLAN_NAME } from "../utils/billing";
 
-export default function ChatSidepanel() {
+export default function ChatSidepanel({ isDrawer = false }) {
   const chat = useChatContext();
   const messages = chat.activeConversation?.messages || [];
+  const canUseAssistant = chat.canUseAssistant !== false;
 
   return (
     <Box
       position="fixed"
+      width={isDrawer ? "100%" : "25rem"}
       height="100dvh"
       bg="white"
       borderLeft="1px"
@@ -44,7 +48,7 @@ export default function ChatSidepanel() {
                 variant="ghost"
                 colorScheme="gray"
                 onClick={chat.handleCreateConversation}
-                isDisabled={messages.length === 0 || chat.isStreaming}
+                isDisabled={!canUseAssistant || messages.length === 0 || chat.isStreaming}
               />
             </Tooltip>
           </HStack>
@@ -57,15 +61,24 @@ export default function ChatSidepanel() {
           isStreaming={chat.isStreaming}
           handleCreateConversation={chat.handleCreateConversation}
           onSendMessage={chat.handleSendMessage}
+          canUseAssistant={canUseAssistant}
         />
 
         {/* Input Area */}
-        <MessageInput
-          onSendMessage={chat.handleSendMessage}
-          isLoading={chat.isLoading}
-          isStreaming={chat.isStreaming}
-          onAbort={chat.abortStreaming}
-        />
+        {canUseAssistant ? (
+          <MessageInput
+            onSendMessage={chat.handleSendMessage}
+            isLoading={chat.isLoading}
+            isStreaming={chat.isStreaming}
+            onAbort={chat.abortStreaming}
+          />
+        ) : (
+          <UpgradePrompt
+            variant="panel"
+            title="AI Assistant"
+            description={`Chat with your saved links, organize them into folders, and get automatic link reviews with ${PLUS_PLAN_NAME}.`}
+          />
+        )}
       </VStack>
     </Box>
   );
