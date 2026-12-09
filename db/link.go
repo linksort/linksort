@@ -215,11 +215,26 @@ func (s *LinkStore) UpdateLinkCorpus(ctx context.Context, id, corpus string, isA
 		return errors.E(op, err, http.StatusNotFound)
 	}
 
-	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, bson.M{
-		"$set": bson.M{
-			"corpus":    corpus,
-			"isarticle": isArticle,
-		},
+	// A link is created with issummarized = !isarticle, before its corpus
+	// is gathered. When the corpus shows that it is an article after all,
+	// it becomes due for a summary, unless it already has one. The
+	// pipeline does both in one atomic update; $literal keeps a corpus
+	// that starts with "$" from being read as a field path.
+	issummarized := any("$issummarized")
+	if isArticle {
+		issummarized = bson.M{"$cond": bson.A{
+			bson.M{"$in": bson.A{bson.M{"$ifNull": bson.A{"$summary", ""}}, bson.A{""}}},
+			false,
+			"$issummarized",
+		}}
+	}
+
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, mongo.Pipeline{
+		{{Key: "$set", Value: bson.M{
+			"corpus":       bson.M{"$literal": corpus},
+			"isarticle":    isArticle,
+			"issummarized": issummarized,
+		}}},
 	})
 	if err != nil {
 		return errors.E(op, err)
