@@ -282,4 +282,29 @@ describe('useConverse trigger requests', () => {
     expect(body.message).toBe('Hello there');
     expect(body).not.toHaveProperty('trigger');
   });
+
+  it('sets upgradeRequired instead of error on HTTP 402 upgrade_required', async () => {
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 402,
+      json: async () => ({
+        message: 'Upgrade to Linksort Plus to use the assistant.',
+        code: 'upgrade_required',
+        feature: 'assistant',
+      }),
+    });
+
+    jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = renderHook(() => useConverse(), { wrapper });
+
+    await act(async () => {
+      await result.current.sendMessage('conv-1', 'Hello there');
+    });
+
+    expect(result.current.upgradeRequired).toBe(true);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.error).toBeNull();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith('user');
+  });
 });

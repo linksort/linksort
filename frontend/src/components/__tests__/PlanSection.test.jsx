@@ -1,0 +1,251 @@
+import React from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ChakraProvider } from "@chakra-ui/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "react-query";
+
+import PlanSection from "../PlanSection";
+import apiFetch from "../../utils/apiFetch";
+import * as billingHooks from "../../hooks/billing";
+import { PLUS_PLAN_NAME } from "../../utils/billing";
+
+jest.mock("../../utils/apiFetch", () => ({
+  __esModule: true,
+  default: jest.fn(),
+  csrfStore: { get: () => "mock-csrf" },
+}));
+
+function makeUser(overrides = {}) {
+  return {
+    id: "user-1",
+    email: "alex@example.com",
+    plan: "free",
+    features: { assistant: false, autoTags: false, summaries: false },
+    billing: {
+      enabled: true,
+      status: "none",
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      price: { unitAmount: 500, currency: "usd", interval: "month" },
+    },
+    ...overrides,
+  };
+}
+
+function renderPlan(user, initialRoute = "/account", extraProps = {}) {
+  window.__SERVER_DATA__ = { user };
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
+  });
+  queryClient.setQueryData("user", user);
+
+  const utils = render(
+    <ChakraProvider>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[initialRoute]}>
+          <PlanSection {...extraProps} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ChakraProvider>
+  );
+
+  return { ...utils, queryClient };
+}
+
+describe("PlanSection", () => {
+  let redirectSpy;
+
+  beforeEach(() => {
+    apiFetch.mockReset();
+    redirectSpy = jest
+      .spyOn(billingHooks.billingNavigation, "redirect")
+      .mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    redirectSpy.mockRestore();
+    window.__SERVER_DATA__ = {};
+  });
+
+  it("hides the entire section when billing.enabled is false", () => {
+    const user = makeUser({
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      billing: { enabled: false, status: "none", price: null },
+    });
+    renderPlan(user);
+
+    expect(screen.queryByTestId("plan-section")).not.toBeInTheDocument();
+  });
+
+  it("renders Free plan with dynamic price and starts checkout on Upgrade", async () => {
+    apiFetch.mockResolvedValueOnce({ url: "https://checkout.stripe.test/session_1" });
+    const user = makeUser({
+      billing: {
+        enabled: true,
+        status: "none",
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        price: { unitAmount: 700, currency: "usd", interval: "month" },
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText("Free")).toBeInTheDocument();
+    expect(screen.getByText("$7/month")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+    );
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith("/api/billing/checkout", {
+        method: "POST",
+        body: {},
+      });
+    });
+    expect(redirectSpy).toHaveBeenCalledWith("https://checkout.stripe.test/session_1");
+  });
+
+  it("renders Plus active with renewal date and opens portal on Manage subscription", async () => {
+    apiFetch.mockResolvedValueOnce({ url: "https://billing.stripe.test/portal_1" });
+    const user = makeUser({
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      billing: {
+        enabled: true,
+        status: "active",
+        currentPeriodEnd: "2027-01-08T12:00:00Z",
+        cancelAtPeriodEnd: false,
+        price: { unitAmount: 500, currency: "usd", interval: "month" },
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText(PLUS_PLAN_NAME)).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.getByText(/Renews on January 8, 2027/)).toBeInTheDocument();
+    expect(screen.getByText("$5/month")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Manage subscription" })
+    );
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith("/api/billing/portal", {
+        method: "POST",
+        body: {},
+      });
+    });
+    expect(redirectSpy).toHaveBeenCalledWith("https://billing.stripe.test/portal_1");
+  });
+
+  it("renders canceling date when cancelAtPeriodEnd is true", () => {
+    const user = makeUser({
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      billing: {
+        enabled: true,
+        status: "active",
+        currentPeriodEnd: "2027-02-15T12:00:00Z",
+        cancelAtPeriodEnd: true,
+        price: { unitAmount: 500, currency: "usd", interval: "month" },
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText("Cancels soon")).toBeInTheDocument();
+    expect(screen.getByText(/Cancels on February 15, 2027/)).toBeInTheDocument();
+  });
+
+  it("renders past due status with Manage subscription button", () => {
+    const user = makeUser({
+      plan: "free",
+      billing: {
+        enabled: true,
+        status: "past_due",
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        price: { unitAmount: 500, currency: "usd", interval: "month" },
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText("Past due")).toBeInTheDocument();
+    expect(screen.getByText(/last payment didn't go through/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Manage subscription" })
+    ).toBeInTheDocument();
+  });
+
+  it("renders grandfathered status with free for early members wording and no billing buttons", () => {
+    const user = makeUser({
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      billing: {
+        enabled: true,
+        status: "grandfathered",
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        price: null,
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText("Free for early members")).toBeInTheDocument();
+    expect(screen.getByText(/signed up early/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upgrade/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Manage subscription/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("handles ?billing=canceled return state", () => {
+    renderPlan(makeUser(), "/account?billing=canceled");
+
+    expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+      /Checkout was canceled/i
+    );
+  });
+
+  it("refetches user when returning with ?billing=success before webhook lands", async () => {
+    const plusUser = makeUser({
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      billing: {
+        enabled: true,
+        status: "active",
+        currentPeriodEnd: "2027-01-08T12:00:00Z",
+        cancelAtPeriodEnd: false,
+        price: { unitAmount: 500, currency: "usd", interval: "month" },
+      },
+    });
+
+    apiFetch
+      .mockResolvedValueOnce({ user: makeUser() })
+      .mockResolvedValueOnce({ user: plusUser });
+
+    renderPlan(makeUser(), "/account?billing=success", {
+      pollIntervalMs: 20,
+      maxPollAttempts: 4,
+    });
+
+    expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+      /Confirming your Linksort Plus subscription/i
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+        /You're on Linksort Plus/i
+      );
+    });
+  });
+});
