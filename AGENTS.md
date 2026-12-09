@@ -45,6 +45,8 @@ export PRODUCTION=0
 export ANALYZER_KEY=$(cat /path/to/key)  # Optional
 export DIFFBOT_TOKEN="<YOUR KEY>"  # Optional
 export IFRAMELY_KEY="<YOUR KEY>"  # Optional
+export EXTRACTION_PROVIDER=contextdev  # Optional; see "Page Content Extraction"
+export CONTEXT_DEV_API_KEY="<YOUR KEY>"  # Optional
 export LOG_PUTTER="<AWS IAM ROLE ARN>"  # Optional; leave unset locally to use the default AWS credential chain (see README "AI Chat Features")
 export FRONTEND_HOSTNAME=localhost
 export FRONTEND_PORT=3000
@@ -119,11 +121,31 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 - `DB_CONNECTION` - MongoDB connection string
 - `ANALYZER_KEY` - Google Cloud Platform key for content classification
 - `DIFFBOT_TOKEN` - Diffbot API key for enhanced content extraction
-- `IFRAMELY_KEY` - iFramely API key for enhanced content extraction (used in place of Diffbot in extract)
+- `IFRAMELY_KEY` - iFramely API key for enhanced content extraction (used in place of Diffbot in extract). Without it iFramely is not called.
+- `EXTRACTION_PROVIDER` - Optional, comma-separated, in order: `contextdev`, `string`, `jina`, `diffbot`, or `none`. See "Page Content Extraction" below. Unset keeps the behaviour from before it existed.
+- `CONTEXT_DEV_API_KEY`, `STRING_API_KEY`, `JINA_API_KEY` - Keys for those providers. Optional: all three answer without a key at low, trial-only rate limits.
+- `CONTEXTDEV_ZDR` - `1` sends `zdr: "enabled"` to Context.dev and rejects any response that does not confirm zero data retention. Needs `CONTEXT_DEV_API_KEY` and ZDR enabled on the Context.dev organization.
+- `EXTRACTION_TIMEOUT` - Go duration bounding each provider call (default `30s`).
 - `MAILGUN_KEY` - Email service for password resets
 - `APP_SECRET` - Application secret for CSRF tokens
 - `FRONTEND_HOSTNAME` and `FRONTEND_PORT` - Frontend proxy configuration for development
 - `LOG_PUTTER` - AWS IAM role ARN used to access AWS APIs (CloudWatch Logs, Bedrock), called "LOG_PUTTER" for historical reasons. Optional: when unset, the server falls back to the default AWS credential chain, which is the easiest setup for local development.
+
+## Page Content Extraction
+
+A save (`analyze.Client.Do`) always extracts locally: the server fetches the page (10 MiB cap, 10 s timeout), reads metadata with go-htmlinfo, extracts the main content with go-readability and sanitizes it to the corpus whitelist (`analyze/corpus.go`: `h2`-`h6`, `p`, `a[href]` with http/https/mailto, `strong`, `em`, `i`, `code`, `pre`, lists, `blockquote`; at most 500,000 bytes). Non-HTML bodies (PDFs, images) and error pages give no corpus; on an error page the client's title and description win. iFramely is asked in parallel only if `IFRAMELY_KEY` is set.
+
+After the link is saved, `GatherCorpus` runs in the background (`controller/link.go`) and may replace the corpus:
+
+- `EXTRACTION_PROVIDER` unset: Diffbot for every link if `DIFFBOT_TOKEN` is set, otherwise nothing (no network call).
+- `EXTRACTION_PROVIDER=contextdev,string` (for example): the page is extracted locally again; the providers are asked, in order, only if the local result failed, had status >= 400, was not HTML (a PDF), had under 500 characters of text (a JavaScript shell), or looked like a bot wall. YouTube and Twitter/X links are never sent (oEmbed describes them). The first provider with content wins; if all fail, the link keeps the saved corpus and the reasons are logged. When the local result is fine and the page says it is an article (`og:type`), the corpus is stored again with `isArticle` so it gets summarized.
+- `EXTRACTION_PROVIDER=none`: local only.
+
+Every provider's output goes through the same whitelist (Markdown via blackfriday first), so reader view, summaries, search and MCP see the same HTML fragment format as before. `UpdateLinkCorpus` also makes a link due for a summary (`issummarized=false`) when the corpus shows it is an article and it has no summary yet. Keys are sent only in headers and never logged; Diffbot and iFramely take theirs in the query string, which is redacted from logged errors.
+
+Providers: Context.dev (`analyze/contextdev.go`; fetches, renders, unblocks, reads PDFs, returns Markdown and metadata; without ZDR its privacy policy allows training on request content, so set `CONTEXTDEV_ZDR=1` in production), String (`analyze/usestring.go`; fetches and unblocks, returns raw HTML that our own parser reads; PDFs are fetched again as Markdown), Jina Reader (`analyze/jina.go`), Diffbot (`analyze/diffbot.go`).
+
+`go run ./cmd/extracteval -out /tmp/eval` runs a fixed list of real URLs through the local path and every provider that can run with the keys present, and writes per-URL results, corpora and a summary (`-list` shows what can run; `-extractors` and `-only` narrow it; `EVAL_STRING=1` opts in to String's 50-a-day keyless allowance).
 
 ## Data Flow
 

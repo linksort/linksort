@@ -35,12 +35,14 @@ Run [`air`](https://github.com/air-verse/air) to start the backend server. This 
 ```bash
 export PRODUCTION=0
 export ANALYZER_KEY=$(cat /path/to/key)  # Optional
-export DIFFBOT_TOKEN="<YOUR KEY>"
+export DIFFBOT_TOKEN="<YOUR KEY>"  # Optional
 export ANTHROPIC_API_KEY="<YOUR KEY>"
 export FRONTEND_HOSTNAME=localhost
 export FRONTEND_PORT=3000
 air
 ```
+
+Page content is extracted locally by default. To have an extraction API read the pages that local extraction cannot (bot-protected, JavaScript-only, PDFs), set `EXTRACTION_PROVIDER` to `contextdev`, `string`, `jina` or `diffbot`, or a comma-separated list tried in order, with the matching `CONTEXT_DEV_API_KEY`, `STRING_API_KEY`, `JINA_API_KEY` or `DIFFBOT_TOKEN`. In production with Context.dev, also set `CONTEXTDEV_ZDR=1` (zero data retention; Context.dev support enables it for the organization). `AGENTS.md` ("Page Content Extraction") describes the behaviour; `go run ./cmd/extracteval -list` shows the evaluation harness.
 
 For the AI chat features, the backend needs AWS credentials with Bedrock access. In production it assumes the role in `LOG_PUTTER`; locally, leave `LOG_PUTTER` unset and the server uses the default AWS credential chain instead. Note that the Go SDK cannot read credentials from the browser-based `aws login` flow — if that's what you use, export them as plain environment variables before starting `air`:
 
