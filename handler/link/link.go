@@ -332,6 +332,7 @@ type SummarizeLinkResponse struct {
 //	@Param		id			path		string	true	"LinkID"
 //	@Success		200			{object}	SummarizeLinkResponse
 //	@Failure		401			{object}	payload.Error
+//	@Failure		402			{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
 //	@Failure		404			{object}	payload.Error
 //	@Failure		500			{object}	payload.Error
 //	@Security		ApiKeyAuth
