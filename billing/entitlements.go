@@ -1,0 +1,195 @@
+// Package billing decides which features a user has and talks to the
+// payment provider (Stripe, or a fake for development and tests).
+package billing
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/linksort/linksort/errors"
+	"github.com/linksort/linksort/model"
+)
+
+// PlusDisplayName is the name of the paid plan as shown to users. It is a
+// placeholder that the owner may change here.
+const PlusDisplayName = "Linksort Plus"
+
+// FeaturePlans is the entitlements table: the cheapest plan that includes
+// each feature. To move a feature between plans, change its line here.
+// Every feature listed here is reported in the user's "features" object.
+var FeaturePlans = map[model.Feature]model.Plan{
+	model.FeatureAssistant: model.PlanPlus, // AI chat and link review
+	model.FeatureAutoTags:  model.PlanPlus, // classification on save
+	model.FeatureSummaries: model.PlanPlus, // AI summaries
+}
+
+var featureNames = map[model.Feature]string{
+	model.FeatureAssistant: "the AI assistant",
+	model.FeatureAutoTags:  "automatic tagging",
+	model.FeatureSummaries: "AI summaries",
+}
+
+// ErrCodeUpgradeRequired is the machine-readable code of the error returned
+// when a user lacks a feature.
+const ErrCodeUpgradeRequired = "upgrade_required"
+
+// Entitlements answers whether a user has a feature. A nil *Entitlements,
+// like one that is not Enabled, means billing is off and everyone has every
+// feature, which is how Linksort behaved before billing existed.
+type Entitlements struct {
+	Enabled bool
+	// GrandfatherBefore: users created before this instant have the paid
+	// plan at no charge. Zero means nobody is grandfathered.
+	GrandfatherBefore time.Time
+	// Prices supplies the cached price shown to clients. Optional.
+	Prices interface{ Price() *model.Price }
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+}
+
+func (e *Entitlements) now() time.Time {
+	if e != nil && e.Now != nil {
+		return e.Now()
+	}
+
+	return time.Now()
+}
+
+func (e *Entitlements) enabled() bool {
+	return e != nil && e.Enabled
+}
+
+// Status returns the user's billing status and whether it grants the paid
+// plan. The rules, in order:
+//
+//   - Billing off: everyone has the paid plan.
+//   - Created before GrandfatherBefore: "grandfathered", paid plan.
+//   - active or trialing: paid plan. If the subscription is set to cancel at
+//     the end of the period (cancel_at_period_end, or a cancel_at date) and
+//     that moment has passed, it is reported as "canceled" without access,
+//     in case the webhook announcing the end has not arrived yet.
+//   - past_due: paid plan. Stripe is still retrying the renewal payment
+//     (Smart Retries); access continues until Stripe gives up and moves the
+//     subscription to canceled or unpaid according to the dashboard's
+//     "manage failed payments" settings.
+//   - unpaid: reported as "past_due" (the user has to update their payment
+//     method in the portal) but without access.
+//   - canceled or paused: "canceled", no access. Stripe keeps a subscription
+//     that is canceled at period end "active" until the period ends, so
+//     access until the period end falls under the active rule above.
+//   - incomplete, incomplete_expired, none: free.
+func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
+	if !e.enabled() {
+		return model.BillingStatusNone, true
+	}
+
+	if !e.GrandfatherBefore.IsZero() && !u.CreatedAt.IsZero() && u.CreatedAt.Before(e.GrandfatherBefore) {
+		return model.BillingStatusGrandfathered, true
+	}
+
+	st := u.BillingState
+	if st == nil {
+		return model.BillingStatusNone, false
+	}
+
+	switch st.Status {
+	case "active", "trialing":
+		if st.CancelAtPeriodEnd && !st.CurrentPeriodEnd.IsZero() && !e.now().Before(st.CurrentPeriodEnd) {
+			return model.BillingStatusCanceled, false
+		}
+
+		return model.BillingStatus(st.Status), true
+	case "past_due":
+		return model.BillingStatusPastDue, true
+	case "unpaid":
+		return model.BillingStatusPastDue, false
+	case "canceled", "paused":
+		return model.BillingStatusCanceled, false
+	default:
+		return model.BillingStatusNone, false
+	}
+}
+
+// Plan returns the user's effective plan.
+func (e *Entitlements) Plan(u *model.User) model.Plan {
+	if _, paid := e.Status(u); paid {
+		return model.PlanPlus
+	}
+
+	return model.PlanFree
+}
+
+// Has reports whether the user has the feature. This is the one function
+// that every gate goes through.
+func (e *Entitlements) Has(u *model.User, f model.Feature) bool {
+	plan, ok := FeaturePlans[f]
+	if !ok {
+		// An unknown feature is a programming error; fail closed only when
+		// billing is on.
+		return !e.enabled()
+	}
+
+	return plan == model.PlanFree || e.Plan(u) == model.PlanPlus
+}
+
+// Require returns a 402 error carrying the upgrade_required code and the
+// feature name when the user lacks the feature, and nil otherwise.
+func (e *Entitlements) Require(u *model.User, f model.Feature) error {
+	if e.Has(u, f) {
+		return nil
+	}
+
+	name := featureNames[f]
+	if name == "" {
+		name = string(f)
+	}
+
+	return errors.E(
+		errors.Opf("billing.Require(%q)", f),
+		errors.Strf("user %s lacks feature %s", u.ID, f),
+		http.StatusPaymentRequired,
+		errors.M{
+			"message": fmt.Sprintf("Upgrade to %s to use %s.", PlusDisplayName, name),
+			"code":    ErrCodeUpgradeRequired,
+			"feature": string(f),
+		})
+}
+
+// Features returns the user's features as reported to clients.
+func (e *Entitlements) Features(u *model.User) map[model.Feature]bool {
+	out := make(map[model.Feature]bool, len(FeaturePlans))
+	for f := range FeaturePlans {
+		out[f] = e.Has(u, f)
+	}
+
+	return out
+}
+
+// Decorate fills in the user's computed Plan, Features and Billing fields.
+func (e *Entitlements) Decorate(u *model.User) {
+	if u == nil {
+		return
+	}
+
+	status, _ := e.Status(u)
+	u.Plan = e.Plan(u)
+	u.Features = e.Features(u)
+	u.Billing = &model.BillingView{Enabled: e.enabled(), Status: status}
+
+	if !e.enabled() {
+		return
+	}
+
+	if st := u.BillingState; st != nil && status != model.BillingStatusGrandfathered && status != model.BillingStatusNone {
+		u.Billing.CancelAtPeriodEnd = st.CancelAtPeriodEnd
+		if !st.CurrentPeriodEnd.IsZero() {
+			t := st.CurrentPeriodEnd.UTC()
+			u.Billing.CurrentPeriodEnd = &t
+		}
+	}
+
+	if e.Prices != nil {
+		u.Billing.Price = e.Prices.Price()
+	}
+}
