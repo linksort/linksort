@@ -101,10 +101,24 @@ func main() {
 
 	// Create the server instance
 	port := getenv("PORT", "8080")
+	userStore := db.NewUserStore(mongo)
+
+	// Configure billing (off unless a provider is configured)
+	billingCfg, err := billingConfig(getenv, isProd, port, userStore, mongo)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if billingCfg.Provider != nil {
+		log.Printf("Billing is on (grandfathering accounts created before %v)", billingCfg.GrandfatherBefore)
+	} else {
+		log.Print("Billing is off; every user has every feature")
+	}
+
 	srv := http.Server{
 		Handler: handler.New(&handler.Config{
 			Transactor:            db.NewTxnClient(mongo),
-			UserStore:             db.NewUserStore(mongo),
+			UserStore:             userStore,
 			LinkStore:             db.NewLinkStore(mongo),
 			ConversationStore:     db.NewConversationStore(mongo),
 			Magic:                 magic.New(getenv("APP_SECRET", "")),
@@ -114,6 +128,7 @@ func main() {
 			FrontendProxyHostname: getenv("FRONTEND_HOSTNAME", "localhost"),
 			FrontendProxyPort:     getenv("FRONTEND_PORT", "3000"),
 			IsProd:                isProd,
+			Billing:               billingCfg,
 		}),
 		ReadTimeout:  time.Duration(5 * time.Second),
 		WriteTimeout: time.Duration(120 * time.Second),
