@@ -506,7 +506,15 @@ func writeSummary(out string) error {
 		sb.WriteString("\n")
 	}
 
-	return os.WriteFile(filepath.Join(out, "summary.md"), []byte(sb.String()), 0o644)
+	// Keep notes written by hand below the generated part.
+	fn := filepath.Join(out, "summary.md")
+	if old, err := os.ReadFile(fn); err == nil {
+		if i := strings.Index(string(old), "\n"+notesHeading); i >= 0 {
+			sb.WriteString(string(old[i:]))
+		}
+	}
+
+	return os.WriteFile(fn, []byte(sb.String()), 0o644)
 }
 
 // descriptions say what each extractor's column measures.
@@ -562,6 +570,10 @@ func firstLine(s string) string {
 	}
 	return s
 }
+
+// notesHeading starts the hand-written part of summary.md, which a rerun or
+// -reassess keeps.
+const notesHeading = "## Reading these results"
 
 // isRealTitle reports whether r's title names the page: not empty, not a bot
 // wall's, and not just the URL or a bare domain.
