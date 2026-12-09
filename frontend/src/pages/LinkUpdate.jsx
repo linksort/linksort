@@ -21,7 +21,9 @@ import { useFormik } from "formik";
 import { pick } from "lodash";
 
 import { useDeleteLink, useLink, useUpdateLink } from "../hooks/links";
+import { useUser } from "../hooks/auth";
 import { suppressMutationErrors } from "../utils/mutations";
+import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
 import LoadingScreen from "../components/LoadingScreen";
 import ErrorScreen from "../components/ErrorScreen";
 import TagEditor from "../components/TagEditor";
@@ -29,6 +31,8 @@ import TagEditor from "../components/TagEditor";
 export default function LinkUpdate() {
   const history = useHistory();
   const { linkId } = useParams();
+  const user = useUser();
+  const canAutoTag = hasFeature(user, "autoTags");
   const { data: link, isLoading, isError, error } = useLink(linkId);
   const mutation = useUpdateLink(linkId);
   const deleteMutation = useDeleteLink(linkId);
@@ -191,7 +195,9 @@ export default function LinkUpdate() {
             </Wrap>
           ) : (
             <Text color="gray.600">
-              No auto tags were assigned to this link.
+              {canAutoTag || !isBillingEnabled(user)
+                ? "No auto tags were assigned to this link."
+                : `No auto tags on this link. Automatic tagging is included with ${PLUS_PLAN_NAME}.`}
             </Text>
           )}
         </FormControl>

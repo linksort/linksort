@@ -1,0 +1,98 @@
+import {
+  formatBillingDate,
+  formatPrice,
+  hasFeature,
+  isBillingEnabled,
+  isUpgradeRequiredError,
+  PLUS_PLAN_NAME,
+} from "../billing";
+
+describe("billing utils", () => {
+  it("exposes a single plan display name constant", () => {
+    expect(PLUS_PLAN_NAME).toBe("Linksort Plus");
+  });
+
+  describe("hasFeature", () => {
+    it("returns the boolean value from user.features", () => {
+      const freeUser = {
+        plan: "free",
+        features: { assistant: false, autoTags: false, summaries: false },
+      };
+      const plusUser = {
+        plan: "plus",
+        features: { assistant: true, autoTags: true, summaries: true },
+      };
+
+      expect(hasFeature(freeUser, "assistant")).toBe(false);
+      expect(hasFeature(freeUser, "autoTags")).toBe(false);
+      expect(hasFeature(freeUser, "summaries")).toBe(false);
+      expect(hasFeature(plusUser, "assistant")).toBe(true);
+      expect(hasFeature(plusUser, "autoTags")).toBe(true);
+      expect(hasFeature(plusUser, "summaries")).toBe(true);
+    });
+
+    it("defaults to true when user.features is absent", () => {
+      expect(hasFeature(null, "assistant")).toBe(true);
+      expect(hasFeature({ id: "u1" }, "summaries")).toBe(true);
+    });
+  });
+
+  describe("isBillingEnabled", () => {
+    it("returns true only when user.billing.enabled is truthy", () => {
+      expect(isBillingEnabled({ billing: { enabled: true } })).toBe(true);
+      expect(isBillingEnabled({ billing: { enabled: false } })).toBe(false);
+      expect(isBillingEnabled({})).toBe(false);
+      expect(isBillingEnabled(null)).toBe(false);
+    });
+  });
+
+  describe("isUpgradeRequiredError", () => {
+    it("matches HTTP 402 or upgrade_required code", () => {
+      expect(isUpgradeRequiredError({ status: 402 })).toBe(true);
+      expect(isUpgradeRequiredError({ code: "upgrade_required" })).toBe(true);
+      expect(
+        isUpgradeRequiredError({
+          status: 402,
+          code: "upgrade_required",
+          feature: "assistant",
+        })
+      ).toBe(true);
+      expect(isUpgradeRequiredError({ status: 500, message: "Oops" })).toBe(false);
+      expect(isUpgradeRequiredError(null)).toBe(false);
+    });
+  });
+
+  describe("formatPrice", () => {
+    it("formats standard currencies without trailing .00", () => {
+      expect(
+        formatPrice({ unitAmount: 500, currency: "usd", interval: "month" })
+      ).toBe("$5/month");
+      expect(
+        formatPrice({ unitAmount: 550, currency: "usd", interval: "month" })
+      ).toBe("$5.50/month");
+      expect(
+        formatPrice({ unitAmount: 4800, currency: "usd", interval: "year" })
+      ).toBe("$48/year");
+    });
+
+    it("handles zero-decimal currencies", () => {
+      expect(
+        formatPrice({ unitAmount: 500, currency: "jpy", interval: "month" })
+      ).toBe("¥500/month");
+    });
+
+    it("returns null when price is missing or incomplete", () => {
+      expect(formatPrice(null)).toBeNull();
+      expect(formatPrice({})).toBeNull();
+      expect(formatPrice({ unitAmount: 500 })).toBeNull();
+    });
+  });
+
+  describe("formatBillingDate", () => {
+    it("formats valid ISO dates and returns null for invalid inputs", () => {
+      expect(formatBillingDate("2027-01-08T12:00:00Z")).toBe("January 8, 2027");
+      expect(formatBillingDate(null)).toBeNull();
+      expect(formatBillingDate("not-a-date")).toBeNull();
+    });
+  });
+});

@@ -243,7 +243,7 @@ export default function Header({ isChatVisible, onToggleChat }) {
       >
         <DrawerOverlay />
         <DrawerContent>
-          <ChatSidepanel />
+          <ChatSidepanel isDrawer={true} />
         </DrawerContent>
       </Drawer>
 

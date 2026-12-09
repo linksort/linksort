@@ -1,13 +1,15 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as vis from "vis-network/standalone/umd";
-import { Box } from "@chakra-ui/react";
+import { Box, Center } from "@chakra-ui/react";
 
 import ErrorScreen from "../components/ErrorScreen";
 import NullScreen from "../components/NullScreen";
 import LoadingScreen from "../components/LoadingScreen";
 import GraphInfoPanel from "../components/GraphInfoPanel";
+import UpgradePrompt from "../components/UpgradePrompt";
 import { useLinks } from "../hooks/links";
-import { useState } from "react";
+import { useUser } from "../hooks/auth";
+import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
 
 // This is a hack to get out of the React lifecycle and use vis.js
 // without having React re-render the graph on every load.
@@ -132,6 +134,8 @@ function determineNodesAndEdges(links) {
 }
 
 export default function Graph() {
+  const user = useUser();
+  const canAutoTag = hasFeature(user, "autoTags");
   const {
     data: links,
     isError,
@@ -148,6 +152,8 @@ export default function Graph() {
   const [selectedLinkId, setSelectedLinkId] = useState("");
   const graphRef = useRef();
   const isMounted = useRef(false);
+  const hasTaggedLinks =
+    Array.isArray(links) && links.some((l) => l.tagPaths && l.tagPaths.length > 0);
 
   window.setSelectedLinkId = setSelectedLinkId;
 
@@ -216,6 +222,19 @@ export default function Graph() {
 
   if (isLoading || failureCount > 0) {
     return <LoadingScreen />;
+  }
+
+  if (!hasTaggedLinks && !canAutoTag && isBillingEnabled(user) && !isFetching) {
+    return (
+      <Center padding={6} paddingTop={12}>
+        <Box maxWidth="48ch" width="100%">
+          <UpgradePrompt
+            title="Topic Graph"
+            description={`The topic graph connects links using automatic tags, which are included with ${PLUS_PLAN_NAME}.`}
+          />
+        </Box>
+      </Center>
+    );
   }
 
   if (links.length === 0 && !isFetching) {
