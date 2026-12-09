@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/gorilla/handlers"
 	"github.com/gorilla/mux"
@@ -10,8 +11,10 @@ import (
 	"github.com/linksort/linksort/agent"
 	"github.com/linksort/linksort/analyze"
 	"github.com/linksort/linksort/assistant"
+	"github.com/linksort/linksort/billing"
 	"github.com/linksort/linksort/controller"
 	"github.com/linksort/linksort/db"
+	billinghandler "github.com/linksort/linksort/handler/billing"
 	"github.com/linksort/linksort/handler/conversation"
 	"github.com/linksort/linksort/handler/docs"
 	"github.com/linksort/linksort/handler/folder"
@@ -45,11 +48,63 @@ type Config struct {
 	FrontendProxyHostname string
 	FrontendProxyPort     string
 	IsProd                bool
+	Billing               BillingConfig
+}
+
+// BillingConfig configures billing. The zero value means billing is off:
+// every user has every feature and the billing endpoints answer 404.
+type BillingConfig struct {
+	// Provider is Stripe or the fake. Nil means billing is off.
+	Provider billing.Provider
+	// EventStore records processed webhook events.
+	EventStore model.BillingEventStore
+	// UserStore is the store's billing side; usually the same value as
+	// Config.UserStore.
+	UserStore         model.BillingUserStore
+	PriceID           string
+	WebhookSecret     string
+	GrandfatherBefore time.Time
+	// AppURL is the scheme and host the provider redirects back to.
+	AppURL string
+	// Prices caches the price shown to clients. Optional.
+	Prices interface{ Price() *model.Price }
 }
 
 func New(c *Config) http.Handler {
 	router := mux.NewRouter()
 	router.PathPrefix("/docs").HandlerFunc(docs.Handler()).Methods("GET")
+
+	// Billing. Every controller reads users through a store that adds the
+	// computed plan, features and billing view, so the user object looks
+	// the same in every response.
+	var entitlements *billing.Entitlements
+	if c.Billing.Provider != nil {
+		entitlements = &billing.Entitlements{
+			Enabled:           true,
+			GrandfatherBefore: c.Billing.GrandfatherBefore,
+			Prices:            c.Billing.Prices,
+		}
+	}
+
+	cfg := *c
+	cfg.UserStore = billing.WithEntitlements(c.UserStore, entitlements)
+	c = &cfg
+
+	billingC := &controller.Billing{
+		Store:         c.Billing.UserStore,
+		EventStore:    c.Billing.EventStore,
+		Provider:      c.Billing.Provider,
+		Entitlements:  entitlements,
+		PriceID:       c.Billing.PriceID,
+		WebhookSecret: c.Billing.WebhookSecret,
+		AppURL:        c.Billing.AppURL,
+	}
+
+	var fakeHandler http.Handler
+	if fake, ok := c.Billing.Provider.(*billing.Fake); ok && !c.IsProd {
+		fake.Deliver = billingC.HandleWebhook
+		fakeHandler = fake.Handler()
+	}
 
 	// Controllers
 	userC := &controller.User{
@@ -57,13 +112,15 @@ func New(c *Config) http.Handler {
 		LinkStore: c.LinkStore,
 		Magic:     c.Magic,
 		Email:     c.Email,
+		Billing:   billingC,
 	}
 	authC := &controller.Auth{Store: c.UserStore}
 	linkC := &controller.Link{
-		Store:      c.LinkStore,
-		Analyzer:   c.Analyzer,
-		UserStore:  c.UserStore,
-		Transactor: c.Transactor,
+		Store:        c.LinkStore,
+		Analyzer:     c.Analyzer,
+		UserStore:    c.UserStore,
+		Transactor:   c.Transactor,
+		Entitlements: entitlements,
 	}
 	folderC := &controller.Folder{Store: c.UserStore, Transactor: c.Transactor}
 	oauthC := &controller.OAuth{Store: c.UserStore}
@@ -73,6 +130,7 @@ func New(c *Config) http.Handler {
 		LinkStore:         c.LinkStore,
 		ConversationStore: c.ConversationStore,
 		Transactor:        c.Transactor,
+		Entitlements:      entitlements,
 		AssistantClient: &assistant.Client{
 			LinkController:   linkC,
 			FolderController: folderC,
@@ -104,6 +162,12 @@ func New(c *Config) http.Handler {
 		AuthController:         authC,
 		ConversationController: conversationC,
 		CSRF:                   c.Magic,
+	})))
+	api.PathPrefix("/billing").Handler(wrap(billinghandler.Handler(&billinghandler.Config{
+		BillingController: billingC,
+		AuthController:    authC,
+		CSRF:              c.Magic,
+		FakeHandler:       fakeHandler,
 	})))
 	router.PathPrefix("/oauth").Handler(oauth.Handler(&oauth.Config{
 		AuthController:  authC,

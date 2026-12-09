@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/linksort/linksort/analyze"
+	"github.com/linksort/linksort/billing"
 	"github.com/linksort/linksort/db"
 	"github.com/linksort/linksort/errors"
 	handler "github.com/linksort/linksort/handler/link"
@@ -26,6 +27,8 @@ type Link struct {
 		Summarize(context.Context, string) (string, error)
 	}
 	Transactor db.Transactor
+	// Entitlements gates the AI features. Nil means billing is off.
+	Entitlements *billing.Entitlements
 }
 
 func (l *Link) CreateLink(
@@ -35,17 +38,26 @@ func (l *Link) CreateLink(
 ) (*model.Link, *model.User, error) {
 	op := errors.Op("controller.CreateLink")
 
+	// Saving a link is always allowed; automatic tagging only for users
+	// whose plan includes it.
+	autoTags := l.Entitlements.Has(u, model.FeatureAutoTags)
+
 	dat, err := l.Analyzer.Do(ctx, &analyze.Request{
-		URL:         req.URL,
-		Title:       req.Title,
-		Favicon:     req.Favicon,
-		Site:        req.Site,
-		Image:       req.Image,
-		Description: req.Description,
-		Corpus:      req.Corpus,
+		URL:          req.URL,
+		Title:        req.Title,
+		Favicon:      req.Favicon,
+		Site:         req.Site,
+		Image:        req.Image,
+		Description:  req.Description,
+		Corpus:       req.Corpus,
+		SkipClassify: !autoTags,
 	})
 	if err != nil && !errors.Is(err, analyze.ErrNoClassify) {
 		return nil, nil, errors.E(op, err)
+	}
+
+	if !autoTags {
+		dat.Tags = nil
 	}
 
 	var link *model.Link
@@ -294,6 +306,14 @@ func (l *Link) SummarizeLink(ctx context.Context, u *model.User, id string) (*mo
 	if link.IsSummarized {
 		// Link already has a summary.
 		return link, nil
+	}
+
+	if link.IsArticle && link.Corpus != "" {
+		// Only generating a new summary is gated; a summary that exists
+		// was returned above.
+		if err := l.Entitlements.Require(u, model.FeatureSummaries); err != nil {
+			return nil, errors.E(op, err)
+		}
 	}
 
 	link.IsSummarized = true

@@ -1,0 +1,409 @@
+package billing_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stripe/stripe-go/v87"
+	"go.mongodb.org/mongo-driver/bson/primitive"
+
+	"github.com/linksort/linksort/billing"
+	"github.com/linksort/linksort/errors"
+	"github.com/linksort/linksort/model"
+)
+
+var (
+	now    = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cutoff = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+)
+
+func on() *billing.Entitlements {
+	return &billing.Entitlements{Enabled: true, GrandfatherBefore: cutoff, Now: func() time.Time { return now }}
+}
+
+func TestStatus(t *testing.T) {
+	newUser := now.Add(-time.Hour)
+	future := now.Add(24 * time.Hour)
+	past := now.Add(-time.Minute)
+
+	tests := []struct {
+		Name       string
+		E          *billing.Entitlements
+		CreatedAt  time.Time
+		State      *model.BillingState
+		WantStatus model.BillingStatus
+		WantPaid   bool
+	}{
+		{"billing off (nil)", nil, newUser, nil, model.BillingStatusNone, true},
+		{"billing off (disabled)", &billing.Entitlements{}, newUser, nil, model.BillingStatusNone, true},
+		{"old document, no billing", on(), newUser, nil, model.BillingStatusNone, false},
+		{"customer without subscription", on(), newUser, &model.BillingState{CustomerID: "cus_1"}, model.BillingStatusNone, false},
+		{"grandfathered", on(), cutoff.Add(-time.Second), nil, model.BillingStatusGrandfathered, true},
+		{"created exactly at the cutoff", on(), cutoff, nil, model.BillingStatusNone, false},
+		{"grandfathered beats canceled", on(), cutoff.Add(-time.Hour), &model.BillingState{Status: "canceled"}, model.BillingStatusGrandfathered, true},
+		{"no cutoff", &billing.Entitlements{Enabled: true}, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), nil, model.BillingStatusNone, false},
+		{"active", on(), newUser, &model.BillingState{Status: "active", CurrentPeriodEnd: future}, model.BillingStatusActive, true},
+		{"trialing", on(), newUser, &model.BillingState{Status: "trialing"}, model.BillingStatusTrialing, true},
+		{"active, canceling at period end", on(), newUser, &model.BillingState{Status: "active", CurrentPeriodEnd: future, CancelAtPeriodEnd: true}, model.BillingStatusActive, true},
+		{"active, canceling, period over", on(), newUser, &model.BillingState{Status: "active", CurrentPeriodEnd: past, CancelAtPeriodEnd: true}, model.BillingStatusCanceled, false},
+		{"active, renewing, period over (renewal webhook late)", on(), newUser, &model.BillingState{Status: "active", CurrentPeriodEnd: past}, model.BillingStatusActive, true},
+		{"past_due keeps access", on(), newUser, &model.BillingState{Status: "past_due"}, model.BillingStatusPastDue, true},
+		{"unpaid", on(), newUser, &model.BillingState{Status: "unpaid"}, model.BillingStatusPastDue, false},
+		{"paused", on(), newUser, &model.BillingState{Status: "paused"}, model.BillingStatusPastDue, false},
+		{"canceled", on(), newUser, &model.BillingState{Status: "canceled"}, model.BillingStatusCanceled, false},
+		{"incomplete", on(), newUser, &model.BillingState{Status: "incomplete"}, model.BillingStatusNone, false},
+		{"incomplete_expired", on(), newUser, &model.BillingState{Status: "incomplete_expired"}, model.BillingStatusNone, false},
+		{"unknown status fails closed", on(), newUser, &model.BillingState{Status: "something_new"}, model.BillingStatusNone, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			u := &model.User{ID: "u1", CreatedAt: tt.CreatedAt, BillingState: tt.State}
+
+			status, paid := tt.E.Status(u)
+			if status != tt.WantStatus || paid != tt.WantPaid {
+				t.Errorf("got (%s, %v), want (%s, %v)", status, paid, tt.WantStatus, tt.WantPaid)
+			}
+
+			for f := range billing.FeaturePlans {
+				if got := tt.E.Has(u, f); got != tt.WantPaid {
+					t.Errorf("Has(%s) = %v, want %v", f, got, tt.WantPaid)
+				}
+			}
+		})
+	}
+}
+
+func TestComputedFieldsAreIgnored(t *testing.T) {
+	// Has recomputes from the stored state; the computed (JSON) fields
+	// carry no authority even if something set them.
+	u := &model.User{
+		CreatedAt: now,
+		Plan:      model.PlanPlus,
+		Features:  map[model.Feature]bool{model.FeatureAssistant: true},
+		Billing:   &model.BillingView{Enabled: false, Status: model.BillingStatusActive},
+	}
+
+	if on().Has(u, model.FeatureAssistant) {
+		t.Error("computed fields must not grant features")
+	}
+}
+
+func TestRequire(t *testing.T) {
+	u := &model.User{ID: "u1", CreatedAt: now}
+
+	err := on().Require(u, model.FeatureSummaries)
+
+	var e *errors.Error
+	if !errors.As(err, &e) {
+		t.Fatalf("want *errors.Error, got %v", err)
+	}
+
+	if e.Status() != http.StatusPaymentRequired {
+		t.Errorf("status %d", e.Status())
+	}
+
+	b, _ := json.Marshal(e.Message())
+	if want := `{"code":"upgrade_required","feature":"summaries","message":"Upgrade to Linksort Plus to use AI summaries."}`; string(b) != want {
+		t.Errorf("got %s, want %s", b, want)
+	}
+
+	if err := (*billing.Entitlements)(nil).Require(u, model.FeatureSummaries); err != nil {
+		t.Errorf("billing off must allow: %v", err)
+	}
+}
+
+func TestDecorate(t *testing.T) {
+	end := now.Add(48 * time.Hour)
+	e := on()
+	e.Prices = staticPrice{&model.Price{UnitAmount: 500, Currency: "usd", Interval: "month", IntervalCount: 1}}
+
+	u := &model.User{CreatedAt: now, BillingState: &model.BillingState{
+		CustomerID: "cus_1", Status: "active", CurrentPeriodEnd: end, CancelAtPeriodEnd: true,
+	}}
+	e.Decorate(u)
+
+	b, _ := json.Marshal(u)
+	var got map[string]interface{}
+	_ = json.Unmarshal(b, &got)
+
+	if got["plan"] != "plus" {
+		t.Errorf("plan %v", got["plan"])
+	}
+
+	if strings.Contains(string(b), "cus_1") {
+		t.Error("customer ID leaked into JSON")
+	}
+
+	bv := got["billing"].(map[string]interface{})
+	if bv["currentPeriodEnd"] != end.Format(time.RFC3339) || bv["cancelAtPeriodEnd"] != true || bv["status"] != "active" {
+		t.Errorf("billing %v", bv)
+	}
+}
+
+type staticPrice struct{ p *model.Price }
+
+func (s staticPrice) Price() *model.Price { return s.p }
+
+func TestCurrent(t *testing.T) {
+	old := now.Add(-48 * time.Hour)
+
+	if billing.Current(nil) != nil {
+		t.Error("no subscriptions")
+	}
+
+	got := billing.Current([]*billing.Subscription{
+		{ID: "canceled", Status: "canceled", Created: now},
+		{ID: "active-old", Status: "active", Created: old},
+		{ID: "incomplete", Status: "incomplete", Created: now},
+	})
+	if got.ID != "active-old" {
+		t.Errorf("got %s", got.ID)
+	}
+
+	got = billing.Current([]*billing.Subscription{
+		{ID: "canceled-old", Status: "canceled", Created: old},
+		{ID: "canceled-new", Status: "canceled", Created: now},
+	})
+	if got.ID != "canceled-new" {
+		t.Errorf("got %s", got.ID)
+	}
+}
+
+func TestPriceCache(t *testing.T) {
+	f := billing.NewFake()
+	c := &billing.PriceCache{Provider: f, PriceID: billing.FakePriceID}
+
+	if p := c.Price(); p == nil || p.UnitAmount != 500 {
+		t.Fatalf("price %v", p)
+	}
+
+	// Once fetched, the price is served from the cache even when the
+	// provider is down.
+	f.FailWith(errors.Str("down"))
+	if p := c.Price(); p == nil || p.UnitAmount != 500 {
+		t.Fatalf("cached price %v", p)
+	}
+
+	broken := &billing.PriceCache{Provider: f, PriceID: billing.FakePriceID}
+	if p := broken.Price(); p != nil {
+		t.Errorf("want nil price while the provider is down, got %v", p)
+	}
+}
+
+// stripeStub records the requests the SDK makes and answers them with
+// canned objects in the shapes documented at https://docs.stripe.com/api.
+type stripeStub struct {
+	mu       sync.Mutex
+	requests []stubRequest
+}
+
+type stubRequest struct {
+	Method, Path string
+	Header       http.Header
+	Form         url.Values
+}
+
+func (s *stripeStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	form, _ := url.ParseQuery(string(body))
+	if r.Method == http.MethodGet {
+		form = r.URL.Query()
+	}
+
+	s.mu.Lock()
+	s.requests = append(s.requests, stubRequest{r.Method, r.URL.Path, r.Header.Clone(), form})
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/customers":
+		io.WriteString(w, `{"id":"cus_123","object":"customer"}`)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/checkout/sessions":
+		io.WriteString(w, `{"id":"cs_123","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_123"}`)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/billing_portal/sessions":
+		io.WriteString(w, `{"id":"bps_123","object":"billing_portal.session","url":"https://billing.stripe.com/p/session/123"}`)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/subscriptions":
+		io.WriteString(w, `{"object":"list","url":"/v1/subscriptions","has_more":false,"data":[
+			{"id":"sub_1","object":"subscription","customer":"cus_123","status":"active","created":1764000000,
+			 "cancel_at_period_end":false,"cancel_at":1766000000,
+			 "items":{"object":"list","data":[{"id":"si_1","object":"subscription_item","current_period_end":1767000000,
+			   "price":{"id":"price_plus","object":"price"}}]}}]}`)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/prices/price_plus":
+		io.WriteString(w, `{"id":"price_plus","object":"price","unit_amount":500,"currency":"usd",
+			"recurring":{"interval":"month","interval_count":1}}`)
+	case r.Method == http.MethodDelete && r.URL.Path == "/v1/customers/cus_gone":
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"error":{"type":"invalid_request_error","code":"resource_missing","message":"No such customer: 'cus_gone'"}}`)
+	case r.Method == http.MethodDelete && r.URL.Path == "/v1/customers/cus_123":
+		io.WriteString(w, `{"id":"cus_123","object":"customer","deleted":true}`)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"error":{"type":"invalid_request_error","message":"unexpected request"}}`)
+	}
+}
+
+func (s *stripeStub) last() stubRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.requests[len(s.requests)-1]
+}
+
+func TestStripe(t *testing.T) {
+	stub := &stripeStub{}
+	srv := httptest.NewServer(stub)
+	defer srv.Close()
+
+	backend := stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{
+		URL:               stripe.String(srv.URL),
+		MaxNetworkRetries: stripe.Int64(0),
+	})
+	s := billing.NewStripeWithBackends("sk_test_dummy", &stripe.Backends{API: backend, Connect: backend, Uploads: backend})
+	ctx := context.Background()
+
+	t.Run("create customer", func(t *testing.T) {
+		id, err := s.CreateCustomer(ctx, &billing.CustomerParams{UserID: "u1", Email: "a@example.com", Name: "A B"})
+		if err != nil || id != "cus_123" {
+			t.Fatalf("%q %v", id, err)
+		}
+
+		r := stub.last()
+		if r.Header.Get("Idempotency-Key") != "linksort-customer-u1" {
+			t.Errorf("idempotency key %q", r.Header.Get("Idempotency-Key"))
+		}
+		if r.Header.Get("Stripe-Version") != stripe.APIVersion {
+			t.Errorf("version %q", r.Header.Get("Stripe-Version"))
+		}
+		if r.Form.Get("email") != "a@example.com" || r.Form.Get("metadata[linksortUserId]") != "u1" {
+			t.Errorf("form %v", r.Form)
+		}
+	})
+
+	t.Run("checkout session", func(t *testing.T) {
+		u, err := s.CreateCheckoutSession(ctx, &billing.CheckoutParams{
+			CustomerID: "cus_123", PriceID: "price_plus", UserID: "u1",
+			SuccessURL: "https://linksort.com/account?billing=success",
+			CancelURL:  "https://linksort.com/account?billing=canceled",
+		})
+		if err != nil || u != "https://checkout.stripe.com/c/pay/cs_123" {
+			t.Fatalf("%q %v", u, err)
+		}
+
+		f := stub.last().Form
+		for k, want := range map[string]string{
+			"mode":                    "subscription",
+			"customer":                "cus_123",
+			"client_reference_id":     "u1",
+			"line_items[0][price]":    "price_plus",
+			"line_items[0][quantity]": "1",
+			"success_url":             "https://linksort.com/account?billing=success",
+			"cancel_url":              "https://linksort.com/account?billing=canceled",
+			"subscription_data[metadata][linksortUserId]": "u1",
+		} {
+			if f.Get(k) != want {
+				t.Errorf("%s = %q, want %q", k, f.Get(k), want)
+			}
+		}
+	})
+
+	t.Run("portal session", func(t *testing.T) {
+		u, err := s.CreatePortalSession(ctx, "cus_123", "https://linksort.com/account")
+		if err != nil || u != "https://billing.stripe.com/p/session/123" {
+			t.Fatalf("%q %v", u, err)
+		}
+
+		if f := stub.last().Form; f.Get("customer") != "cus_123" || f.Get("return_url") != "https://linksort.com/account" {
+			t.Errorf("form %v", f)
+		}
+	})
+
+	t.Run("list subscriptions", func(t *testing.T) {
+		subs, err := s.ListSubscriptions(ctx, "cus_123")
+		if err != nil || len(subs) != 1 {
+			t.Fatalf("%v %v", subs, err)
+		}
+
+		if q := stub.last().Form; q.Get("customer") != "cus_123" || q.Get("status") != "all" {
+			t.Errorf("query %v", q)
+		}
+
+		got := subs[0]
+		// cancel_at (1766000000) is before the item's period end, so it
+		// is the end of access, and the subscription counts as canceling.
+		if got.ID != "sub_1" || got.CustomerID != "cus_123" || got.Status != "active" || got.PriceID != "price_plus" ||
+			!got.CancelAtPeriodEnd || !got.CurrentPeriodEnd.Equal(time.Unix(1766000000, 0)) {
+			t.Errorf("got %+v", got)
+		}
+	})
+
+	t.Run("price", func(t *testing.T) {
+		p, err := s.GetPrice(ctx, "price_plus")
+		if err != nil || *p != (model.Price{UnitAmount: 500, Currency: "usd", Interval: "month", IntervalCount: 1}) {
+			t.Fatalf("%+v %v", p, err)
+		}
+	})
+
+	t.Run("delete customer", func(t *testing.T) {
+		if err := s.DeleteCustomer(ctx, "cus_123"); err != nil {
+			t.Error(err)
+		}
+
+		if r := stub.last(); r.Method != http.MethodDelete || r.Path != "/v1/customers/cus_123" {
+			t.Errorf("request %s %s", r.Method, r.Path)
+		}
+
+		// Already deleted is fine.
+		if err := s.DeleteCustomer(ctx, "cus_gone"); err != nil {
+			t.Errorf("missing customer: %v", err)
+		}
+	})
+}
+
+func TestStatusWithoutCreatedAt(t *testing.T) {
+	// Documents without createdAt fall back to the time in their ObjectID.
+	old := &model.User{Key: primitive.NewObjectIDFromTimestamp(cutoff.Add(-time.Hour))}
+	if status, _ := on().Status(old); status != model.BillingStatusGrandfathered {
+		t.Errorf("old account without createdAt: expected grandfathered, got %q", status)
+	}
+
+	recent := &model.User{Key: primitive.NewObjectIDFromTimestamp(cutoff.Add(time.Hour))}
+	if status, _ := on().Status(recent); status != model.BillingStatusNone {
+		t.Errorf("recent account without createdAt: expected none, got %q", status)
+	}
+
+	if status, _ := on().Status(&model.User{}); status != model.BillingStatusNone {
+		t.Errorf("user without createdAt or key: expected none, got %q", status)
+	}
+}
+
+func TestFakeCheckoutIdempotency(t *testing.T) {
+	ctx := context.Background()
+	f := billing.NewFake()
+
+	cus, err := f.CreateCustomer(ctx, &billing.CustomerParams{UserID: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := &billing.CheckoutParams{CustomerID: cus, PriceID: billing.FakePriceID, UserID: "u1", IdempotencyKey: "k1"}
+	a, _ := f.CreateCheckoutSession(ctx, p)
+	b, _ := f.CreateCheckoutSession(ctx, p)
+	if a != b {
+		t.Errorf("same idempotency key: expected the same session, got %q and %q", a, b)
+	}
+
+	p.IdempotencyKey = "k2"
+	if c, _ := f.CreateCheckoutSession(ctx, p); c == a {
+		t.Error("different idempotency key: expected a new session")
+	}
+}

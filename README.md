@@ -133,6 +133,134 @@ curl -s http://localhost:8080/mcp \
 - **Browsers**: only the bearer token is accepted; session cookies are ignored, so the endpoint needs no CSRF token. Requests with an `Origin` header are rejected with 403 unless they come from the same origin, a browser extension or a page on localhost (for tools like the MCP Inspector). The SDK also rejects, with 403, requests that reach the server over a loopback address with a `Host` header that is not a loopback name. That is its DNS rebinding protection; it matters if you put a tunnel or a reverse proxy on the same machine in front of the server without rewriting `Host` (see `DisableLocalhostProtection` in `handler/mcp/mcp.go`).
 - **Code**: `handler/mcp/mcp.go` (SDK wiring, auth and origin checks), `handler/mcp/tools.go` (tool definitions and implementations), `integ/mcp_test.go` (tests).
 
+## Subscriptions (Billing)
+
+Linksort can charge for its AI features. With billing on, the free plan
+saves links, and Linksort Plus adds the AI assistant (chat and link
+reviews), automatic tagging when a link is saved, and AI summaries. The
+table lives in `billing/entitlements.go` (`FeaturePlans`).
+
+Billing is **off** unless a provider is configured. With billing off,
+everyone has every feature, exactly as before, and the billing endpoints
+answer 404.
+
+### Environment Variables
+
+| Variable | Meaning |
+| --- | --- |
+| `BILLING_PROVIDER` | `stripe`, `fake`, or unset. Unset means `stripe` if `STRIPE_SECRET_KEY` is set, otherwise billing is off. `fake` is refused when `PRODUCTION=1`. |
+| `STRIPE_SECRET_KEY` | Stripe secret key (`sk_live_...`/`sk_test_...`) or a restricted key with write access to Customers, Checkout Sessions, Customer portal and read access to Subscriptions and Prices. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint (`whsec_...`). Required for `stripe`. |
+| `STRIPE_PRICE_ID` | The recurring Price of Linksort Plus (`price_...`). Required for `stripe`. |
+| `BILLING_GRANDFATHER_BEFORE` | RFC 3339 instant, e.g. `2026-12-15T00:00:00Z`. Accounts created before it keep every feature for free (status `grandfathered`). Unset means nobody is grandfathered (the server logs a warning at startup). An account is compared by its `createdAt`; a document without one (zero value) falls back to the creation time in its ObjectID, so it is grandfathered like any account of that age. |
+| `APP_URL` | Where Stripe sends users back after checkout and the portal. Defaults to `https://linksort.com`, or `http://localhost:$PORT` when `PRODUCTION=0`. |
+
+The server refuses to start on an inconsistent configuration (for
+example `BILLING_PROVIDER=stripe` without a price ID, or a date that is
+not RFC 3339).
+
+### Enabling Billing in Production
+
+1. **Set `BILLING_GRANDFATHER_BEFORE` first**, to the moment you turn
+   billing on. Without it, every existing user loses the AI features the
+   moment billing is enabled.
+2. In the Stripe Dashboard:
+   - Create a product "Linksort Plus" with one **recurring** price (for
+     example monthly). Its ID is `STRIPE_PRICE_ID`. The amount, currency
+     and interval shown in the app come from this price (cached for an
+     hour).
+   - Add a webhook endpoint at `https://linksort.com/api/billing/webhook`
+     with these events: `checkout.session.completed`,
+     `checkout.session.async_payment_succeeded`,
+     `customer.subscription.created`, `customer.subscription.updated`,
+     `customer.subscription.deleted`, `customer.subscription.paused`,
+     `customer.subscription.resumed`, `invoice.paid`,
+     `invoice.payment_failed`, `invoice.payment_action_required`. Its
+     signing secret is `STRIPE_WEBHOOK_SECRET`.
+   - Customer portal (Settings > Billing > Customer portal): activate it,
+     allow **Cancel subscription** (at the end of the billing period),
+     allow updating **payment methods**, and enable invoice history.
+     Leave plan switching off (there is one plan). Set the business name
+     and terms link.
+   - Failed payments (Billing > Revenue recovery): keep Smart Retries on
+     and choose what happens when all retries fail. Users keep access
+     while a subscription is `past_due` (Stripe is retrying); when Stripe
+     gives up, either "cancel the subscription" or "mark it unpaid" ends
+     access.
+3. Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`
+   (and optionally `BILLING_PROVIDER=stripe`) and restart.
+
+No database migration is needed: user documents without billing data read
+as "no subscription", and the indexes are created at startup.
+
+### How It Works
+
+- `GET /api/users` (and every other response with a user) has `plan`,
+  `features` and `billing`. These are computed when the user is loaded,
+  never stored and never accepted from clients.
+- `POST /api/billing/checkout` returns a Stripe Checkout URL;
+  `POST /api/billing/portal` returns a customer portal URL. After
+  checkout Stripe redirects to `/account?billing=success` (or
+  `?billing=canceled`); the portal returns to `/account`. Before creating
+  a session, checkout re-reads the customer's subscriptions from Stripe and
+  answers 409 if one is still billed (a subscription set to cancel whose
+  period is over does not count, matching the plan the user is shown).
+  Sessions are created with an idempotency key per user, minute and
+  billing state, so two simultaneous clicks get the same session.
+- `POST /api/billing/webhook` is called by Stripe. It has no session or
+  CSRF check; it verifies the `Stripe-Signature` header against the raw
+  body and answers 400 if it does not match. Each event is processed once
+  (event IDs are kept for 30 days), and processing never trusts the
+  event's contents: it re-reads the customer's subscriptions from Stripe
+  and stores what Stripe says now, so duplicate, late and out-of-order
+  events are harmless. If `STRIPE_WEBHOOK_SECRET` is somehow empty the
+  endpoint refuses every event (500) instead of verifying against it. A
+  sync never overwrites the result of one that started later
+  (`billing.syncedAt`).
+- Gated routes answer `402` with
+  `{"message": "...", "code": "upgrade_required", "feature": "assistant"}`:
+  `POST /api/conversations`, `PUT /api/conversations/{id}/converse`,
+  `POST /api/conversations/review` (feature `assistant`) and
+  `POST /api/links/{id}/summarize` (feature `summaries`; an existing
+  summary is still returned). Saving a link always works; free users'
+  links are just not auto-tagged. The MCP tool `summarize_link` returns
+  an upgrade-required tool error.
+- Deleting an account deletes its Stripe customer first, which cancels
+  its subscription immediately. If Stripe cannot be reached, the account
+  is kept and the user can try again.
+
+### Testing Locally with the Fake Provider
+
+No Stripe account needed:
+
+```bash
+PRODUCTION=0 BILLING_PROVIDER=fake BILLING_GRANDFATHER_BEFORE=2025-01-01T00:00:00Z \
+  DB_CONNECTION="mongodb://localhost:27017/?directConnection=true" go run ./cmd/serve
+```
+
+Checkout and portal return local URLs under `/api/billing/fake/`. Opening
+the checkout URL subscribes the user (`?cancel=1` abandons checkout);
+opening the portal URL cancels at the end of the period, and
+`?action=cancel_now|resume|past_due|unpaid` simulates the other states.
+Each step sends a signed webhook through the same code path as Stripe's.
+The integration tests in `integ/billing_test.go` use the same fake.
+
+### Testing Locally with Stripe (Test Mode)
+
+```bash
+stripe login
+stripe listen --forward-to localhost:8080/api/billing/webhook \
+  --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed
+# copy the printed whsec_... secret
+
+PRODUCTION=0 STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... \
+  STRIPE_PRICE_ID=price_... go run ./cmd/serve
+```
+
+Pay with the test card `4242 4242 4242 4242`. `stripe trigger
+invoice.payment_failed` and the test clocks in the Dashboard exercise
+renewals and failed payments.
+
 ## Notes and Highlights
 
 Every link can carry a free-form **note** (`annotation`) and any number of **highlights**: passages of the saved article that the user marked, each with an optional note of its own. In the web app both live in the link page's **Notebook** (a column beside the article on wide screens, a bottom drawer on narrow ones), show up as a small indicator on link cards, and are listed in the **Notes & highlights** view (`?annotated=1`).

@@ -221,7 +221,8 @@ func newTools() []*tool {
 		newTool("summarize_link", "Summarize a link",
 			"Generate an AI summary of a link's article text and save it on the link. Only links that are "+
 				"articles with text can be summarized. If the link already has a summary, the existing one is "+
-				"returned. Returns the link with its 'summary'.",
+				"returned. Generating a new summary requires a plan with the 'summaries' feature (see get_user); "+
+				"otherwise the tool returns an upgrade_required error. Returns the link with its 'summary'.",
 			_adds, linkOnly, summarizeLink).idempotent(),
 
 		newTool("add_link_to_folder", "Add a link to a folder",
@@ -401,6 +402,10 @@ type userView struct {
 	FolderTree *model.Folder  `json:"folderTree"`
 	TagTree    *model.TagNode `json:"tagTree"`
 	UserTags   model.UserTags `json:"userTags"`
+	// Plan and Features tell the client which tools will work; for
+	// example, summarize_link needs the summaries feature.
+	Plan     model.Plan             `json:"plan,omitempty"`
+	Features map[model.Feature]bool `json:"features,omitempty"`
 }
 
 type folderView struct {
@@ -444,6 +449,8 @@ func getUser(_ context.Context, _ *config, u *model.User, _ *struct{}) (result, 
 		FolderTree: u.FolderTree,
 		TagTree:    u.TagTree,
 		UserTags:   userTags,
+		Plan:       u.Plan,
+		Features:   u.Features,
 	}}, nil
 }
 

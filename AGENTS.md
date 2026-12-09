@@ -18,6 +18,7 @@ Linksort is an open source bookmarking application with AI-powered features. It 
 - **Analysis system**: `analyze/` - Content extraction, summarization, and classification using multiple AI providers
 - **AI Agent system**: `agent/` - AWS Bedrock integration for conversational AI features
 - **Assistant system**: `assistant/` - Orchestrates AI agent interactions with link and folder operations
+- **Billing**: `billing/` - Entitlements (which plan has which feature) and the payment providers (Stripe via stripe-go, and an in-memory fake); `controller/billing.go` and `handler/billing/` serve checkout, portal and the Stripe webhook
 
 ### Frontend (React)
 - **Entry point**: `frontend/src/index.jsx`
@@ -123,6 +124,7 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 - `MAILGUN_KEY` - Email service for password resets
 - `APP_SECRET` - Application secret for CSRF tokens
 - `FRONTEND_HOSTNAME` and `FRONTEND_PORT` - Frontend proxy configuration for development
+- `BILLING_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`, `BILLING_GRANDFATHER_BEFORE`, `APP_URL` - Billing; off unless a provider is configured. See "Subscriptions (Billing)" in `README.md`
 - `LOG_PUTTER` - AWS IAM role ARN used to access AWS APIs (CloudWatch Logs, Bedrock), called "LOG_PUTTER" for historical reasons. Optional: when unset, the server falls back to the default AWS credential chain, which is the easiest setup for local development.
 
 ## Data Flow
@@ -154,6 +156,18 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 
 - **Automatic link review**: `POST /api/conversations/review` starts a `link_review` conversation when the user has ≥3 links newer than `User.LastLinkReviewAt` and the last review was ≥4h ago (constants `ReviewMinNewLinks`, `ReviewMinInterval`, `ReviewMaxLinks` in `controller/conversation.go`); otherwise it returns 204. The frontend (`ChatProvider` in `frontend/src/hooks/chat.js`) calls it at most once per page load, and only when the chat pane is actually visible (viewport ≥1536px with the chat panel toggled on; otherwise no request is made and the review happens on a later visit). On 201 it then sends `PUT /converse` with `{"trigger": "link_review"}`, which persists a hidden synthetic user message (`kind: "link_review_trigger"`, filtered out in `MessageList`) listing the new links (capped at 40) for the model. `lastLinkReviewAt` is server-managed and must not become settable via `PATCH /api/users`.
 - **Choice prompts**: the assistant ends questions with a small determinate answer set with a trailing ```` ```choices ```` fenced block (2–5 lines). `frontend/src/utils/choices.js` strips it (including partial blocks mid-stream) and `MessageItem` renders the options as buttons; clicking sends the option text as a normal user message. The convention is defined in the system prompt in `assistant/assistant.go`.
+
+## Billing
+
+Billing is off unless `BILLING_PROVIDER` (or `STRIPE_SECRET_KEY`) is set; see "Subscriptions (Billing)" in `README.md` for env vars, Stripe setup and local testing. With billing off everyone has every feature and nothing else changes, so the existing tests run with billing off.
+
+- **Entitlements** (`billing/entitlements.go`): `FeaturePlans` maps each feature (`assistant`, `autoTags`, `summaries`) to the cheapest plan that has it. `Entitlements.Has(user, feature)` is the only gate; a nil `*Entitlements` means billing off. Rules, in order: billing off → yes; `CreatedAt` before `BILLING_GRANDFATHER_BEFORE` → `grandfathered`, yes; Stripe status `active`/`trialing` → yes (unless canceling and the period end has passed); `past_due` → yes (Stripe is retrying); `unpaid`/`paused` → shown as `past_due`, no; `canceled` → no; anything else → `none`, no. `Has` reads only the stored `User.BillingState` and `CreatedAt`, never the computed `Plan`/`Features`/`Billing` fields.
+- **Gates** live in the controllers so REST, MCP and the assistant share them: `controller.Conversation` (`CreateConversation`, `Converse`, `StartLinkReview`) and `controller.Link` (`SummarizeLink` only when it would generate a summary; `CreateLink` passes `analyze.Request.SkipClassify` and drops tags). `Require` returns a 402 with `code: upgrade_required` and `feature`. A new AI feature needs a `model.Feature`, a `FeaturePlans` line, and a `Require`/`Has` call in its controller.
+- **User JSON**: `handler.New` wraps the user store with `billing.WithEntitlements`, so every user any controller loads is decorated with `plan`, `features` and `billing` (REST, sign-in, the frontend's `SERVER_DATA`, MCP `get_user`). `BillingState` is `json:"-"`; `PATCH /api/users` uses `DisallowUnknownFields`, so clients cannot set any of it.
+- **Storage**: `User.BillingState` (`billing` in Mongo; unique partial index on `billing.customerId`). Only `UserStore.SetBillingCustomerID` and `UpdateUserBilling` write it; `UpdateUser` uses an update pipeline that keeps the stored `billing` field, so saving a stale user can never undo a webhook. Processed webhook event IDs are in `billingEvents` (TTL 30 days).
+- **Webhook** (`controller.Billing.HandleWebhook`): verify the signature on the raw body (`webhook.ConstructEventWithOptions`, API version check off because only IDs are read), skip known event IDs, take the customer ID from the event, then `SyncCustomer` lists the customer's subscriptions from the provider and stores `billing.Current(...)`. Never trust event contents or order.
+- **Account deletion**: `controller.User.DeleteUser` calls `Billing.DeleteCustomerOf` first (deleting a Stripe customer cancels its subscriptions); on failure the account is kept.
+- **Tests**: `testutil.BillingHandler(t, grandfatherBefore)` builds the app with billing on and a fresh `billing.Fake`, plus a `TaggingAnalyzer` that tags links unless told to skip; `testutil.NewUserCreatedAt` backdates an account. `integ/billing_test.go` covers every gated route for free/plus/grandfathered/billing-off, checkout/portal/webhook flows, signatures, duplicates and ordering; `billing/billing_test.go` covers the rules and the Stripe SDK calls against a stub server.
 
 ## Testing Strategy
 

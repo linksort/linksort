@@ -63,6 +63,7 @@ type CreateConversationResponse struct {
 //	@Success	201				{object}	CreateConversationResponse
 //	@Failure	400				{object}	payload.Error
 //	@Failure	401				{object}	payload.Error
+//	@Failure	402				{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
 //	@Failure	500				{object}	payload.Error
 //	@Security	ApiKeyAuth
 //	@Router	/conversations			[post]
@@ -98,6 +99,7 @@ type StartLinkReviewResponse struct {
 //	@Success	201	{object}	StartLinkReviewResponse
 //	@Success	204
 //	@Failure	401	{object}	payload.Error
+//	@Failure	402	{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
 //	@Failure	500	{object}	payload.Error
 //	@Security	ApiKeyAuth
 //	@Router	/conversations/review	[post]
@@ -210,6 +212,7 @@ type ConverseRequest struct {
 //	@Success	200			{object}	model.ConverseEvent
 //	@Failure	400			{object}	payload.Error
 //	@Failure	401			{object}	payload.Error
+//	@Failure	402			{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
 //	@Failure	404			{object}	payload.Error
 //	@Failure	500			{object}	payload.Error
 //	@Security	ApiKeyAuth
