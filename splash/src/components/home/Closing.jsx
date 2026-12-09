@@ -106,8 +106,10 @@ export default function Closing() {
             Get started. It's free.
           </Heading>
           <Text maxW="34rem" fontSize={{ base: "md", md: "lg" }} color="whiteAlpha.900" mb={8}>
-            Linksort is actively developed, with new features coming out at a
-            rapid clip. If you sign up now, it will always be free for you.
+            Saving, reading, searching, and organizing your links is free. The
+            assistant, auto tags, and summaries are part of Linksort Plus. If
+            you signed up before Plus existed, everything stays free for you,
+            as promised.
           </Text>
           <Button
             as="a"

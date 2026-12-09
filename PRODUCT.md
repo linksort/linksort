@@ -24,7 +24,7 @@ Success is: a link saved with zero thought is still findable, and the collection
 
 *(Confirmed by the owner.)*
 
-Linksort's claim is **"save anything, let it organize itself, and keep it private."** Unlike Pocket/Instapaper (article-first reading apps) or Raindrop (manual filing), it accepts any URL type, applies default organization automatically (auto-tags, link analysis, and now AI-driven review and folder proposals), collects no tracking data, and is free and open source.
+Linksort's claim is **"save anything, let it organize itself, and keep it private."** Unlike Pocket/Instapaper (article-first reading apps) or Raindrop (manual filing), it accepts any URL type, applies default organization automatically (auto-tags, link analysis, and now AI-driven review and folder proposals), collects no tracking data, is open source, and is free to use for saving and organizing links, with a paid plan (Linksort Plus) for the AI features.
 
 ## Operating Context
 
@@ -40,13 +40,14 @@ Linksort's claim is **"save anything, let it organize itself, and keep it privat
 - AI chat: streaming assistant with tool use over links and folders; automatic link review (≥3 new links and ≥4h since last review, only when the chat pane is visible); clickable choice prompts for yes/no-style questions. Review constants live in `controller/conversation.go`.
 - Auth: session-based with CSRF; password reset by email (Mailgun); Google OAuth handler present.
 - Data: users' saved URLs and metadata are stored; no third-party sharing; no tracking cookies.
-- Undecided / absent: pricing, paid plans, team sharing, public collections, native mobile apps. None of these may be implied by UI.
+- Plans: Free (saving, reading, searching, organizing) and Linksort Plus (assistant, link review, auto tags, AI summaries). The price is set in the payment provider and never written into UI copy by hand.
+- Undecided / absent: team sharing, public collections. None of these may be implied by UI.
 
 ## Brand Commitments
 
 - Name: **Linksort**. Owner: Linksort LLC / Alexander Richey, Seattle. Contact alex@linksort.com.
 - Voice (from splash and in-app copy): plain, friendly, first-person-honest ("Sometimes you just need a good old folder"). No hype.
-- Public promises on the splash site, confirmed binding by the owner: **free for early sign-ups "always"**, **no tracking cookies**, **data encrypted at rest and never shared**.
+- Public promises on the splash site, confirmed binding by the owner: **free for early sign-ups "always"** (kept by giving every account created before Linksort Plus launched all Plus features at no charge), **no tracking cookies**, **data encrypted at rest and never shared**.
 - Existing assets: `frontend/public/logo.svg`, favicons, browser icons, and illustrative SVGs (beach, crystal-ball, star, thinking-face, waving-hand, globe); `splash/static/github.jpeg` screenshot.
 
 ## Evidence on Hand

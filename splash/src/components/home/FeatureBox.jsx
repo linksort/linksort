@@ -77,7 +77,8 @@ export default function FeatureBox() {
             All the features you expect. And more.
           </Heading>
           <Text fontSize={{ base: "md", md: "lg" }} color="gray.700">
-            All of the tools you'd expect to help you find things easily and keep things tidy.
+            All of the tools you'd expect to help you find things easily and keep things tidy. The ones marked Plus
+            are part of the paid plan; the rest are free.
           </Text>
         </Box>
 
@@ -95,7 +96,7 @@ export default function FeatureBox() {
             demoHeight={{ base: "16rem", md: "20rem" }}
             title="Auto tags"
             text="We magically* organize your links into categories for you—okay, we don't have magic, just the next best thing, machine learning."
-            chips={["Automatic"]}
+            chips={["Automatic", "Plus"]}
           />
           <FeatureTile
             demo={<SearchDemo />}
@@ -129,7 +130,7 @@ export default function FeatureBox() {
             demoHeight="20rem"
             title="AI summaries"
             text="Open a saved article and a short summary is generated."
-            chips={["Web", "iOS", "Automatic"]}
+            chips={["Web", "iOS", "Automatic", "Plus"]}
           />
           <FeatureTile
             demo={<NotesDemo />}
