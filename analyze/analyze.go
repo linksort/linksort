@@ -148,7 +148,7 @@ func (c *Client) Close() error {
 // link when DIFFBOT_TOKEN is set, otherwise nothing. With it, the page is
 // extracted locally first, and the providers are asked in order only when
 // that falls short (see needsProvider). The first provider that finds
-// content wins; if all fail, the error says why each did.
+// more text than the local pass wins; if all fail, the error says why each did.
 func (c *Client) GatherCorpus(ctx context.Context, url string) (*Response, error) {
 	if !c.providersSet {
 		if c.diffbotToken != "" {
@@ -178,6 +178,13 @@ func (c *Client) GatherCorpus(ctx context.Context, url string) (*Response, error
 		page, err := p.Extract(ctx, url)
 		if err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		// A provider that fetched the same page as we did (String
+		// returns the HTML for our own parser) can come back with the
+		// same thin result; then the next provider should have a go.
+		if local != nil && TextLength(page.Content) <= TextLength(local.Content) {
+			errs = append(errs, fmt.Errorf("%s: no more text than the local result", p.Name()))
 			continue
 		}
 

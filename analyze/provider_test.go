@@ -78,6 +78,7 @@ func (s *site) client() *http.Client {
 var testPages = map[string]sitePage{
 	"/article": {200, "text/html; charset=utf-8", articleHTML("An article", "article")},
 	"/page":    {200, "text/html", articleHTML("A page", "website")},
+	"/thin":    {200, "text/html", `<html><head><title>Issue</title><style>` + strings.Repeat("/* padding */ ", 400) + `</style></head><body><article><p>` + strings.Repeat("You can not perform that action at this time. ", 6) + `</p></article></body></html>`},
 	"/shell":   {200, "text/html", `<html><head><title>App</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>`},
 	"/wall":    {200, "text/html", `<html><head><title>Just a moment...</title></head><body><p>` + strings.Repeat("Checking your browser before accessing the site. ", 12) + `</p></body></html>`},
 	"/blocked": {403, "text/html", articleHTML("Access denied", "website")},
@@ -191,6 +192,28 @@ func TestGatherCorpusTriesProvidersInOrder(t *testing.T) {
 	}
 	if first.calls.Load() != 1 || s.count("api.diffbot.com") != 1 || !strings.Contains(res.Corpus, "Diffbot words.") {
 		t.Errorf("first calls = %d, hits = %v, res = %+v", first.calls.Load(), s.hits, res)
+	}
+}
+
+func TestGatherCorpusSkipsProviderNoBetterThanLocal(t *testing.T) {
+	// The thin page's text, as a provider that fetched the same HTML
+	// would return it.
+	same := &fakeExtractor{page: &Page{Content: "<p>" + strings.Repeat("You can not perform that action at this time. ", 6) + "</p>"}}
+	better := &fakeExtractor{page: &Page{Content: "<p>" + strings.Repeat("The article itself. ", 60) + "</p>", IsArticle: true}}
+	c, _ := providerClient(t, []Extractor{same, better}, "")
+
+	res, err := c.GatherCorpus(context.Background(), "https://example.com/thin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.calls.Load() != 1 || better.calls.Load() != 1 || !strings.Contains(res.Corpus, "The article itself.") {
+		t.Errorf("calls = %d, %d; res = %+v", same.calls.Load(), better.calls.Load(), res)
+	}
+
+	c, _ = providerClient(t, []Extractor{same}, "")
+	_, err = c.GatherCorpus(context.Background(), "https://example.com/thin")
+	if err == nil || !strings.Contains(err.Error(), "no more text than the local result") {
+		t.Errorf("err = %v", err)
 	}
 }
 
