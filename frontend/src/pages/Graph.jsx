@@ -9,7 +9,7 @@ import GraphInfoPanel from "../components/GraphInfoPanel";
 import UpgradePrompt from "../components/UpgradePrompt";
 import { useLinks } from "../hooks/links";
 import { useUser } from "../hooks/auth";
-import { hasFeature, PLUS_PLAN_NAME } from "../utils/billing";
+import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
 
 // This is a hack to get out of the React lifecycle and use vis.js
 // without having React re-render the graph on every load.
@@ -152,7 +152,8 @@ export default function Graph() {
   const [selectedLinkId, setSelectedLinkId] = useState("");
   const graphRef = useRef();
   const isMounted = useRef(false);
-  const hasTaggedLinks = links.some((l) => l.tagPaths && l.tagPaths.length > 0);
+  const hasTaggedLinks =
+    Array.isArray(links) && links.some((l) => l.tagPaths && l.tagPaths.length > 0);
 
   window.setSelectedLinkId = setSelectedLinkId;
 
@@ -223,7 +224,7 @@ export default function Graph() {
     return <LoadingScreen />;
   }
 
-  if (!hasTaggedLinks && !canAutoTag && !isFetching) {
+  if (!hasTaggedLinks && !canAutoTag && isBillingEnabled(user) && !isFetching) {
     return (
       <Center padding={6} paddingTop={12}>
         <Box maxWidth="48ch" width="100%">

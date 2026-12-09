@@ -248,4 +248,25 @@ describe("PlanSection", () => {
       );
     });
   });
+
+  it("invalidates user cache on 409 Conflict from checkout", async () => {
+    const err = new Error("Already subscribed");
+    err.status = 409;
+    apiFetch.mockRejectedValueOnce(err);
+
+    const { queryClient } = renderPlan(makeUser());
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+    );
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith("user");
+    });
+    consoleErrorSpy.mockRestore();
+  });
 });

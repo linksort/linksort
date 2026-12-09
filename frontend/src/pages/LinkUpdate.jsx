@@ -23,7 +23,7 @@ import { pick } from "lodash";
 import { useDeleteLink, useLink, useUpdateLink } from "../hooks/links";
 import { useUser } from "../hooks/auth";
 import { suppressMutationErrors } from "../utils/mutations";
-import { hasFeature, PLUS_PLAN_NAME } from "../utils/billing";
+import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
 import LoadingScreen from "../components/LoadingScreen";
 import ErrorScreen from "../components/ErrorScreen";
 import TagEditor from "../components/TagEditor";
@@ -195,7 +195,7 @@ export default function LinkUpdate() {
             </Wrap>
           ) : (
             <Text color="gray.600">
-              {canAutoTag
+              {canAutoTag || !isBillingEnabled(user)
                 ? "No auto tags were assigned to this link."
                 : `No auto tags on this link. Automatic tagging is included with ${PLUS_PLAN_NAME}.`}
             </Text>

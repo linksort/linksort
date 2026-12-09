@@ -122,6 +122,9 @@ describe("LinkView summary gating", () => {
   });
 
   it("shows UpgradePrompt when summarize returns HTTP 402 upgrade_required", async () => {
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
     const staleUser = {
       ...freeUser,
       plan: "plus",
@@ -152,5 +155,6 @@ describe("LinkView summary gating", () => {
     await waitFor(() => {
       expect(screen.getByTestId("upgrade-prompt")).toBeInTheDocument();
     });
+    consoleErrorSpy.mockRestore();
   });
 });

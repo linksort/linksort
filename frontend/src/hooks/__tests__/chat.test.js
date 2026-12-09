@@ -305,6 +305,12 @@ describe('useConverse trigger requests', () => {
     expect(result.current.upgradeRequired).toBe(true);
     expect(result.current.status).toBe('idle');
     expect(result.current.error).toBeNull();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith(['conversations', 'detail', 'conv-1']);
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith('user');
+
+    act(() => {
+      result.current.resetUpgradeRequired();
+    });
+    expect(result.current.upgradeRequired).toBe(false);
   });
 });

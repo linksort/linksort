@@ -44,7 +44,18 @@ export default async function apiFetch(url, data = {}) {
     return {};
   }
 
-  const json = await response.json();
+  let json = null;
+  try {
+    json = await response.json();
+  } catch (err) {
+    if (response.status >= 400) {
+      throw new ApiError(
+        { message: response.statusText || `HTTP error ${response.status}` },
+        response.status
+      );
+    }
+    throw err;
+  }
 
   if (response.status >= 400) {
     throw new ApiError(json, response.status);

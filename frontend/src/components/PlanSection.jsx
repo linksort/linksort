@@ -68,7 +68,12 @@ export default function PlanSection({
   const isActive = status === "active" || status === "trialing";
   const isCanceling = isActive && Boolean(billing.cancelAtPeriodEnd);
   const isPastDue = status === "past_due";
-  const isConfirmedPlus = isGrandfathered || isActive || user?.plan === "plus";
+  const isConfirmedPlus = isGrandfathered || isActive;
+
+  useEffect(() => {
+    setDismissedNotice(false);
+    setPollAttempts(0);
+  }, [billingParam]);
 
   const isSuccessReturn = billingParam === "success" && !dismissedNotice;
   const isCanceledReturn = billingParam === "canceled" && !dismissedNotice;
@@ -183,8 +188,8 @@ export default function PlanSection({
           ) : pollTimedOut ? (
             <VStack align="left" spacing={2}>
               <Text fontSize="sm" color="gray.800">
-                Your checkout succeeded. It can take a moment for your plan to
-                update.
+                We haven't received confirmation for your plan yet. It can take
+                a moment to update.
               </Text>
               <Box>
                 <Button

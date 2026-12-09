@@ -179,8 +179,9 @@ export function useConverse() {
           setUpgradeRequired(true)
           setStatus('idle')
           setError(null)
+          queryClient.invalidateQueries(['conversations', 'detail', conversationId])
           queryClient.invalidateQueries('user')
-          return
+          return { upgradeRequired: true }
         }
         throw new Error(json?.message || `HTTP error! status: ${httpResponse.status}`)
       }
@@ -329,6 +330,10 @@ export function useConverse() {
     }
   }, [])
 
+  const resetUpgradeRequired = useCallback(() => {
+    setUpgradeRequired(false)
+  }, [])
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -341,6 +346,7 @@ export function useConverse() {
   return {
     sendMessage,
     abort,
+    resetUpgradeRequired,
     status,
     response,
     error,
@@ -352,6 +358,7 @@ export function useConverse() {
 export function useChat() {
   const [activeConversationId, setActiveConversationId] = useState(null)
   const [upgradeRequired, setUpgradeRequired] = useState(false)
+  const [unsentDraft, setUnsentDraft] = useState("")
   const user = useUser()
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -362,6 +369,7 @@ export function useChat() {
   const conversationQuery = useConversation(activeConversationId)
   const { mutateAsync: createConversation, isLoading: isCreatingConversation } = useCreateConversation()
   const converse = useConverse()
+  const { resetUpgradeRequired } = converse
 
   const isUpgradeRequired = upgradeRequired || converse.upgradeRequired
   const canUseAssistant = hasAssistantFeature && !isUpgradeRequired
@@ -369,8 +377,9 @@ export function useChat() {
   useEffect(() => {
     if (hasAssistantFeature) {
       setUpgradeRequired(false)
+      resetUpgradeRequired()
     }
-  }, [hasAssistantFeature])
+  }, [hasAssistantFeature, resetUpgradeRequired])
 
   // Auto-select conversation when conversations are loaded
   useEffect(() => {
@@ -479,7 +488,13 @@ export function useChat() {
         )
 
         // Start streaming AI response
-        return converse.sendMessage(conversationId, message)
+        const result = await converse.sendMessage(conversationId, message)
+        if (result?.upgradeRequired) {
+          setUnsentDraft(message)
+        } else {
+          setUnsentDraft("")
+        }
+        return result
       } catch (error) {
         // Rollback optimistic update on error
         if (activeConversationId) {
@@ -487,6 +502,7 @@ export function useChat() {
         }
 
         if (isUpgradeRequiredError(error)) {
+          setUnsentDraft(message)
           setUpgradeRequired(true)
           queryClient.invalidateQueries("user")
           return null
@@ -531,6 +547,8 @@ export function useChat() {
       // Entitlements
       canUseAssistant,
       upgradeRequired: isUpgradeRequired,
+      unsentDraft,
+      clearUnsentDraft: () => setUnsentDraft(""),
 
       // Loading states
       isCreatingConversation,
@@ -549,6 +567,7 @@ export function useChat() {
     converse,
     canUseAssistant,
     isUpgradeRequired,
+    unsentDraft,
     toast,
     queryClient
   ])

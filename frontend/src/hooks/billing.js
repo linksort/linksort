@@ -1,4 +1,4 @@
-import { useMutation } from "react-query";
+import { useMutation, useQueryClient } from "react-query";
 import { useToast } from "@chakra-ui/react";
 
 import apiFetch from "../utils/apiFetch";
@@ -13,6 +13,7 @@ export const billingNavigation = {
 
 export function useStartCheckout() {
   const toast = useToast();
+  const queryClient = useQueryClient();
 
   return useMutation(
     () =>
@@ -27,10 +28,16 @@ export function useStartCheckout() {
         }
       },
       onError: (error) => {
+        if (error?.status === 409) {
+          queryClient.invalidateQueries("user");
+        }
         toast({
-          title: "Could not start checkout",
+          title:
+            error?.status === 409
+              ? "Your plan status changed"
+              : "Could not start checkout",
           description: error?.message || "Please try again in a moment.",
-          status: "error",
+          status: error?.status === 409 ? "info" : "error",
           duration: 6000,
           isClosable: true,
         });
@@ -41,6 +48,7 @@ export function useStartCheckout() {
 
 export function useOpenBillingPortal() {
   const toast = useToast();
+  const queryClient = useQueryClient();
 
   return useMutation(
     () =>
@@ -55,10 +63,16 @@ export function useOpenBillingPortal() {
         }
       },
       onError: (error) => {
+        if (error?.status === 409) {
+          queryClient.invalidateQueries("user");
+        }
         toast({
-          title: "Could not open billing portal",
+          title:
+            error?.status === 409
+              ? "Your plan status changed"
+              : "Could not open billing portal",
           description: error?.message || "Please try again in a moment.",
-          status: "error",
+          status: error?.status === 409 ? "info" : "error",
           duration: 6000,
           isClosable: true,
         });

@@ -6,7 +6,7 @@ import { TagIcon } from "./CustomIcons";
 import SidebarButton from "./SidebarButton";
 import { useUser } from "../hooks/auth";
 import { useFilters } from "../hooks/filters";
-import { hasFeature, PLUS_PLAN_NAME } from "../utils/billing";
+import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
 
 function SidebarTagItem({ tag }) {
   const { makeTagLink, tagPath } = useFilters();
@@ -50,15 +50,17 @@ export default function SidebarTagTree() {
             Automatic tagging is part of {PLUS_PLAN_NAME}. You can still
             organize links with folders and personal tags.
           </Text>
-          <Link
-            as={RouterLink}
-            to="/account"
-            fontSize="sm"
-            color="brand.500"
-            fontWeight="medium"
-          >
-            View plan
-          </Link>
+          {isBillingEnabled(user) && (
+            <Link
+              as={RouterLink}
+              to="/account"
+              fontSize="sm"
+              color="brand.500"
+              fontWeight="medium"
+            >
+              View plan
+            </Link>
+          )}
         </VStack>
       );
     }
