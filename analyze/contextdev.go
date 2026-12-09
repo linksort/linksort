@@ -106,7 +106,8 @@ func (c *contextDev) Extract(ctx context.Context, pageURL string) (*Page, error)
 		// that it answers with an error rather than being cut off.
 		// Keyless requests may only use basic options, so this is only
 		// sent with a key.
-		if ms := (c.cfg.Timeout - 2*time.Second).Milliseconds(); ms >= 5000 {
+		// The API accepts at most 300000 ms.
+		if ms := min((c.cfg.Timeout - 2*time.Second).Milliseconds(), 300000); ms >= 5000 {
 			creq.TimeoutOpts = &contextDevTimeoutOpts{Milliseconds: ms, Behavior: "fail"}
 		}
 	}

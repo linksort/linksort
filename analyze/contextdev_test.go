@@ -124,6 +124,22 @@ func TestContextDevSendsKeyAndDeadline(t *testing.T) {
 	}
 }
 
+func TestContextDevCapsDeadline(t *testing.T) {
+	srv := contextDevServer(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		// The API's maximum.
+		if to, _ := body["timeoutOpts"].(map[string]any); to["milliseconds"] != float64(300000) {
+			t.Errorf("timeoutOpts = %v", body["timeoutOpts"])
+		}
+		serveFile(t, w, "testdata/contextdev-article.json")
+	})
+
+	_, err := newTestContextDev(t, srv, ContextDevConfig{APIKey: "test-key", Timeout: 10 * time.Minute}).
+		Extract(context.Background(), "https://arstechnica.com/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestContextDevZDR(t *testing.T) {
 	article, err := os.ReadFile("testdata/contextdev-article.json")
 	if err != nil {

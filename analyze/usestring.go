@@ -73,6 +73,10 @@ type stringEnvelope struct {
 }
 
 func (s *stringFetcher) Extract(ctx context.Context, pageURL string) (*Page, error) {
+	// One deadline for the whole call, PDF refetch included.
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+
 	raw, _, err := s.fetch(ctx, pageURL, "json")
 	if err != nil {
 		return nil, err
@@ -147,9 +151,6 @@ func (s *stringFetcher) extractPDF(ctx context.Context, pageURL, finalURL string
 }
 
 func (s *stringFetcher) fetch(ctx context.Context, pageURL, format string) ([]byte, http.Header, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
-	defer cancel()
-
 	headers := map[string]string{}
 	if s.cfg.APIKey != "" {
 		// Without a key the header must be left out entirely: String

@@ -211,3 +211,29 @@ func TestStringTimeout(t *testing.T) {
 		t.Errorf("took %v", time.Since(start))
 	}
 }
+
+// The timeout bounds the whole call: a slow PDF answer and a slow refetch
+// together still stop at one timeout, not two.
+func TestStringTimeoutCoversPDFRefetch(t *testing.T) {
+	const timeout = 400 * time.Millisecond
+	srv := stringServer(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		if body["format"] == "json" {
+			time.Sleep(timeout * 3 / 4)
+			_, _ = io.WriteString(w, envelope(t, 200, "application/pdf", "%PDF-1.4 \x00\x01binary"))
+			return
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	})
+
+	start := time.Now()
+	_, err := NewString(StringConfig{Endpoint: srv.URL, Timeout: timeout}).Extract(context.Background(), "https://example.com/paper.pdf")
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if took := time.Since(start); took > timeout*3/2 {
+		t.Errorf("took %v, want about %v", took, timeout)
+	}
+}
