@@ -43,6 +43,9 @@ type Request struct {
 	Image       string
 	Description string
 	Corpus      string
+	// SkipClassify skips automatic tagging, for users whose plan does not
+	// include it.
+	SkipClassify bool
 }
 
 type Response struct {
@@ -151,9 +154,11 @@ func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 		ld = nullResponse(req, urlobj)
 	}
 
-	ld, err = c.classifer.Classify(nctx, ld)
-	if err != nil && !errors.Is(err, errTooFewTokens) {
-		rlog.Printf("failed to classify text: %v", err)
+	if !req.SkipClassify {
+		ld, err = c.classifer.Classify(nctx, ld)
+		if err != nil && !errors.Is(err, errTooFewTokens) {
+			rlog.Printf("failed to classify text: %v", err)
+		}
 	}
 
 	// Use Twitter's and YouTube's oembed APIs which don't provide much info but which
