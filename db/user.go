@@ -121,7 +121,24 @@ func (s *UserStore) UpdateUser(ctx context.Context, u *model.User) (*model.User,
 
 	u.UpdatedAt = time.Now()
 
-	res, err := s.col.ReplaceOne(ctx, bson.M{"_id": u.Key}, u)
+	doc, err := userDocWithoutBilling(u)
+	if err != nil {
+		return nil, errors.E(op, err)
+	}
+
+	// The document is replaced as a whole, except for the billing state,
+	// which only the billing controller writes (through
+	// SetBillingCustomerID and UpdateUserBilling). Keeping the stored
+	// billing state here, in the same atomic update, means that a user
+	// read before a webhook arrived and saved after it cannot roll the
+	// subscription back. $literal keeps strings that start with "$" from
+	// being read as field paths.
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": u.Key}, mongo.Pipeline{
+		{{Key: "$replaceWith", Value: bson.M{"$mergeObjects": bson.A{
+			bson.M{"$literal": doc},
+			bson.M{"billing": "$billing"},
+		}}}},
+	})
 	if err != nil {
 		var e mongo.WriteException
 		if errors.As(err, &e) {
@@ -161,6 +178,137 @@ func (s *UserStore) DeleteUser(ctx context.Context, u *model.User) error {
 	}
 
 	return nil
+}
+
+// userDocWithoutBilling encodes the user as it is stored, minus the billing
+// state.
+func userDocWithoutBilling(u *model.User) (bson.D, error) {
+	raw, err := bson.Marshal(u)
+	if err != nil {
+		return nil, err
+	}
+
+	var doc bson.D
+	if err := bson.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+
+	out := doc[:0]
+	for _, e := range doc {
+		if e.Key != "billing" {
+			out = append(out, e)
+		}
+	}
+
+	return out, nil
+}
+
+func (s *UserStore) GetUserByID(ctx context.Context, id string) (*model.User, error) {
+	op := errors.Opf("UserStore.GetUserByID(%q)", id)
+
+	key, err := primitive.ObjectIDFromHex(id)
+	if err != nil {
+		return nil, errors.E(op, err, ErrNoDocuments, http.StatusNotFound)
+	}
+
+	return s.findOne(ctx, op, bson.M{"_id": key})
+}
+
+func (s *UserStore) GetUserByBillingCustomerID(ctx context.Context, customerID string) (*model.User, error) {
+	op := errors.Opf("UserStore.GetUserByBillingCustomerID(%q)", customerID)
+
+	if customerID == "" {
+		return nil, errors.E(op, ErrNoDocuments, http.StatusNotFound)
+	}
+
+	return s.findOne(ctx, op, bson.M{"billing.customerId": customerID})
+}
+
+// SetBillingCustomerID records the customer ID on the user unless the user
+// already has one, so that two concurrent checkouts cannot both attach a
+// customer. It returns the user as stored afterwards; callers compare its
+// customer ID to the one they tried to set.
+func (s *UserStore) SetBillingCustomerID(
+	ctx context.Context,
+	key primitive.ObjectID,
+	customerID string,
+) (*model.User, error) {
+	op := errors.Opf("UserStore.SetBillingCustomerID(%q)", customerID)
+
+	_, err := s.col.UpdateOne(ctx, bson.M{
+		"_id": key,
+		"$or": bson.A{
+			bson.M{"billing.customerId": bson.M{"$exists": false}},
+			bson.M{"billing.customerId": ""},
+		},
+	}, bson.M{"$set": bson.M{"billing.customerId": customerID}})
+	if err != nil {
+		return nil, errors.E(op, err)
+	}
+
+	return s.findOne(ctx, op, bson.M{"_id": key})
+}
+
+// UpdateUserBilling overwrites the subscription fields of the billing state
+// of the user with the given customer ID.
+func (s *UserStore) UpdateUserBilling(ctx context.Context, customerID string, st *model.BillingState) error {
+	op := errors.Opf("UserStore.UpdateUserBilling(%q)", customerID)
+
+	set := bson.M{
+		"billing.cancelAtPeriodEnd": st.CancelAtPeriodEnd,
+		"billing.syncedAt":          st.SyncedAt,
+	}
+	unset := bson.M{}
+
+	for field, val := range map[string]interface{}{
+		"billing.subscriptionId":   st.SubscriptionID,
+		"billing.status":           st.Status,
+		"billing.priceId":          st.PriceID,
+		"billing.currentPeriodEnd": st.CurrentPeriodEnd,
+	} {
+		if v, ok := val.(string); ok && v == "" {
+			unset[field] = ""
+		} else if v, ok := val.(time.Time); ok && v.IsZero() {
+			unset[field] = ""
+		} else {
+			set[field] = val
+		}
+	}
+
+	update := bson.M{"$set": set}
+	if len(unset) > 0 {
+		update["$unset"] = unset
+	}
+
+	res, err := s.col.UpdateOne(ctx, bson.M{"billing.customerId": customerID}, update)
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	if res.MatchedCount < 1 {
+		return errors.E(op, ErrNoDocuments, http.StatusNotFound)
+	}
+
+	return nil
+}
+
+func (s *UserStore) findOne(ctx context.Context, op errors.Op, filter bson.M) (*model.User, error) {
+	usr := new(model.User)
+
+	err := s.col.FindOne(ctx, filter).Decode(usr)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, errors.E(op, err, ErrNoDocuments, http.StatusNotFound)
+		}
+
+		return nil, errors.E(op, err)
+	}
+
+	usr.ID = usr.Key.Hex()
+
+	handleNullValues(usr)
+
+	return usr, nil
 }
 
 func handleNullValues(usr *model.User) {
