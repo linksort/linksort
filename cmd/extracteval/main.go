@@ -390,13 +390,14 @@ func writeSummary(out string) error {
 		}
 		sb.WriteString(fmt.Sprintf("- **%s**: %s\n", name, d))
 	}
-	sb.WriteString("\n\"failed: rate limit\" counts requests the provider refused for quota or rate (HTTP 429 or a keyless-limit message); those say nothing about extraction quality. \"failed: other\" counts real failures (the provider could not fetch or extract the page). The latency of a failed request is included in the percentiles.\n\n")
+	sb.WriteString("\n\"real title\" counts titles that are not empty, not a bot wall's (\"Just a moment...\") and not just the URL or a bare domain. ")
+	sb.WriteString("\"failed: rate limit\" counts requests the provider refused for quota or rate (HTTP 429 or a keyless-limit message); those say nothing about extraction quality. \"failed: other\" counts real failures (the provider could not fetch or extract the page). The latency of a failed request is included in the percentiles.\n\n")
 	sb.WriteString("## Totals\n\n")
-	sb.WriteString("| extractor | URLs | ok | failed: rate limit | failed: other | title | description | image | favicon | site | corpus looks like main content | median latency (ms) | p90 latency (ms) |\n")
-	sb.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+	sb.WriteString("| extractor | URLs | ok | failed: rate limit | failed: other | title | real title | description | image | favicon | site | corpus looks like main content | median latency (ms) | p90 latency (ms) |\n")
+	sb.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, name := range order {
 		rs := byExtractor[name]
-		var ok, rateLimited, failed, title, desc, img, fav, site, main int
+		var ok, rateLimited, failed, title, realTitle, desc, img, fav, site, main int
 		var lat []int64
 		for _, r := range rs {
 			lat = append(lat, r.LatencyMS)
@@ -410,6 +411,7 @@ func writeSummary(out string) error {
 			}
 			ok++
 			title += b2i(r.Title != "")
+			realTitle += b2i(isRealTitle(r))
 			desc += b2i(r.Description != "")
 			img += b2i(r.Image != "")
 			fav += b2i(r.Favicon != "")
@@ -417,8 +419,8 @@ func writeSummary(out string) error {
 			main += b2i(r.LooksMain)
 		}
 		sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
-		sb.WriteString(fmt.Sprintf("| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
-			name, len(rs), ok, rateLimited, failed, title, desc, img, fav, site, main, pct(lat, 50), pct(lat, 90)))
+		sb.WriteString(fmt.Sprintf("| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
+			name, len(rs), ok, rateLimited, failed, title, realTitle, desc, img, fav, site, main, pct(lat, 50), pct(lat, 90)))
 	}
 
 	sb.WriteString("\n## Per category: corpus looks like main content / URLs (r = rate-limited requests)\n\n")
@@ -515,7 +517,7 @@ var descriptions = map[string]string{
 	"tavily":                 "Tavily Extract keyless (harness-only adapter). Title/image/favicon from Tavily; no description.",
 	"string":                 "String keyless through the production adapter (analyze/usestring.go): String fetches the page (rendering and unblocking as it sees fit) and returns the raw HTML; Linksort's own parser (PageFromHTML: go-htmlinfo + go-readability) extracts metadata and corpus from it. So where String receives the same HTML that Linksort's own fetch receives, this column equals current; it differs only where String gets a page Linksort's fetch does not (blocked, JS-only). PDFs are fetched a second time as Markdown (String extracts the text layer).",
 	"contextdev":             "Context.dev keyless through the production adapter (analyze/contextdev.go): Context.dev fetches, renders and extracts; metadata from its metadata object, corpus from its main-content Markdown converted to Linksort's HTML whitelist.",
-	"local-first-contextdev": "what the server does with EXTRACTION_PROVIDER=contextdev: the save (current) and then GatherCorpus, which re-fetches the page locally and asks Context.dev only if the local result is blocked, short, not HTML or failed. Metadata always from the local save; corpus from Context.dev only where it was asked and succeeded (marked + per URL). Latency is the save plus GatherCorpus (which runs in the background in production).",
+	"local-first-contextdev": "what the server does with EXTRACTION_PROVIDER=contextdev: the save (current) and then GatherCorpus, which re-fetches the page locally and asks Context.dev only if the local result is blocked, short, not HTML or failed. Corpus from Context.dev only where it was asked and succeeded (marked + per URL); metadata from the local save, replaced field by field by Context.dev's where it was asked and returned a value (as controller.CreateLink does for fields the user has not edited). Latency is the save plus GatherCorpus (which runs in the background in production).",
 	"local-first-string":     "as local-first-contextdev, with EXTRACTION_PROVIDER=string.",
 	"firecrawl":              "Firecrawl with FIRECRAWL_API_KEY (harness-only adapter).",
 }
@@ -559,4 +561,24 @@ func firstLine(s string) string {
 		s = s[:160]
 	}
 	return s
+}
+
+// isRealTitle reports whether r's title names the page: not empty, not a bot
+// wall's, and not just the URL or a bare domain.
+func isRealTitle(r result) bool {
+	t := strings.TrimSpace(r.Title)
+	if t == "" || t == r.URL || strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://") {
+		return false
+	}
+	if !strings.Contains(t, " ") && strings.Contains(t, ".") {
+		return false
+	}
+	lt := strings.ToLower(t)
+	for _, p := range blockedPhrases {
+		if strings.Contains(lt, p) {
+			return false
+		}
+	}
+
+	return true
 }

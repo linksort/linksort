@@ -146,6 +146,21 @@ func localFirstCandidate(name, provider string, gap time.Duration) candidate {
 				source = "local; escalation failed: " + err.Error()
 			case g.Corpus != "" && g.Corpus != res.Corpus:
 				page.Content, page.IsArticle, source = g.Corpus, g.IsArticle, provider
+				if g.FromProvider {
+					// As controller.CreateLink does: provider details
+					// replace the saved ones (nobody has edited them here).
+					for _, f := range []struct {
+						dst *string
+						v   string
+					}{
+						{&page.Title, g.Title}, {&page.Description, g.Description},
+						{&page.Image, g.Image}, {&page.Favicon, g.Favicon}, {&page.Site, g.Site},
+					} {
+						if f.v != "" {
+							*f.dst = f.v
+						}
+					}
+				}
 			case g.Corpus != "":
 				page.IsArticle = g.IsArticle
 			}
