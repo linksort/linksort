@@ -4,11 +4,12 @@ const API_ORIGIN = "";
 
 export const csrfStore = new CSRFStore();
 
-class ApiError extends Error {
-  constructor(json) {
-    super();
+export class ApiError extends Error {
+  constructor(json, status) {
+    super(json?.message || "");
+    this.status = status;
 
-    const keys = Object.keys(json);
+    const keys = Object.keys(json || {});
 
     for (let i = 0; i < keys.length; i++) {
       this[keys[i]] = json[keys[i]];
@@ -46,7 +47,7 @@ export default async function apiFetch(url, data = {}) {
   const json = await response.json();
 
   if (response.status >= 400) {
-    throw new ApiError(json);
+    throw new ApiError(json, response.status);
   }
 
   return json;
