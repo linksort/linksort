@@ -3,7 +3,7 @@ import CSRFStore from "./csrf";
 const API_ORIGIN = "";
 const WRITE_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
 
-export const csrfStore = new CSRFStore();
+const csrfStore = new CSRFStore();
 
 let csrfRefresh = null;
 

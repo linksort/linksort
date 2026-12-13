@@ -22,7 +22,7 @@ import {
   HStack,
 } from "@chakra-ui/react";
 import { ArrowForwardIcon } from "@chakra-ui/icons";
-import { csrfStore } from "../utils/apiFetch";
+import { csrfFetch } from "../utils/apiFetch";
 
 import { suppressMutationErrors } from "../utils/mutations";
 import { useUpdateUser, useDeleteUser, useUser } from "../hooks/auth";
@@ -189,11 +189,9 @@ function ImportPocket() {
     form.append("file", file);
     setIsUploading(true);
     try {
-      await fetch("/api/users/import-pocket", {
+      await csrfFetch("/api/users/import-pocket", {
         method: "POST",
         body: form,
-        headers: { "X-Csrf-Token": csrfStore.get() },
-        credentials: "same-origin",
       });
       toast({
         title: "Import complete",

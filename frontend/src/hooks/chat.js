@@ -11,7 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useToast, useDisclosure } from "@chakra-ui/react";
 import { useLocation, useParams } from "react-router-dom";
 
-import apiFetch, { csrfStore } from "../utils/apiFetch";
+import apiFetch, { csrfFetch } from "../utils/apiFetch";
 import { useLocalStorage } from "./localStorage";
 import { useUser } from "./auth";
 import useQueryString from "./queryString";
@@ -151,12 +151,9 @@ export function useConverse() {
       // Create abort controller for this request
       abortControllerRef.current = new AbortController()
 
-      const httpResponse = await fetch(`/api/conversations/${conversationId}/converse`, {
+      const httpResponse = await csrfFetch(`/api/conversations/${conversationId}/converse`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Csrf-Token': csrfStore.get(),
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           // A trigger starts a synthetic turn server-side; no message is sent.
           ...(options.trigger ? { trigger: options.trigger } : { message }),

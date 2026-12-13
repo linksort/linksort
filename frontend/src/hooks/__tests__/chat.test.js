@@ -2,13 +2,11 @@ import { renderHook, act } from '@testing-library/react-hooks';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import { useConverse } from '../chat';
 
-// Mock apiFetch and csrfStore
+// Mock apiFetch; csrfFetch hands the request straight to the mocked fetch
 jest.mock('../../utils/apiFetch', () => ({
   __esModule: true,
   default: jest.fn(),
-  csrfStore: {
-    get: () => 'mock-csrf-token'
-  }
+  csrfFetch: (...args) => global.fetch(...args),
 }));
 
 // Mock useLocation, useParams, and useQueryString

@@ -7,7 +7,6 @@ import { useHighlights } from "../highlights";
 jest.mock("../../utils/apiFetch", () => ({
   __esModule: true,
   default: jest.fn(),
-  csrfStore: { get: () => "mock-csrf-token" },
 }));
 
 const mockToast = jest.fn();
