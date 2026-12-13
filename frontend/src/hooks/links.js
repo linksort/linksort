@@ -228,7 +228,7 @@ export function useLinkOperations(link = {}) {
   const { mutateAsync: updateLink } = useUpdateLink(link.id, {
     supressToast: true,
   });
-  const { mutateAsync: generateSummary, isLoading: isGeneratingSummary } = useGenerateSummary(link.id);
+  const { mutate: generateSummary, isLoading: isGeneratingSummary } = useGenerateSummary(link.id);
   const [isFavoriting, setIsFavoriting] = useState(false);
   const [isMovingFolders, setIsMovingFolders] = useState(false);
   const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
@@ -242,8 +242,10 @@ export function useLinkOperations(link = {}) {
       }
     }
 
-    async function handleGenerateSummary() {
-      await generateSummary();
+    // Called from an effect, which cannot handle a rejection: mutate (unlike
+    // mutateAsync) leaves a failure to the mutation's onError.
+    function handleGenerateSummary() {
+      generateSummary();
     }
 
     async function handleToggleIsFavorite() {
