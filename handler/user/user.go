@@ -73,6 +73,14 @@ func Handler(c *Config) *mux.Router {
 	return r
 }
 
+// sendUserCSRF gives the client a CSRF token for the user's current session.
+// A token only verifies against the session ID it was made for, so it has to
+// be sent again whenever that changes, and to any page that may still hold an
+// older one.
+func (s *config) sendUserCSRF(w http.ResponseWriter, u *model.User) {
+	w.Header().Add("X-Csrf-Token", string(s.CSRF.UserCSRF(u.SessionID)))
+}
+
 type CreateUserRequest struct {
 	Email     string `json:"email" validate:"required,email"`
 	FirstName string `json:"firstName" validate:"required,max=100"`
@@ -103,7 +111,7 @@ func (s *config) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cookie.SetSession(r, w, u.SessionID)
-	w.Header().Add("X-Csrf-Token", string(s.CSRF.UserCSRF(u.SessionID)))
+	s.sendUserCSRF(w, u)
 	payload.Write(w, r, &CreateUserResponse{u}, http.StatusCreated)
 }
 
@@ -162,7 +170,7 @@ func (s *config) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cookie.SetSession(r, w, u.SessionID)
-	w.Header().Add("X-Csrf-Token", string(s.CSRF.UserCSRF(u.SessionID)))
+	s.sendUserCSRF(w, u)
 	payload.Write(w, r, &ChangePasswordResponse{u}, http.StatusOK)
 }
 
@@ -194,7 +202,7 @@ func (s *config) CreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cookie.SetSession(r, w, u.SessionID)
-	w.Header().Add("X-Csrf-Token", string(s.CSRF.UserCSRF(u.SessionID)))
+	s.sendUserCSRF(w, u)
 	payload.Write(w, r, &CreateSessionResponse{u}, http.StatusCreated)
 }
 
@@ -212,6 +220,13 @@ type GetUserResponse struct {
 //	@Router	/users	[get]
 func (s *config) GetUser(w http.ResponseWriter, r *http.Request) {
 	u := middleware.UserFromContext(r.Context())
+
+	// The frontend reads the user on load, on focus, and when a write is
+	// refused, which keeps a long-lived or cached page's CSRF token current.
+	// That only works if the answer is never a stored one: a browser showing
+	// a page from its history reuses whatever API responses it has cached.
+	s.sendUserCSRF(w, u)
+	w.Header().Set("Cache-Control", "no-store")
 	payload.Write(w, r, &GetUserResponse{u}, http.StatusOK)
 }
 
