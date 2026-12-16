@@ -176,7 +176,7 @@ var gatedRoutes = []gatedRoute{
 	{
 		Name: "POST /api/links/{id}/summarize", Feature: "summaries", Message: "AI summaries",
 		Do: func(t *testing.T, h http.Handler, u *model.User) *httptest.ResponseRecorder {
-			lnk := testutil.NewLink(t, context.Background(), u) // an article with a corpus
+			lnk := newSummarizableLink(t, u)
 			return call(t, h, http.MethodPost, "/api/links/"+lnk.ID+"/summarize", u, "")
 		},
 	},
@@ -231,9 +231,20 @@ func TestBillingGatedRoutes(t *testing.T) {
 		expectStatus(t, call(t, env.Handler, http.MethodGet, "/api/conversations/"+conv.ID, free, ""), http.StatusOK)
 	})
 
-	t.Run("an existing summary is returned to free users", func(t *testing.T) {
+	t.Run("an ineligible article does not require an upgrade", func(t *testing.T) {
 		lnk := testutil.NewLink(t, ctx, free)
-		lnk.IsSummarized = true
+		lnk.Corpus = "Only a teaser."
+		if _, err := testutil.LinkStore().UpdateLink(ctx, lnk); err != nil {
+			t.Fatal(err)
+		}
+
+		rec := call(t, env.Handler, http.MethodPost, "/api/links/"+lnk.ID+"/summarize", free, "")
+		expectStatus(t, rec, http.StatusOK)
+		assertEqual(t, decode(t, rec)["link"].(obj)["summary"], "")
+	})
+
+	t.Run("an existing summary is returned to free users", func(t *testing.T) {
+		lnk := newSummarizableLink(t, free)
 		lnk.Summary = "an old summary"
 		if _, err := testutil.LinkStore().UpdateLink(ctx, lnk); err != nil {
 			t.Fatal(err)
@@ -742,7 +753,7 @@ func TestBillingMCP(t *testing.T) {
 	subscribe(t, env, plus)
 
 	t.Run("summarize_link needs an upgrade on the free plan", func(t *testing.T) {
-		lnk := testutil.NewLink(t, ctx, free)
+		lnk := newSummarizableLink(t, free)
 
 		isError, text := callToolOn(t, env.Handler, free, "summarize_link", obj{"linkId": lnk.ID})
 		assertEqual(t, isError, true)
@@ -751,7 +762,7 @@ func TestBillingMCP(t *testing.T) {
 	})
 
 	t.Run("summarize_link works on Plus", func(t *testing.T) {
-		lnk := testutil.NewLink(t, ctx, plus)
+		lnk := newSummarizableLink(t, plus)
 
 		isError, text := callToolOn(t, env.Handler, plus, "summarize_link", obj{"linkId": lnk.ID})
 		assertEqual(t, isError, false)

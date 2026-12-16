@@ -9,6 +9,14 @@ import (
 	"testing"
 )
 
+func TestSummarizeDoesNotApplyAnotherWordLimit(t *testing.T) {
+	c := &Client{aiClient: NewTestClient()}
+	got, err := c.Summarize(context.Background(), strings.Repeat("Readable content. ", 130))
+	if err != nil || !strings.Contains(got, "summary") {
+		t.Fatalf("Summarize returned %q, %v", got, err)
+	}
+}
+
 // roundTripFunc stands in for the network, so that the tests decide what the
 // page and iFramely answer and nothing leaves the machine.
 type roundTripFunc func(*http.Request) (*http.Response, error)

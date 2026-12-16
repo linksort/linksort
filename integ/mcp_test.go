@@ -1021,7 +1021,7 @@ func TestMCPDeleteAndSummarizeLink(t *testing.T) {
 	})
 
 	t.Run("summarize", func(t *testing.T) {
-		lnk := testutil.NewLink(t, ctx, usr) // an article with a corpus
+		lnk := newSummarizableLink(t, usr)
 
 		l := toolLink(t, usr, "summarize_link", obj{"linkId": lnk.ID})
 		assertEqual(t, l["summary"], "summary") // from the test analyzer

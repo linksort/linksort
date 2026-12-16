@@ -215,26 +215,8 @@ func (s *LinkStore) UpdateLinkCorpus(ctx context.Context, id, corpus string, isA
 		return errors.E(op, err, http.StatusNotFound)
 	}
 
-	// A link is created with issummarized = !isarticle, before its corpus
-	// is gathered. When the corpus shows that it is an article after all,
-	// it becomes due for a summary, unless it already has one. The
-	// pipeline does both in one atomic update; $literal keeps a corpus
-	// that starts with "$" from being read as a field path.
-	issummarized := any("$issummarized")
-	if isArticle {
-		issummarized = bson.M{"$cond": bson.A{
-			bson.M{"$in": bson.A{bson.M{"$ifNull": bson.A{"$summary", ""}}, bson.A{""}}},
-			false,
-			"$issummarized",
-		}}
-	}
-
-	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, mongo.Pipeline{
-		{{Key: "$set", Value: bson.M{
-			"corpus":       bson.M{"$literal": corpus},
-			"isarticle":    isArticle,
-			"issummarized": issummarized,
-		}}},
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, bson.M{
+		"$set": bson.M{"corpus": corpus, "isarticle": isArticle},
 	})
 	if err != nil {
 		return errors.E(op, err)
@@ -244,6 +226,21 @@ func (s *LinkStore) UpdateLinkCorpus(ctx context.Context, id, corpus string, isA
 		return errors.E(op, errors.Str("no document match"), http.StatusNotFound)
 	}
 
+	return nil
+}
+
+// SaveLinkSummary never replaces the link snapshot from before the model
+// call. If extraction changed the corpus or another summary won the race,
+// leave the current link alone; the caller reads it back in either case.
+func (s *LinkStore) SaveLinkSummary(ctx context.Context, link *model.Link, summary string) error {
+	_, err := s.col.UpdateOne(ctx, bson.M{
+		"_id":     link.Key,
+		"corpus":  link.Corpus,
+		"summary": bson.M{"$in": bson.A{"", nil}},
+	}, bson.M{"$set": bson.M{"summary": summary, "updatedat": time.Now()}})
+	if err != nil {
+		return errors.E(errors.Op("LinkStore.SaveLinkSummary"), err)
+	}
 	return nil
 }
 

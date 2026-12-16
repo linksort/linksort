@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,8 +17,10 @@ import (
 	jsonpath "github.com/steinfletcher/apitest-jsonpath"
 
 	"github.com/linksort/linksort/analyze"
+	"github.com/linksort/linksort/db"
 	"github.com/linksort/linksort/model"
 	"github.com/linksort/linksort/testutil"
+	"go.mongodb.org/mongo-driver/bson"
 )
 
 func TestCreateLink(t *testing.T) {
@@ -450,10 +453,27 @@ func TestDeleteLink(t *testing.T) {
 	}
 }
 
+// An older non-article that the previous controller marked as summarized
+// without ever asking the model. Its text has fewer than 700 words.
+func newSummarizableLink(t *testing.T, usr *model.User) *model.Link {
+	t.Helper()
+	ctx := context.Background()
+	link := testutil.NewLink(t, ctx, usr)
+	link.Corpus = strings.Repeat("Readable content. ", 130)
+	link.IsArticle = false
+	_, err := testutil.Mongo().Database("test").Collection("links").UpdateByID(ctx, link.Key,
+		bson.M{"$set": bson.M{"corpus": link.Corpus, "isarticle": false, "issummarized": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
 func TestSummarizeLink(t *testing.T) {
 	ctx := context.Background()
 	usr, _ := testutil.NewUser(t, ctx)
-	lnk := testutil.NewLink(t, ctx, usr)
+	lnk := newSummarizableLink(t, usr)
+	assertEqual(t, restGetLink(t, usr, lnk.ID, http.StatusOK)["isSummarized"], false)
 
 	tests := []struct {
 		Name           string
@@ -494,7 +514,7 @@ func TestSummarizeLink(t *testing.T) {
 				Expect(t).Status(tcase.ExpectStatus)
 
 			if tcase.ExpectStatus < http.StatusBadRequest {
-				tt.Assert(jsonpath.Present("$.link.summary"))
+				tt.Assert(jsonpath.Equal("$.link.summary", "summary"))
 			} else {
 				tt.Body(tcase.ExpectBody)
 			}
@@ -502,6 +522,46 @@ func TestSummarizeLink(t *testing.T) {
 			tt.End()
 		})
 	}
+}
+
+func TestSummaryUsesCurrentContent(t *testing.T) {
+	ctx := context.Background()
+	usr, _ := testutil.NewUser(t, ctx)
+	store := db.NewLinkStore(testutil.Mongo())
+	link := newSummarizableLink(t, usr)
+	summarize := func(want string) {
+		t.Helper()
+		apitest.New().Handler(testutil.Handler()).
+			Post("/api/links/"+link.ID+"/summarize").
+			Header("Authorization", "Bearer "+usr.Token).
+			Expect(t).Status(http.StatusOK).
+			Assert(jsonpath.Equal("$.link.summary", want)).
+			Assert(jsonpath.Equal("$.link.isSummarized", true)).End()
+	}
+
+	// An extraction that lands during generation must win over a stale write.
+	if err := store.UpdateLinkCorpus(ctx, link.ID, "A short teaser.", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveLinkSummary(ctx, link, "stale summary"); err != nil {
+		t.Fatal(err)
+	}
+	summarize("")
+
+	// Preserve both edits made during generation and the first real summary.
+	link.Annotation = "A new note"
+	if _, err := store.UpdateLink(ctx, link); err != nil {
+		t.Fatal(err)
+	}
+	stale := *link
+	stale.Annotation = ""
+	for _, summary := range []string{"existing summary", "late summary"} {
+		if err := store.SaveLinkSummary(ctx, &stale, summary); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summarize("existing summary")
+	assertEqual(t, restGetLink(t, usr, link.ID, http.StatusOK)["annotation"], link.Annotation)
 }
 
 func TestImportPocket(t *testing.T) {
@@ -818,10 +878,9 @@ func TestCreateLinkCorpusUpdateAfterDeleteDoesNotRecreate(t *testing.T) {
 		End()
 }
 
-// A link that the save could not tell was an article (so it was created
-// as summarized, that is, never to be summarized) becomes due for a summary
-// when the background corpus shows that it is one.
-func TestCreateLinkCorpusUpdateMarksArticleForSummary(t *testing.T) {
+// Background extraction can make a non-article eligible. An article label
+// alone is not enough to make a short fragment worth summarizing.
+func TestCreateLinkCorpusUpdateDeterminesSummaryEligibility(t *testing.T) {
 	ctx := context.Background()
 	h := testutil.Handler()
 	usr, _ := testutil.NewUser(t, ctx)
@@ -831,10 +890,17 @@ func TestCreateLinkCorpusUpdateMarksArticleForSummary(t *testing.T) {
 		pageURL    = "https://summary-reset.example.com/page"
 	)
 
+	corpus := func(url string) string {
+		text := "$ a corpus that starts like a field path " + url
+		if url == pageURL {
+			text += strings.Repeat("Additional content. ", 110)
+		}
+		return text
+	}
 	testutil.Analyzer().SetGatherCorpusHook(func(ctx context.Context, url string) (*analyze.Response, error) {
 		return &analyze.Response{
 			URL:       url,
-			Corpus:    "$ a corpus that starts like a field path " + url,
+			Corpus:    corpus(url),
 			IsArticle: url == articleURL,
 		}, nil
 	})
@@ -844,8 +910,8 @@ func TestCreateLinkCorpusUpdateMarksArticleForSummary(t *testing.T) {
 		url              string
 		wantIsSummarized bool
 	}{
-		{url: articleURL, wantIsSummarized: false},
-		{url: pageURL, wantIsSummarized: true},
+		{url: articleURL, wantIsSummarized: true},
+		{url: pageURL, wantIsSummarized: false},
 	} {
 		var createResp struct {
 			Link model.Link `json:"link"`
@@ -868,7 +934,7 @@ func TestCreateLinkCorpusUpdateMarksArticleForSummary(t *testing.T) {
 				tc.url, createResp.Link.IsArticle, createResp.Link.IsSummarized)
 		}
 
-		wantCorpus := "$ a corpus that starts like a field path " + tc.url
+		wantCorpus := corpus(tc.url)
 		var got model.Link
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
