@@ -1,0 +1,432 @@
+import React, { useEffect, useState } from "react";
+import { useLocation, useHistory } from "react-router-dom";
+import { useQueryClient } from "react-query";
+import queryString from "query-string";
+import {
+  Box,
+  Button,
+  CloseButton,
+  Flex,
+  Heading,
+  HStack,
+  Spinner,
+  Text,
+  VStack,
+  Wrap,
+  WrapItem,
+} from "@chakra-ui/react";
+
+import { useUser } from "../hooks/auth";
+import { useOpenBillingPortal, useStartCheckout } from "../hooks/billing";
+import {
+  formatBillingDate,
+  formatPrice,
+  isBillingEnabled,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
+
+export const BILLING_POLL_INTERVAL_MS = 1500;
+export const BILLING_POLL_MAX_ATTEMPTS = 5;
+
+function StatusBadge({ children, isError = false }) {
+  return (
+    <Box
+      as="span"
+      display="inline-block"
+      px={2}
+      py={0.5}
+      borderRadius="md"
+      fontSize="xs"
+      fontWeight="semibold"
+      bg={isError ? "red.50" : "gray.100"}
+      color={isError ? "red.800" : "gray.800"}
+      whiteSpace="nowrap"
+    >
+      {children}
+    </Box>
+  );
+}
+
+export default function PlanSection({
+  pollIntervalMs = BILLING_POLL_INTERVAL_MS,
+  maxPollAttempts = BILLING_POLL_MAX_ATTEMPTS,
+}) {
+  const user = useUser();
+  const location = useLocation();
+  const history = useHistory();
+  const queryClient = useQueryClient();
+  const checkoutMutation = useStartCheckout();
+  const portalMutation = useOpenBillingPortal();
+
+  const billingParam = queryString.parse(location.search).billing;
+  const [dismissedNotice, setDismissedNotice] = useState(false);
+  const [pollAttempts, setPollAttempts] = useState(0);
+
+  const billing = user?.billing || {};
+  const status = billing.status || "none";
+  const isGrandfathered = status === "grandfathered";
+  const isActive = status === "active" || status === "trialing";
+  const isCanceling = isActive && Boolean(billing.cancelAtPeriodEnd);
+  const isPastDue = status === "past_due";
+  const isConfirmedPlus = isGrandfathered || isActive;
+
+  useEffect(() => {
+    setDismissedNotice(false);
+    setPollAttempts(0);
+  }, [billingParam]);
+
+  const isSuccessReturn = billingParam === "success" && !dismissedNotice;
+  const isCanceledReturn = billingParam === "canceled" && !dismissedNotice;
+  const isPolling =
+    isSuccessReturn && !isConfirmedPlus && pollAttempts < maxPollAttempts;
+  const pollTimedOut =
+    isSuccessReturn && !isConfirmedPlus && pollAttempts >= maxPollAttempts;
+
+  useEffect(() => {
+    if (!isSuccessReturn || isConfirmedPlus) {
+      return undefined;
+    }
+    if (pollAttempts >= maxPollAttempts) {
+      return undefined;
+    }
+
+    const delay = pollAttempts === 0 ? 0 : pollIntervalMs;
+    const timer = setTimeout(() => {
+      queryClient.invalidateQueries("user");
+      setPollAttempts((n) => n + 1);
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [
+    isSuccessReturn,
+    isConfirmedPlus,
+    pollAttempts,
+    maxPollAttempts,
+    pollIntervalMs,
+    queryClient,
+  ]);
+
+  if (!isBillingEnabled(user)) {
+    return null;
+  }
+
+  const priceText = formatPrice(billing.price);
+  const periodEndText = formatBillingDate(billing.currentPeriodEnd);
+
+  function handleDismissNotice() {
+    setDismissedNotice(true);
+    const parsed = queryString.parse(location.search);
+    if (parsed.billing) {
+      delete parsed.billing;
+      const nextSearch = queryString.stringify(parsed);
+      history.replace({
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : "",
+      });
+    }
+  }
+
+  function renderReturnNotice() {
+    if (isCanceledReturn) {
+      return (
+        <Flex
+          align="flex-start"
+          justify="space-between"
+          gap={3}
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={4}
+          py={3}
+          data-testid="billing-return-notice"
+        >
+          <Text fontSize="sm" color="gray.800">
+            Checkout was canceled. Your plan hasn't changed.
+          </Text>
+          <CloseButton
+            size="sm"
+            onClick={handleDismissNotice}
+            aria-label="Dismiss notice"
+          />
+        </Flex>
+      );
+    }
+
+    if (isSuccessReturn) {
+      return (
+        <Flex
+          align="flex-start"
+          justify="space-between"
+          gap={3}
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={4}
+          py={3}
+          data-testid="billing-return-notice"
+        >
+          {isConfirmedPlus ? (
+            <Text fontSize="sm" color="gray.800">
+              You're on {PLUS_PLAN_NAME}. AI assistant, auto tags, and summaries
+              are ready to use.
+            </Text>
+          ) : isPolling ? (
+            <HStack spacing={2.5} align="center">
+              <Spinner
+                size="xs"
+                thickness="2px"
+                color="brand.500"
+                emptyColor="brand.100"
+                flexShrink={0}
+              />
+              <Text fontSize="sm" color="gray.800">
+                Confirming your {PLUS_PLAN_NAME} subscription…
+              </Text>
+            </HStack>
+          ) : pollTimedOut ? (
+            <VStack align="left" spacing={2}>
+              <Text fontSize="sm" color="gray.800">
+                We haven't received confirmation for your plan yet. It can take
+                a moment to update.
+              </Text>
+              <Box>
+                <Button
+                  size="xs"
+                  onClick={() => {
+                    setPollAttempts(0);
+                    queryClient.invalidateQueries("user");
+                  }}
+                >
+                  Refresh status
+                </Button>
+              </Box>
+            </VStack>
+          ) : null}
+          <CloseButton
+            size="sm"
+            onClick={handleDismissNotice}
+            aria-label="Dismiss notice"
+          />
+        </Flex>
+      );
+    }
+
+    return null;
+  }
+
+  function renderPlanCard() {
+    if (isGrandfathered) {
+      return (
+        <Box
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={5}
+          py={4}
+        >
+          <VStack align="left" spacing={2}>
+            <Wrap spacing={2} align="center">
+              <WrapItem>
+                <Text fontWeight="semibold" color="gray.900">
+                  {PLUS_PLAN_NAME}
+                </Text>
+              </WrapItem>
+              <WrapItem>
+                <StatusBadge>Free for early members</StatusBadge>
+              </WrapItem>
+            </Wrap>
+            <Text fontSize="sm" color="gray.700">
+              You signed up early, so {PLUS_PLAN_NAME} is free for you — always.
+              You have full access to the AI assistant, automatic link reviews,
+              auto tags, and AI summaries.
+            </Text>
+          </VStack>
+        </Box>
+      );
+    }
+
+    if (isPastDue) {
+      return (
+        <Box
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={5}
+          py={4}
+        >
+          <VStack align="left" spacing={3}>
+            <Wrap spacing={2} align="center">
+              <WrapItem>
+                <Text fontWeight="semibold" color="gray.900">
+                  {PLUS_PLAN_NAME}
+                </Text>
+              </WrapItem>
+              <WrapItem>
+                <StatusBadge isError>Past due</StatusBadge>
+              </WrapItem>
+              {priceText && (
+                <WrapItem>
+                  <Text fontSize="sm" color="gray.600">
+                    {priceText}
+                  </Text>
+                </WrapItem>
+              )}
+            </Wrap>
+            <Text fontSize="sm" color="gray.700">
+              Your last payment didn't go through. Update your payment method to
+              keep AI features active.
+            </Text>
+            <Box>
+              <Button
+                size="sm"
+                colorScheme="brand"
+                onClick={() => portalMutation.mutate()}
+                isLoading={portalMutation.isLoading}
+              >
+                Manage subscription
+              </Button>
+            </Box>
+          </VStack>
+        </Box>
+      );
+    }
+
+    if (isActive) {
+      return (
+        <Box
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={5}
+          py={4}
+        >
+          <VStack align="left" spacing={3}>
+            <Wrap spacing={2} align="center">
+              <WrapItem>
+                <Text fontWeight="semibold" color="gray.900">
+                  {PLUS_PLAN_NAME}
+                </Text>
+              </WrapItem>
+              <WrapItem>
+                <StatusBadge>
+                  {isCanceling
+                    ? "Cancels soon"
+                    : status === "trialing"
+                    ? "Trial"
+                    : "Active"}
+                </StatusBadge>
+              </WrapItem>
+              {priceText && (
+                <WrapItem>
+                  <Text fontSize="sm" color="gray.600">
+                    {priceText}
+                  </Text>
+                </WrapItem>
+              )}
+            </Wrap>
+
+            {isCanceling ? (
+              <Text fontSize="sm" color="gray.700">
+                {periodEndText
+                  ? `Cancels on ${periodEndText}. You'll keep ${PLUS_PLAN_NAME} features until then, and your saved links, notes, and existing tags stay yours.`
+                  : `Your subscription is set to cancel at the end of the current billing period. Your saved links, notes, and existing tags stay yours.`}
+              </Text>
+            ) : (
+              <Text fontSize="sm" color="gray.700">
+                {periodEndText
+                  ? `Renews on ${periodEndText}. Includes the AI assistant, automatic link reviews, auto tags, and AI summaries.`
+                  : "Includes the AI assistant, automatic link reviews, auto tags, and AI summaries."}
+              </Text>
+            )}
+
+            <Box>
+              <Button
+                size="sm"
+                onClick={() => portalMutation.mutate()}
+                isLoading={portalMutation.isLoading}
+              >
+                Manage subscription
+              </Button>
+            </Box>
+          </VStack>
+        </Box>
+      );
+    }
+
+    // Free plan (status === "none" or "canceled")
+    return (
+      <Box
+        bg="gray.50"
+        border="1px solid"
+        borderColor="gray.200"
+        borderRadius="lg"
+        px={5}
+        py={4}
+      >
+        <VStack align="left" spacing={3}>
+          <Wrap spacing={2} align="center">
+            <WrapItem>
+              <Text fontWeight="semibold" color="gray.900">
+                Free
+              </Text>
+            </WrapItem>
+            <WrapItem>
+              <StatusBadge>
+                {status === "canceled" ? "Canceled" : "Current plan"}
+              </StatusBadge>
+            </WrapItem>
+          </Wrap>
+
+          <Text fontSize="sm" color="gray.700">
+            Basic link saving, folders, favorites, search, notes, highlights,
+            reader view, and API/MCP access.
+          </Text>
+
+          <Box pt={2} borderTop="1px solid" borderTopColor="gray.200">
+            <VStack align="left" spacing={2}>
+              <HStack justify="space-between" align="baseline" wrap="wrap" spacing={2}>
+                <Text fontSize="sm" fontWeight="semibold" color="gray.900">
+                  {PLUS_PLAN_NAME}
+                </Text>
+                {priceText && (
+                  <Text fontSize="sm" color="gray.600">
+                    {priceText}
+                  </Text>
+                )}
+              </HStack>
+              <Text fontSize="sm" color="gray.700">
+                Adds the AI assistant, automatic link reviews, auto tags, and AI
+                summaries.
+              </Text>
+              <Box pt={1}>
+                <Button
+                  size="sm"
+                  colorScheme="brand"
+                  onClick={() => checkoutMutation.mutate()}
+                  isLoading={checkoutMutation.isLoading}
+                >
+                  Upgrade to {PLUS_PLAN_NAME}
+                </Button>
+              </Box>
+            </VStack>
+          </Box>
+        </VStack>
+      </Box>
+    );
+  }
+
+  return (
+    <VStack maxWidth="48ch" spacing={4} align="left" data-testid="plan-section">
+      <Heading as="h2" size="md">
+        Plan
+      </Heading>
+      {renderReturnNotice()}
+      {renderPlanCard()}
+    </VStack>
+  );
+}
