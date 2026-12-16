@@ -817,3 +817,88 @@ func TestCreateLinkCorpusUpdateAfterDeleteDoesNotRecreate(t *testing.T) {
 		Status(http.StatusNotFound).
 		End()
 }
+
+// A link that the save could not tell was an article (so it was created
+// as summarized, that is, never to be summarized) becomes due for a summary
+// when the background corpus shows that it is one.
+func TestCreateLinkCorpusUpdateMarksArticleForSummary(t *testing.T) {
+	ctx := context.Background()
+	h := testutil.Handler()
+	usr, _ := testutil.NewUser(t, ctx)
+
+	const (
+		articleURL = "https://summary-reset.example.com/article"
+		pageURL    = "https://summary-reset.example.com/page"
+	)
+
+	testutil.Analyzer().SetGatherCorpusHook(func(ctx context.Context, url string) (*analyze.Response, error) {
+		return &analyze.Response{
+			URL:       url,
+			Corpus:    "$ a corpus that starts like a field path " + url,
+			IsArticle: url == articleURL,
+		}, nil
+	})
+	t.Cleanup(func() { testutil.Analyzer().SetGatherCorpusHook(nil) })
+
+	for _, tc := range []struct {
+		url              string
+		wantIsSummarized bool
+	}{
+		{url: articleURL, wantIsSummarized: false},
+		{url: pageURL, wantIsSummarized: true},
+	} {
+		var createResp struct {
+			Link model.Link `json:"link"`
+		}
+		apitest.New("create link").
+			Handler(h).
+			Post("/api/links").
+			Header("X-Csrf-Token", testutil.UserCSRF(usr.SessionID)).
+			Cookie("session_id", usr.SessionID).
+			JSON(map[string]string{"url": tc.url}).
+			Expect(t).
+			Status(http.StatusCreated).
+			Assert(func(res *http.Response, _ *http.Request) error {
+				return json.NewDecoder(res.Body).Decode(&createResp)
+			}).
+			End()
+
+		if createResp.Link.IsArticle || !createResp.Link.IsSummarized {
+			t.Fatalf("%s: created with isArticle=%v isSummarized=%v, want false, true",
+				tc.url, createResp.Link.IsArticle, createResp.Link.IsSummarized)
+		}
+
+		wantCorpus := "$ a corpus that starts like a field path " + tc.url
+		var got model.Link
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var getResp struct {
+				Link model.Link `json:"link"`
+			}
+			apitest.New("poll link for corpus").
+				Handler(h).
+				Get(fmt.Sprintf("/api/links/%s", createResp.Link.ID)).
+				Cookie("session_id", usr.SessionID).
+				Expect(t).
+				Status(http.StatusOK).
+				Assert(func(res *http.Response, _ *http.Request) error {
+					return json.NewDecoder(res.Body).Decode(&getResp)
+				}).
+				End()
+
+			got = getResp.Link
+			if got.Corpus == wantCorpus {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		if got.Corpus != wantCorpus {
+			t.Fatalf("%s: corpus = %q, want %q", tc.url, got.Corpus, wantCorpus)
+		}
+		if got.IsArticle != (tc.url == articleURL) || got.IsSummarized != tc.wantIsSummarized {
+			t.Errorf("%s: isArticle=%v isSummarized=%v, want isSummarized=%v",
+				tc.url, got.IsArticle, got.IsSummarized, tc.wantIsSummarized)
+		}
+	}
+}
