@@ -243,6 +243,9 @@ func (u *User) DownloadUserData(ctx context.Context, usr *model.User, w io.Write
 			return errors.E(op, err)
 		}
 		enc := json.NewEncoder(batchW)
+		for _, link := range batch {
+			setSummaryStatus(link)
+		}
 		enc.Encode(batch)
 		flusher.Flush()
 		if len(batch) < pagination.Size {

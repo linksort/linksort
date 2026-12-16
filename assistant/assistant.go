@@ -55,7 +55,7 @@ Features:
 - Notes and highlights: a free-form note about the link ("annotation") plus highlighted passages of the article, each with an optional note, kept in the Notebook panel. Both are searchable and returned by get_link (fields "annotation" and "highlights", where each highlight has "exact" text and an optional "note")
 - Link Management: Edit title, add tags
 - Content Analysis: View AI-generated tags and classification
-- Summary Generation: AI-powered article summaries
+- Summary Generation: AI-powered summaries of saved pages
 
 ### Link Edit Page (/links/:linkId/update)
 
@@ -851,7 +851,7 @@ type SummarizeLinkTool struct {
 func (t *SummarizeLinkTool) Spec() agent.Spec {
 	return agent.Spec{
 		Name:        "summarize_link",
-		Description: "Use this tool to generate an AI summary for a specific link. Only works on article links that have content. If the link is already summarized, returns the existing summary.",
+		Description: "Generate an AI summary for a saved link with enough readable text, or return its existing summary. The summary is empty if there is not enough usable content.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

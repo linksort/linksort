@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PuerkitoBio/goquery"
-
 	"github.com/linksort/linksort/analyze"
 )
 
@@ -292,19 +290,6 @@ func post(ctx context.Context, endpoint string, h http.Header, body []byte) ([]b
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	return raw, resp.StatusCode, resp.Header, err
-}
-
-// linkTextChars counts the characters of text inside links.
-func linkTextChars(fragment string) int {
-	d, err := goquery.NewDocumentFromReader(strings.NewReader(fragment))
-	if err != nil {
-		return 0
-	}
-	n := 0
-	d.Find("a").Each(func(_ int, s *goquery.Selection) {
-		n += len([]rune(strings.Join(strings.Fields(s.Text()), " ")))
-	})
-	return n
 }
 
 func anyStr(v any) string {
