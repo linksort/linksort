@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 )
@@ -26,9 +27,12 @@ func (c *Client) diffbot(ctx context.Context, inputUrl string) (*Response, error
 
 	httpReq.Header.Add("accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(httpReq)
+	// c.httpClient bounds the call; http.DefaultClient never gives up.
+	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("failed to do Diffbot http request: %w", err)
+		// The token is in the query string, which net/http puts in its
+		// errors.
+		return nil, fmt.Errorf("failed to do Diffbot http request: %w", redactURLError(err))
 	}
 	defer resp.Body.Close()
 
@@ -37,7 +41,7 @@ func (c *Client) diffbot(ctx context.Context, inputUrl string) (*Response, error
 	}
 
 	diffbotRes := new(DiffbotResponse)
-	err = json.NewDecoder(resp.Body).Decode(diffbotRes)
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxExtractorResponseBytes)).Decode(diffbotRes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode Diffbot response json: %w", err)
 	}
@@ -61,7 +65,7 @@ func (c *Client) diffbot(ctx context.Context, inputUrl string) (*Response, error
 		Site:      diffbotRes.Objects[0].SiteName,
 		Favicon:   diffbotRes.Objects[0].Icon,
 		Image:     image,
-		Corpus:    applyReadability(diffbotRes.Objects[0].Html),
+		Corpus:    CorpusFromHTML(applyReadability(diffbotRes.Objects[0].Html)),
 		Original:  inputUrl,
 		IsArticle: diffbotRes.Type == "article",
 	}, nil
@@ -128,4 +132,30 @@ type DiffbotImage struct {
 	NaturalWidth  int    `json:"naturalWidth"`
 	Primary       bool   `json:"primary"`
 	DiffbotUri    string `json:"diffbotUri"`
+}
+
+// diffbotExtractor offers Diffbot as one of the providers that
+// EXTRACTION_PROVIDER can name.
+type diffbotExtractor struct{ c *Client }
+
+func (d diffbotExtractor) Name() string { return "diffbot" }
+
+func (d diffbotExtractor) Extract(ctx context.Context, pageURL string) (*Page, error) {
+	res, err := d.c.diffbot(ctx, pageURL)
+	if err != nil {
+		return nil, fmt.Errorf("diffbot: %w", err)
+	}
+	if res.Corpus == "" {
+		return nil, fmt.Errorf("diffbot: %w", errNoContent)
+	}
+
+	return &Page{
+		URL:       res.URL,
+		Title:     res.Title,
+		Site:      res.Site,
+		Favicon:   res.Favicon,
+		Image:     res.Image,
+		Content:   res.Corpus,
+		IsArticle: res.IsArticle,
+	}, nil
 }

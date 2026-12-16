@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 )
@@ -28,7 +29,9 @@ func (c *Client) iframely(ctx context.Context, inputUrl string) (*Response, erro
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("failed to do iFramely http request: %w", err)
+		// The key is in the query string, which net/http puts in its
+		// errors.
+		return nil, fmt.Errorf("failed to do iFramely http request: %w", redactURLError(err))
 	}
 	defer resp.Body.Close()
 
@@ -37,7 +40,7 @@ func (c *Client) iframely(ctx context.Context, inputUrl string) (*Response, erro
 	}
 
 	iframelyRes := new(IframelyResponse)
-	err = json.NewDecoder(resp.Body).Decode(iframelyRes)
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxExtractorResponseBytes)).Decode(iframelyRes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode iFramely response json: %w", err)
 	}
