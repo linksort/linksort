@@ -3,7 +3,6 @@ package analyze
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -17,19 +16,14 @@ import (
 //
 // Request and response shapes:
 //   - https://docs.context.dev/api-reference/web-scraping/scrape.md (the
-//     ScrapeRequest, ScrapeResponse, ScrapeMetadata, CacheMetadata,
+//     ScrapeRequest, ScrapeResponse, ScrapeMetadata,
 //     ScrapeTimeout and ErrorResponse schemas)
 //   - https://docs.context.dev/scrape/page-metadata (the metadata object)
 //   - https://docs.context.dev/keyless.md (what works without a key)
-//   - https://www.context.dev/zero-data-retention ("Successful responses
-//     include the X-Context-ZDR: true header. Scrape also returns
-//     cache_metadata.status set to \"zdr\".")
 //
 // Context.dev's privacy policy (https://www.context.dev/privacy) allows it
-// to use the content of API requests made without zero data retention to
-// improve its services, including to train models. Zero data retention is
-// turned on per organization by Context.dev support; a request asking for it
-// from an organization without it is refused with 403 ZDR_NOT_ENABLED.
+// to use the content of API requests to improve its services, including to
+// train models.
 
 const contextDevEndpoint = "https://api.context.dev/v1/web/scrape"
 
@@ -37,9 +31,6 @@ type ContextDevConfig struct {
 	// APIKey is optional: basic Markdown scrapes work without one, at a
 	// low rate limit that is meant for trying the API.
 	APIKey string
-	// ZDR asks for zero data retention on every request and rejects any
-	// response that does not confirm it. It needs an APIKey.
-	ZDR bool
 	// Timeout bounds the whole call.
 	Timeout time.Duration
 	// Endpoint overrides contextDevEndpoint, for tests.
@@ -53,12 +44,7 @@ type contextDev struct {
 	client *http.Client
 }
 
-var errZDRNotConfirmed = errors.New("zero data retention was requested but the response does not confirm it")
-
-func NewContextDev(cfg ContextDevConfig) (Extractor, error) {
-	if cfg.ZDR && cfg.APIKey == "" {
-		return nil, errors.New("contextdev: zero data retention needs an API key")
-	}
+func NewContextDev(cfg ContextDevConfig) Extractor {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = defaultExtractorTimeout
 	}
@@ -71,7 +57,7 @@ func NewContextDev(cfg ContextDevConfig) (Extractor, error) {
 		client = newBoundedClient(cfg.Timeout)
 	}
 
-	return &contextDev{cfg: cfg, client: client}, nil
+	return &contextDev{cfg: cfg, client: client}
 }
 
 func (c *contextDev) Name() string { return "contextdev" }
@@ -81,7 +67,6 @@ type contextDevRequest struct {
 	Formats      map[string]bool        `json:"formats"`
 	SharedParams map[string]bool        `json:"sharedParams"`
 	TimeoutOpts  *contextDevTimeoutOpts `json:"timeoutOpts,omitempty"`
-	ZDR          string                 `json:"zdr,omitempty"`
 }
 
 type contextDevTimeoutOpts struct {
@@ -111,11 +96,8 @@ func (c *contextDev) Extract(ctx context.Context, pageURL string) (*Page, error)
 			creq.TimeoutOpts = &contextDevTimeoutOpts{Milliseconds: ms, Behavior: "fail"}
 		}
 	}
-	if c.cfg.ZDR {
-		creq.ZDR = "enabled"
-	}
 
-	raw, respHeader, status, err := postJSON(ctx, c.client, c.cfg.Endpoint, headers, creq)
+	raw, _, status, err := postJSON(ctx, c.client, c.cfg.Endpoint, headers, creq)
 	if err != nil {
 		return nil, fmt.Errorf("contextdev: %w", err)
 	}
@@ -131,14 +113,6 @@ func (c *contextDev) Extract(ctx context.Context, pageURL string) (*Page, error)
 	var cr contextDevResponse
 	if err := json.Unmarshal(raw, &cr); err != nil {
 		return nil, fmt.Errorf("contextdev: undecodable response: %w", err)
-	}
-
-	if c.cfg.ZDR && (respHeader.Get("X-Context-ZDR") != "true" || cr.CacheMetadata.Status != "zdr") {
-		// The page was fetched without zero data retention, or we
-		// cannot tell. Do not use it, and do not quietly carry on as if
-		// that were acceptable.
-		return nil, fmt.Errorf("contextdev: %w (X-Context-ZDR %q, cache status %q)",
-			errZDRNotConfirmed, respHeader.Get("X-Context-ZDR"), cr.CacheMetadata.Status)
 	}
 
 	md := cr.Markdown
@@ -166,12 +140,9 @@ func (c *contextDev) Extract(ctx context.Context, pageURL string) (*Page, error)
 }
 
 type contextDevResponse struct {
-	URL           string             `json:"url"`
-	Markdown      contextDevOutput   `json:"markdown"`
-	Metadata      contextDevMetadata `json:"metadata"`
-	CacheMetadata struct {
-		Status string `json:"status"`
-	} `json:"cache_metadata"`
+	URL      string             `json:"url"`
+	Markdown contextDevOutput   `json:"markdown"`
+	Metadata contextDevMetadata `json:"metadata"`
 }
 
 type contextDevOutput struct {

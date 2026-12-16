@@ -72,10 +72,8 @@ var (
 //
 // Keys are read from CONTEXT_DEV_API_KEY, STRING_API_KEY, JINA_API_KEY and
 // DIFFBOT_TOKEN. Context.dev, String and Jina answer without a key at low,
-// trial-only rate limits; Diffbot needs its token. CONTEXTDEV_ZDR=1 asks
-// Context.dev for zero data retention and rejects responses that do not
-// confirm it. EXTRACTION_TIMEOUT (a Go duration such as "20s") bounds each
-// call to a provider.
+// trial-only rate limits; Diffbot needs its token. EXTRACTION_TIMEOUT (a Go
+// duration such as "20s") bounds each call to a provider.
 //
 // diffbot is the Diffbot provider, which needs the analyze Client.
 func ProvidersFromEnv(diffbot Extractor) ([]Extractor, bool, error) {
@@ -110,18 +108,7 @@ func ProvidersFromEnv(diffbot Extractor) ([]Extractor, bool, error) {
 		var p Extractor
 		switch name {
 		case "contextdev":
-			zdr, err := envBool("CONTEXTDEV_ZDR")
-			if err != nil {
-				return nil, false, err
-			}
-			p, err = NewContextDev(ContextDevConfig{
-				APIKey:  os.Getenv("CONTEXT_DEV_API_KEY"),
-				ZDR:     zdr,
-				Timeout: timeout,
-			})
-			if err != nil {
-				return nil, false, err
-			}
+			p = NewContextDev(ContextDevConfig{APIKey: os.Getenv("CONTEXT_DEV_API_KEY"), Timeout: timeout})
 		case "string":
 			p = NewString(StringConfig{APIKey: os.Getenv("STRING_API_KEY"), Timeout: timeout})
 		case "jina":
@@ -138,17 +125,6 @@ func ProvidersFromEnv(diffbot Extractor) ([]Extractor, bool, error) {
 	}
 
 	return providers, true, nil
-}
-
-func envBool(key string) (bool, error) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
-	case "", "0", "false", "no":
-		return false, nil
-	case "1", "true", "yes":
-		return true, nil
-	default:
-		return false, fmt.Errorf("invalid %s %q: use 1 or 0", key, os.Getenv(key))
-	}
 }
 
 // postJSON posts body as JSON to endpoint with the given headers and returns

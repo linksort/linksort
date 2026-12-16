@@ -282,7 +282,7 @@ func TestIframelyErrorsDoNotLeakKey(t *testing.T) {
 }
 
 func TestProvidersFromEnv(t *testing.T) {
-	keys := []string{"EXTRACTION_PROVIDER", "EXTRACTION_TIMEOUT", "CONTEXT_DEV_API_KEY", "CONTEXTDEV_ZDR", "DIFFBOT_TOKEN"}
+	keys := []string{"EXTRACTION_PROVIDER", "EXTRACTION_TIMEOUT", "CONTEXT_DEV_API_KEY", "DIFFBOT_TOKEN"}
 	tests := []struct {
 		name    string
 		env     map[string]string
@@ -294,9 +294,7 @@ func TestProvidersFromEnv(t *testing.T) {
 		{name: "none", env: map[string]string{"EXTRACTION_PROVIDER": "none"}, wantSet: true},
 		{name: "one", env: map[string]string{"EXTRACTION_PROVIDER": "contextdev"}, want: "contextdev", wantSet: true},
 		{name: "ordered", env: map[string]string{"EXTRACTION_PROVIDER": " ContextDev, string ,jina,diffbot", "DIFFBOT_TOKEN": "t"}, want: "contextdev,string,jina,diffbot", wantSet: true},
-		{name: "zdr", env: map[string]string{"EXTRACTION_PROVIDER": "contextdev", "CONTEXT_DEV_API_KEY": "k", "CONTEXTDEV_ZDR": "1"}, want: "contextdev", wantSet: true},
-		{name: "zdr without key", env: map[string]string{"EXTRACTION_PROVIDER": "contextdev", "CONTEXTDEV_ZDR": "1"}, wantErr: "needs an API key"},
-		{name: "bad zdr", env: map[string]string{"EXTRACTION_PROVIDER": "contextdev", "CONTEXTDEV_ZDR": "on please"}, wantErr: "CONTEXTDEV_ZDR"},
+		{name: "contextdev with key", env: map[string]string{"EXTRACTION_PROVIDER": "contextdev", "CONTEXT_DEV_API_KEY": "k"}, want: "contextdev", wantSet: true},
 		{name: "diffbot without token", env: map[string]string{"EXTRACTION_PROVIDER": "diffbot"}, wantErr: "DIFFBOT_TOKEN"},
 		{name: "unknown", env: map[string]string{"EXTRACTION_PROVIDER": "contextdev,nope"}, wantErr: "nope"},
 		{name: "twice", env: map[string]string{"EXTRACTION_PROVIDER": "string,string"}, wantErr: "twice"},

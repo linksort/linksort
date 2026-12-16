@@ -124,7 +124,6 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 - `IFRAMELY_KEY` - iFramely API key for enhanced content extraction (used in place of Diffbot in extract). Without it iFramely is not called.
 - `EXTRACTION_PROVIDER` - Optional, comma-separated, in order: `contextdev`, `string`, `jina`, `diffbot`, or `none`. See "Page Content Extraction" below. Unset keeps the behaviour from before it existed.
 - `CONTEXT_DEV_API_KEY`, `STRING_API_KEY`, `JINA_API_KEY` - Keys for those providers. Optional: all three answer without a key at low, trial-only rate limits.
-- `CONTEXTDEV_ZDR` - `1` sends `zdr: "enabled"` to Context.dev and rejects any response that does not confirm zero data retention. Needs `CONTEXT_DEV_API_KEY` and ZDR enabled on the Context.dev organization.
 - `EXTRACTION_TIMEOUT` - Go duration bounding each provider call (default `30s`).
 - `MAILGUN_KEY` - Email service for password resets
 - `APP_SECRET` - Application secret for CSRF tokens
@@ -143,7 +142,7 @@ After the link is saved, `GatherCorpus` runs in the background (`controller/link
 
 Every provider's output goes through the same whitelist (Markdown via blackfriday first), so reader view, summaries, search and MCP see the same HTML fragment format as before. `UpdateLinkCorpus` also makes a link due for a summary (`issummarized=false`) when the corpus shows it is an article and it has no summary yet. Keys are sent only in headers and never logged; Diffbot and iFramely take theirs in the query string, which is redacted from logged errors.
 
-Providers: Context.dev (`analyze/contextdev.go`; fetches, renders, unblocks, reads PDFs, returns Markdown and metadata; without ZDR its privacy policy allows training on request content, so set `CONTEXTDEV_ZDR=1` in production), String (`analyze/usestring.go`; fetches and unblocks, returns raw HTML that our own parser reads; PDFs are fetched again as Markdown), Jina Reader (`analyze/jina.go`), Diffbot (`analyze/diffbot.go`).
+Providers: Context.dev (`analyze/contextdev.go`; fetches, renders, unblocks, reads PDFs, returns Markdown and metadata; its privacy policy allows it to train on request content), String (`analyze/usestring.go`; fetches and unblocks, returns raw HTML that our own parser reads; PDFs are fetched again as Markdown), Jina Reader (`analyze/jina.go`), Diffbot (`analyze/diffbot.go`).
 
 `go run ./cmd/extracteval -out /tmp/eval` runs a fixed list of real URLs through the local path and every provider that can run with the keys present, and writes per-URL results, corpora and a summary (`-list` shows what can run; `-extractors` and `-only` narrow it; `EVAL_STRING=1` opts in to String's 50-a-day keyless allowance).
 
