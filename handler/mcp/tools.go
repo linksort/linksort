@@ -219,9 +219,8 @@ func newTools() []*tool {
 
 		// A link is only ever summarized once.
 		newTool("summarize_link", "Summarize a link",
-			"Generate an AI summary of a link's article text and save it on the link. Only links that are "+
-				"articles with text can be summarized. If the link already has a summary, the existing one is "+
-				"returned. Returns the link with its 'summary'.",
+			"Generate and save an AI summary of a link with enough readable text. Returns the link with "+
+				"its new or existing 'summary', or an empty summary if there is not enough usable content.",
 			_adds, linkOnly, summarizeLink).idempotent(),
 
 		newTool("add_link_to_folder", "Add a link to a folder",

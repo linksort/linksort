@@ -65,7 +65,9 @@ type result struct {
 	LinkDensity float64 `json:"linkDensity"`
 	Blocked     string  `json:"blocked,omitempty"`
 	LooksMain   bool    `json:"looksMain"`
-	Sample      string  `json:"sample"`
+	// SummaryEligible is analyze.SummaryEligible's verdict on the corpus.
+	SummaryEligible bool   `json:"summaryEligible"`
+	Sample          string `json:"sample"`
 }
 
 func main() {
@@ -204,16 +206,14 @@ func runCandidate(c candidate, targets []target, out string) error {
 	return nil
 }
 
-// blockedPhrases are what bot walls, consent walls and paywalls say instead
-// of the page. A corpus that consists mostly of one of these is not content.
+// In addition to the app's wall phrases, flag these broader matches for
+// manual review. They should not disqualify a summary on their own.
 var blockedPhrases = []string{
 	"just a moment", "enable javascript", "enable js", "access denied", "are you a robot",
-	"verify you are human", "captcha", "attention required", "subscribe to continue",
+	"verify you are human", "captcha", "attention required",
 	"please disable your ad blocker", "unusual traffic", "you have been blocked",
 	"checking your browser", "javascript is not available", "something went wrong",
-	// Paywalls and legal notices that stand in for the article.
-	"subscribe to unlock", "continue reading your article", "try unlimited access",
-	"only $1 for", "subscribe now", "data mine or scrape",
+	"only $1 for", "subscribe now",
 }
 
 // assess records simple signs of whether a corpus is a page's main content:
@@ -221,29 +221,18 @@ var blockedPhrases = []string{
 // person are still needed; this only flags the obvious failures.
 func assess(r *result, corpus string) {
 	r.CorpusBytes = len(corpus)
-	text := strings.Join(strings.Fields(analyze.PlainText(corpus)), " ")
-	r.TextChars = len([]rune(text))
+	stats := analyze.StatsOf(corpus)
+	text := stats.Text
+	r.TextChars = stats.TextChars
+	r.LinkDensity = stats.LinkShare()
+	r.SummaryEligible = stats.SummaryEligible()
 
-	if r.TextChars > 0 {
-		r.LinkDensity = float64(linkTextChars(corpus)) / float64(r.TextChars)
-	}
-
-	lower := strings.ToLower(text)
 	if r.TextChars < 3000 {
-		for _, p := range blockedPhrases {
-			if strings.Contains(lower, p) {
-				r.Blocked = p
-				break
-			}
-		}
+		r.Blocked = wallPhrase(text)
 	}
 	if r.Blocked == "" {
-		lt := strings.ToLower(r.Title)
-		for _, p := range blockedPhrases {
-			if strings.Contains(lt, p) {
-				r.Blocked = "title: " + p
-				break
-			}
+		if p := wallPhrase(r.Title); p != "" {
+			r.Blocked = "title: " + p
 		}
 	}
 
@@ -585,12 +574,21 @@ func isRealTitle(r result) bool {
 	if !strings.Contains(t, " ") && strings.Contains(t, ".") {
 		return false
 	}
-	lt := strings.ToLower(t)
+	return wallPhrase(t) == ""
+}
+
+// wallPhrase returns the first of analyze's wall phrases or blockedPhrases
+// in text, matched without regard to case, or "".
+func wallPhrase(text string) string {
+	if p := analyze.WallPhrase(text); p != "" {
+		return p
+	}
+	lower := strings.ToLower(text)
 	for _, p := range blockedPhrases {
-		if strings.Contains(lt, p) {
-			return false
+		if strings.Contains(lower, p) {
+			return p
 		}
 	}
 
-	return true
+	return ""
 }

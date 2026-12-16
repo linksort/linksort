@@ -58,7 +58,7 @@ type Link struct {
 	IsAnnotated  bool               `json:"isAnnotated"`
 	Highlights   HighlightList      `json:"highlights"`
 	Summary      string             `json:"summary"`
-	IsSummarized bool               `json:"isSummarized"`
+	IsSummarized bool               `json:"isSummarized" bson:"-"`
 	IsArticle    bool               `json:"isArticle"`
 }
 
@@ -97,6 +97,7 @@ type LinkStore interface {
 	CreateLink(context.Context, *Link) (*Link, error)
 	UpdateLink(context.Context, *Link) (*Link, error)
 	UpdateLinkCorpus(context.Context, string, string, bool) error
+	SaveLinkSummary(ctx context.Context, link *Link, summary string) error
 	RefreshLinkDetails(ctx context.Context, id string, saved, fresh LinkDetails) error
 	DeleteLink(context.Context, *Link) error
 	DeleteAllLinksByUser(ctx context.Context, u *User) error
