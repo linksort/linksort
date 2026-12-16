@@ -3,7 +3,6 @@ package analyze
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,11 +34,7 @@ func contextDevServer(t *testing.T, handler func(w http.ResponseWriter, r *http.
 func newTestContextDev(t *testing.T, srv *httptest.Server, cfg ContextDevConfig) Extractor {
 	t.Helper()
 	cfg.Endpoint = srv.URL
-	ex, err := NewContextDev(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ex
+	return NewContextDev(cfg)
 }
 
 func serveFile(t *testing.T, w http.ResponseWriter, name string) {
@@ -114,13 +109,19 @@ func TestContextDevSendsKeyAndDeadline(t *testing.T) {
 		if to["milliseconds"] != float64(18000) || to["behavior"] != "fail" {
 			t.Errorf("timeoutOpts = %v", body["timeoutOpts"])
 		}
+		// An ordinary keyed request does not ask for zero data
+		// retention, and its response (no X-Context-ZDR header, a
+		// shared-cache hit) is used as is.
+		if _, ok := body["zdr"]; ok {
+			t.Errorf("sent zdr = %v", body["zdr"])
+		}
 		serveFile(t, w, "testdata/contextdev-article.json")
 	})
 
-	_, err := newTestContextDev(t, srv, ContextDevConfig{APIKey: "test-key", Timeout: 20 * time.Second}).
+	page, err := newTestContextDev(t, srv, ContextDevConfig{APIKey: "test-key", Timeout: 20 * time.Second}).
 		Extract(context.Background(), "https://arstechnica.com/a")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || page.Content == "" {
+		t.Fatalf("page = %v, err = %v", page, err)
 	}
 }
 
@@ -140,58 +141,6 @@ func TestContextDevCapsDeadline(t *testing.T) {
 	}
 }
 
-func TestContextDevZDR(t *testing.T) {
-	article, err := os.ReadFile("testdata/contextdev-article.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The fixture was a keyless cache hit; a ZDR response bypasses the
-	// cache and says so.
-	zdrArticle := strings.Replace(string(article), `"status": "hit"`, `"status": "zdr"`, 1)
-
-	tests := []struct {
-		name    string
-		header  string
-		body    string
-		wantErr bool
-	}{
-		{name: "confirmed", header: "true", body: zdrArticle},
-		{name: "no header", body: zdrArticle, wantErr: true},
-		{name: "served from the shared cache", header: "true", body: string(article), wantErr: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := contextDevServer(t, func(w http.ResponseWriter, r *http.Request, body map[string]any) {
-				if body["zdr"] != "enabled" {
-					t.Errorf("zdr = %v", body["zdr"])
-				}
-				if tc.header != "" {
-					w.Header().Set("X-Context-ZDR", tc.header)
-				}
-				_, _ = io.WriteString(w, tc.body)
-			})
-
-			page, err := newTestContextDev(t, srv, ContextDevConfig{APIKey: "k", ZDR: true}).Extract(context.Background(), "https://arstechnica.com/a")
-			if tc.wantErr {
-				if !errors.Is(err, errZDRNotConfirmed) || page != nil {
-					t.Errorf("err = %v, page = %v", err, page)
-				}
-				return
-			}
-			if err != nil || page.Content == "" {
-				t.Errorf("err = %v", err)
-			}
-		})
-	}
-}
-
-func TestContextDevZDRNeedsKey(t *testing.T) {
-	if _, err := NewContextDev(ContextDevConfig{ZDR: true}); err == nil {
-		t.Error("no error")
-	}
-}
-
 func TestContextDevFailures(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -199,14 +148,6 @@ func TestContextDevFailures(t *testing.T) {
 		body   string
 		want   string
 	}{
-		{
-			// From the ZDR_NOT_ENABLED 403 in the scrape reference and
-			// the ErrorResponse schema.
-			name:   "zdr not enabled",
-			status: http.StatusForbidden,
-			body:   `{"message":"Zero data retention is not enabled for your organization.","error_code":"ZDR_NOT_ENABLED","request_id":"d7aa1c3a-38d2-4fb5-92c8-0f0cac3efa37"}`,
-			want:   "status 403: ZDR_NOT_ENABLED",
-		},
 		{
 			// The keyless refusal example in https://docs.context.dev/keyless.md.
 			name:   "keyless refusal",

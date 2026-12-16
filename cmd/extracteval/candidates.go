@@ -44,14 +44,10 @@ func candidates() []candidate {
 	if os.Getenv("CONTEXT_DEV_API_KEY") != "" {
 		contextDevGap = time.Second
 	}
-	contextDev, err := analyze.NewContextDev(analyze.ContextDevConfig{
+	contextDev := analyze.NewContextDev(analyze.ContextDevConfig{
 		APIKey:  os.Getenv("CONTEXT_DEV_API_KEY"),
-		ZDR:     os.Getenv("CONTEXTDEV_ZDR") == "1",
 		Timeout: 45 * time.Second,
 	})
-	if err != nil {
-		panic(err)
-	}
 
 	cs := []candidate{
 		currentCandidate(),
