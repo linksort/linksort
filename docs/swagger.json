@@ -27,6 +27,133 @@
     "host": "linksort.com",
     "basePath": "/api",
     "paths": {
+        "/billing/checkout": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the URL of a hosted checkout page. 409 if the user already has a subscription or is grandfathered; 404 if billing is off.",
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Start a checkout for Linksort Plus",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/billing.URLResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/portal": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the URL of the hosted customer portal, where the subscription can be canceled and the payment method changed. 409 if the user has no billing account; 404 if billing is off.",
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Open the billing portal",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/billing.URLResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/webhook": {
+            "post": {
+                "description": "Called by Stripe. Authenticated by the Stripe-Signature header; 400 if it does not verify.",
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Receive a Stripe webhook event",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Stripe webhook signature",
+                        "name": "Stripe-Signature",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/conversations": {
             "get": {
                 "security": [
@@ -99,6 +226,12 @@
                             "$ref": "#/definitions/payload.Error"
                         }
                     },
+                    "402": {
+                        "description": "upgrade_required: the feature needs Linksort Plus",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -129,6 +262,12 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "402": {
+                        "description": "upgrade_required: the feature needs Linksort Plus",
                         "schema": {
                             "$ref": "#/definitions/payload.Error"
                         }
@@ -234,6 +373,12 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "402": {
+                        "description": "upgrade_required: the feature needs Linksort Plus",
                         "schema": {
                             "$ref": "#/definitions/payload.Error"
                         }
@@ -925,6 +1070,12 @@
                             "$ref": "#/definitions/payload.Error"
                         }
                     },
+                    "402": {
+                        "description": "upgrade_required: the feature needs Linksort Plus",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -1082,6 +1233,14 @@
                 "ToolUseTypeRequest",
                 "ToolUseTypeResponse"
             ]
+        },
+        "billing.URLResponse": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                }
+            }
         },
         "conversation.ConverseRequest": {
             "type": "object",
@@ -1402,6 +1561,45 @@
                 }
             }
         },
+        "model.BillingStatus": {
+            "type": "string",
+            "enum": [
+                "none",
+                "active",
+                "trialing",
+                "past_due",
+                "canceled",
+                "grandfathered"
+            ],
+            "x-enum-varnames": [
+                "BillingStatusNone",
+                "BillingStatusActive",
+                "BillingStatusTrialing",
+                "BillingStatusPastDue",
+                "BillingStatusCanceled",
+                "BillingStatusGrandfathered"
+            ]
+        },
+        "model.BillingView": {
+            "type": "object",
+            "properties": {
+                "cancelAtPeriodEnd": {
+                    "type": "boolean"
+                },
+                "currentPeriodEnd": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "price": {
+                    "$ref": "#/definitions/model.Price"
+                },
+                "status": {
+                    "$ref": "#/definitions/model.BillingStatus"
+                }
+            }
+        },
         "model.Conversation": {
             "type": "object",
             "properties": {
@@ -1617,6 +1815,34 @@
                 }
             }
         },
+        "model.Plan": {
+            "type": "string",
+            "enum": [
+                "free",
+                "plus"
+            ],
+            "x-enum-varnames": [
+                "PlanFree",
+                "PlanPlus"
+            ]
+        },
+        "model.Price": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "interval": {
+                    "type": "string"
+                },
+                "intervalCount": {
+                    "type": "integer"
+                },
+                "unitAmount": {
+                    "type": "integer"
+                }
+            }
+        },
         "model.TagDetail": {
             "type": "object",
             "properties": {
@@ -1671,11 +1897,20 @@
         "model.User": {
             "type": "object",
             "properties": {
+                "billing": {
+                    "$ref": "#/definitions/model.BillingView"
+                },
                 "createdAt": {
                     "type": "string"
                 },
                 "email": {
                     "type": "string"
+                },
+                "features": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
                 },
                 "firstName": {
                     "type": "string"
@@ -1694,6 +1929,14 @@
                 },
                 "lastName": {
                     "type": "string"
+                },
+                "plan": {
+                    "description": "Plan, Features and Billing are computed from BillingState, the\naccount's age and the server's billing configuration by\nbilling.Entitlements.Decorate whenever a user is loaded. They are\nnever stored.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.Plan"
+                        }
+                    ]
                 },
                 "tagTree": {
                     "$ref": "#/definitions/model.TagNode"

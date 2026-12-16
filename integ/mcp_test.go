@@ -49,6 +49,13 @@ func postMCP(t *testing.T, token string, headers map[string]string, body interfa
 func postMCPTo(t *testing.T, path, token string, headers map[string]string, body interface{}) *mcpResponse {
 	t.Helper()
 
+	return postMCPToHandler(t, testutil.Handler(), path, token, headers, body)
+}
+
+// postMCPToHandler is postMCPTo against the given handler.
+func postMCPToHandler(t *testing.T, h http.Handler, path, token string, headers map[string]string, body interface{}) *mcpResponse {
+	t.Helper()
+
 	raw, ok := body.(string)
 	if !ok {
 		b, err := json.Marshal(body)
@@ -63,7 +70,7 @@ func postMCPTo(t *testing.T, path, token string, headers map[string]string, body
 		contentType = ct
 	}
 
-	req := apitest.New().Handler(testutil.Handler()).Post(path).
+	req := apitest.New().Handler(h).Post(path).
 		ContentType(contentType).Body(raw)
 	if token != "" {
 		req = req.Header("Authorization", "Bearer "+token)
@@ -169,11 +176,18 @@ func rpcResult(t *testing.T, res *mcpResponse) obj {
 func callTool(t *testing.T, u *model.User, name string, args interface{}) (bool, string) {
 	t.Helper()
 
+	return callToolOn(t, testutil.Handler(), u, name, args)
+}
+
+// callToolOn is callTool against the given handler.
+func callToolOn(t *testing.T, h http.Handler, u *model.User, name string, args interface{}) (bool, string) {
+	t.Helper()
+
 	params := obj{"name": name}
 	if args != nil {
 		params["arguments"] = args
 	}
-	result := rpcResult(t, postMCP(t, u.Token, nil, rpc(1, "tools/call", params)))
+	result := rpcResult(t, postMCPToHandler(t, h, mcpPath, u.Token, nil, rpc(1, "tools/call", params)))
 
 	content := result["content"].([]interface{})
 	if len(content) != 1 {

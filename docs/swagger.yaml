@@ -47,6 +47,11 @@ definitions:
     x-enum-varnames:
     - ToolUseTypeRequest
     - ToolUseTypeResponse
+  billing.URLResponse:
+    properties:
+      url:
+        type: string
+    type: object
   conversation.ConverseRequest:
     properties:
       message:
@@ -263,6 +268,35 @@ definitions:
       user:
         $ref: '#/definitions/model.User'
     type: object
+  model.BillingStatus:
+    enum:
+    - none
+    - active
+    - trialing
+    - past_due
+    - canceled
+    - grandfathered
+    type: string
+    x-enum-varnames:
+    - BillingStatusNone
+    - BillingStatusActive
+    - BillingStatusTrialing
+    - BillingStatusPastDue
+    - BillingStatusCanceled
+    - BillingStatusGrandfathered
+  model.BillingView:
+    properties:
+      cancelAtPeriodEnd:
+        type: boolean
+      currentPeriodEnd:
+        type: string
+      enabled:
+        type: boolean
+      price:
+        $ref: '#/definitions/model.Price'
+      status:
+        $ref: '#/definitions/model.BillingStatus'
+    type: object
   model.Conversation:
     properties:
       createdAt:
@@ -405,6 +439,25 @@ definitions:
     required:
     - role
     type: object
+  model.Plan:
+    enum:
+    - free
+    - plus
+    type: string
+    x-enum-varnames:
+    - PlanFree
+    - PlanPlus
+  model.Price:
+    properties:
+      currency:
+        type: string
+      interval:
+        type: string
+      intervalCount:
+        type: integer
+      unitAmount:
+        type: integer
+    type: object
   model.TagDetail:
     properties:
       confidence:
@@ -440,10 +493,16 @@ definitions:
     type: object
   model.User:
     properties:
+      billing:
+        $ref: '#/definitions/model.BillingView'
       createdAt:
         type: string
       email:
         type: string
+      features:
+        additionalProperties:
+          type: boolean
+        type: object
       firstName:
         type: string
       folderTree:
@@ -456,6 +515,14 @@ definitions:
         type: string
       lastName:
         type: string
+      plan:
+        allOf:
+        - $ref: '#/definitions/model.Plan'
+        description: |-
+          Plan, Features and Billing are computed from BillingState, the
+          account's age and the server's billing configuration by
+          billing.Entitlements.Decorate whenever a user is loaded. They are
+          never stored.
       tagTree:
         $ref: '#/definitions/model.TagNode'
       token:
@@ -498,6 +565,91 @@ info:
   title: Linksort API
   version: "1.0"
 paths:
+  /billing/checkout:
+    post:
+      description: Returns the URL of a hosted checkout page. 409 if the user already
+        has a subscription or is grandfathered; 404 if billing is off.
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/billing.URLResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      security:
+      - ApiKeyAuth: []
+      summary: Start a checkout for Linksort Plus
+      tags:
+      - billing
+  /billing/portal:
+    post:
+      description: Returns the URL of the hosted customer portal, where the subscription
+        can be canceled and the payment method changed. 409 if the user has no billing
+        account; 404 if billing is off.
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/billing.URLResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      security:
+      - ApiKeyAuth: []
+      summary: Open the billing portal
+      tags:
+      - billing
+  /billing/webhook:
+    post:
+      description: Called by Stripe. Authenticated by the Stripe-Signature header;
+        400 if it does not verify.
+      parameters:
+      - description: Stripe webhook signature
+        in: header
+        name: Stripe-Signature
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      summary: Receive a Stripe webhook event
+      tags:
+      - billing
   /conversations:
     get:
       responses:
@@ -539,6 +691,10 @@ paths:
             $ref: '#/definitions/payload.Error'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "402":
+          description: 'upgrade_required: the feature needs Linksort Plus'
           schema:
             $ref: '#/definitions/payload.Error'
         "500":
@@ -607,6 +763,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/payload.Error'
+        "402":
+          description: 'upgrade_required: the feature needs Linksort Plus'
+          schema:
+            $ref: '#/definitions/payload.Error'
         "404":
           description: Not Found
           schema:
@@ -632,6 +792,10 @@ paths:
           description: No Content
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "402":
+          description: 'upgrade_required: the feature needs Linksort Plus'
           schema:
             $ref: '#/definitions/payload.Error'
         "500":
@@ -1075,6 +1239,10 @@ paths:
             $ref: '#/definitions/link.SummarizeLinkResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "402":
+          description: 'upgrade_required: the feature needs Linksort Plus'
           schema:
             $ref: '#/definitions/payload.Error'
         "404":

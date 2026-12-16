@@ -9,6 +9,7 @@ import (
 
 	"github.com/linksort/linksort/agent"
 	"github.com/linksort/linksort/assistant"
+	"github.com/linksort/linksort/billing"
 	"github.com/linksort/linksort/db"
 	"github.com/linksort/linksort/errors"
 	handler "github.com/linksort/linksort/handler/conversation"
@@ -32,6 +33,10 @@ type Conversation struct {
 	ConversationStore model.ConversationStore
 	Transactor        db.Transactor
 	AssistantClient   *assistant.Client
+	// Entitlements gates the assistant. Nil means billing is off. Reading
+	// conversations stays open to everyone; creating, continuing and
+	// starting link reviews require the assistant feature.
+	Entitlements *billing.Entitlements
 }
 
 func (c *Conversation) CreateConversation(
@@ -40,6 +45,10 @@ func (c *Conversation) CreateConversation(
 	req *handler.CreateConversationRequest,
 ) (*model.Conversation, error) {
 	op := errors.Op("controller.CreateConversation")
+
+	if err := c.Entitlements.Require(usr, model.FeatureAssistant); err != nil {
+		return nil, errors.E(op, err)
+	}
 
 	// Create a new conversation with the user's ID
 	conv := &model.Conversation{
@@ -122,6 +131,10 @@ func (c *Conversation) StartLinkReview(
 ) (*model.Conversation, int, error) {
 	op := errors.Op("controller.StartLinkReview")
 
+	if err := c.Entitlements.Require(usr, model.FeatureAssistant); err != nil {
+		return nil, 0, errors.E(op, err)
+	}
+
 	var conv *model.Conversation
 	var newLinkCount int
 
@@ -186,6 +199,10 @@ func (c *Conversation) Converse(
 	req *handler.ConverseRequest,
 ) (<-chan *model.ConverseEvent, error) {
 	op := errors.Op("controller.Converse")
+
+	if err := c.Entitlements.Require(usr, model.FeatureAssistant); err != nil {
+		return nil, errors.E(op, err)
+	}
 
 	// Get the conversation to ensure it exists and belongs to user
 	conversation, err := c.GetConversation(ctx, usr, req.ID, &model.Pagination{Page: 0, Size: 16})

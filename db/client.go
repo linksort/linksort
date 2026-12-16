@@ -82,6 +82,18 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 				SetUnique(true).
 				SetSparse(true),
 		},
+		{
+			// Webhooks find the user by the payment provider's customer
+			// ID. Partial, so the many users without one cost nothing and
+			// existing documents need no migration.
+			Keys: bson.D{primitive.E{Key: "billing.customerId", Value: 1}},
+			Options: options.Index().
+				SetName("billing_customerId").
+				SetUnique(true).
+				SetPartialFilterExpression(bson.M{
+					"billing.customerId": bson.M{"$exists": true},
+				}),
+		},
 	})
 	if err != nil {
 		return errors.Wrap(op, err)
@@ -124,6 +136,20 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 			},
 		},
 	})
+
+	_, err = client.Database("test").
+		Collection(BillingEventsCollection).
+		Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			// Processed webhook events are remembered for long enough to
+			// outlast Stripe's retries (up to three days).
+			Keys:    bson.D{primitive.E{Key: "processedAt", Value: 1}},
+			Options: options.Index().SetExpireAfterSeconds(int32(BillingEventRetention.Seconds())),
+		},
+	})
+	if err != nil {
+		return errors.Wrap(op, err)
+	}
 
 	_, err = client.Database("test").
 		Collection("messages").
