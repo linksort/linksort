@@ -110,7 +110,7 @@ func TestGatherCorpusWithoutProviderSettingKeepsDiffbot(t *testing.T) {
 	if s.count("api.diffbot.com") != 1 || s.count("example.com") != 0 {
 		t.Errorf("hits = %v", s.hits)
 	}
-	if !strings.Contains(res.Corpus, "Diffbot words.") || !res.IsArticle {
+	if !strings.Contains(res.Corpus, "Diffbot words.") || !res.IsArticle || res.FromProvider {
 		t.Errorf("res = %+v", res)
 	}
 }
@@ -152,7 +152,7 @@ func TestGatherCorpusKeepsGoodLocalResult(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ex.calls.Load() != 0 {
+			if ex.calls.Load() != 0 || res.FromProvider {
 				t.Error("asked a provider for a page that was read locally")
 			}
 			// An article's corpus is stored again to mark it as one;
@@ -178,6 +178,29 @@ func TestGatherCorpusEscalates(t *testing.T) {
 				t.Errorf("calls = %d, res = %+v", ex.calls.Load(), res)
 			}
 		})
+	}
+}
+
+func TestGatherCorpusReturnsProviderDetails(t *testing.T) {
+	body := "<p>" + strings.Repeat("The article itself. ", 60) + "</p>"
+	for title, want := range map[string]string{
+		"The Real Title":   "The Real Title",
+		"Just a moment...": "",
+	} {
+		ex := &fakeExtractor{page: &Page{
+			Title: title, Description: "What it is about.", Image: "https://example.com/i.png",
+			Favicon: "https://example.com/f.ico", Site: "Example", Content: body,
+		}}
+		c, _ := providerClient(t, []Extractor{ex}, "")
+
+		res, err := c.GatherCorpus(context.Background(), "https://example.com/wall")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.FromProvider || res.Title != want || res.Description != "What it is about." ||
+			res.Image != "https://example.com/i.png" || res.Favicon != "https://example.com/f.ico" || res.Site != "Example" {
+			t.Errorf("provider title %q: res = %+v", title, res)
+		}
 	}
 }
 

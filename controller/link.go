@@ -96,6 +96,13 @@ func (l *Link) CreateLink(
 	}
 
 	linkID, linkURL := link.ID, link.URL
+	saved := model.LinkDetails{
+		Title:       link.Title,
+		Description: link.Description,
+		Image:       link.Image,
+		Favicon:     link.Favicon,
+		Site:        link.Site,
+	}
 	go func() {
 		res, err := l.Analyzer.GatherCorpus(context.Background(), linkURL)
 		if err != nil {
@@ -106,6 +113,21 @@ func (l *Link) CreateLink(
 		if res.Corpus != "" {
 			if err := l.Store.UpdateLinkCorpus(context.Background(), linkID, res.Corpus, res.IsArticle); err != nil {
 				log.Printf("async corpus update failed for link %s: %v", linkID, err)
+			}
+		}
+
+		// The save could not read the page (that is why a provider was
+		// asked), so its title is often a bot wall's or just the domain.
+		if res.FromProvider {
+			fresh := model.LinkDetails{
+				Title:       res.Title,
+				Description: res.Description,
+				Image:       res.Image,
+				Favicon:     res.Favicon,
+				Site:        res.Site,
+			}
+			if err := l.Store.RefreshLinkDetails(context.Background(), linkID, saved, fresh); err != nil {
+				log.Printf("async details update failed for link %s: %v", linkID, err)
 			}
 		}
 	}()

@@ -60,6 +60,13 @@ type Response struct {
 	Summary     string
 	IsArticle   bool
 
+	// FromProvider is set by GatherCorpus when the corpus came from an
+	// extraction provider because the local result fell short. The
+	// details (title, description, image, favicon, site) are then the
+	// provider's, and better than what the save stored, wherever they are
+	// not empty.
+	FromProvider bool
+
 	// errorPage is set when the page answered with an error status, so
 	// that what it said about itself (often a bot wall or a login page) is
 	// worth less than what the client sent.
@@ -190,12 +197,22 @@ func (c *Client) GatherCorpus(ctx context.Context, url string) (*Response, error
 
 		rlog.Printf("gathered content with %s because the local result was %s", p.Name(), reason)
 
-		return &Response{
-			URL:       url,
-			Original:  url,
-			Corpus:    page.Content,
-			IsArticle: page.IsArticle,
-		}, nil
+		res := &Response{
+			URL:          url,
+			Original:     url,
+			Corpus:       page.Content,
+			IsArticle:    page.IsArticle,
+			FromProvider: true,
+			Description:  page.Description,
+			Image:        page.Image,
+			Favicon:      page.Favicon,
+			Site:         page.Site,
+		}
+		if !isBlockedTitle(page.Title) {
+			res.Title = page.Title
+		}
+
+		return res, nil
 	}
 
 	return nil, fmt.Errorf("local result was %s and no provider did better: %w", reason, errors.Join(errs...))
@@ -219,6 +236,18 @@ var blockedMarkers = []string{
 	"javascript is disabled",
 	"please enable cookies",
 	"captcha",
+}
+
+// isBlockedTitle reports whether title is a bot wall's rather than a page's.
+func isBlockedTitle(title string) bool {
+	t := strings.ToLower(title)
+	for _, m := range blockedMarkers {
+		if strings.Contains(t, m) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // localPage extracts a page the way a save does, and says why the result
