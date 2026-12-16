@@ -62,20 +62,19 @@ func (l *Link) CreateLink(
 		}
 
 		link, err = l.Store.CreateLink(sessCtx, &model.Link{
-			UserID:       u.ID,
-			CreatedAt:    time.Now(),
-			UpdatedAt:    time.Now(),
-			URL:          dat.URL,
-			Image:        dat.Image,
-			Favicon:      dat.Favicon,
-			Title:        dat.Title,
-			Site:         dat.Site,
-			Description:  dat.Description,
-			Corpus:       dat.Corpus,
-			TagDetails:   model.ParseTagDetails(dat.Tags),
-			TagPaths:     model.ParseTagDetailsToPathList(dat.Tags),
-			IsArticle:    dat.IsArticle,
-			IsSummarized: !dat.IsArticle,
+			UserID:      u.ID,
+			CreatedAt:   time.Now(),
+			UpdatedAt:   time.Now(),
+			URL:         dat.URL,
+			Image:       dat.Image,
+			Favicon:     dat.Favicon,
+			Title:       dat.Title,
+			Site:        dat.Site,
+			Description: dat.Description,
+			Corpus:      dat.Corpus,
+			TagDetails:  model.ParseTagDetails(dat.Tags),
+			TagPaths:    model.ParseTagDetailsToPathList(dat.Tags),
+			IsArticle:   dat.IsArticle,
 		})
 		if err != nil {
 			return errors.E(innerOp, err)
@@ -132,7 +131,15 @@ func (l *Link) CreateLink(
 		}
 	}()
 
+	setSummaryStatus(link)
 	return link, user, nil
+}
+
+// Web and iOS request a summary when isSummarized is false. Derive that
+// signal from the current corpus, not a stored flag: older links can be
+// marked "summarized" even though the old article or word gate skipped them.
+func setSummaryStatus(link *model.Link) {
+	link.IsSummarized = link.Summary != "" || !analyze.SummaryEligible(link.Corpus)
 }
 
 func (l *Link) GetLink(ctx context.Context, u *model.User, id string) (*model.Link, error) {
@@ -147,6 +154,7 @@ func (l *Link) GetLink(ctx context.Context, u *model.User, id string) (*model.Li
 		return nil, errors.E(op, errors.Str("no permission"), http.StatusNotFound)
 	}
 
+	setSummaryStatus(link)
 	return link, nil
 }
 
@@ -314,25 +322,23 @@ func (l *Link) SummarizeLink(ctx context.Context, u *model.User, id string) (*mo
 	}
 
 	if link.IsSummarized {
-		// Link already has a summary.
 		return link, nil
 	}
 
-	link.IsSummarized = true
-
-	if link.IsArticle && link.Corpus != "" {
-		link.Summary, err = l.Analyzer.Summarize(ctx, link.Corpus)
-		if err != nil {
-			return nil, errors.E(op, err)
-		}
+	log.FromContext(ctx).Printf("generating link summary (isArticle=%t, corpusBytes=%d)", link.IsArticle, len(link.Corpus))
+	summary, err := l.Analyzer.Summarize(ctx, link.Corpus)
+	if err != nil {
+		return nil, errors.E(op, err)
+	}
+	if strings.TrimSpace(summary) == "" {
+		return nil, errors.E(op, errors.Str("empty summary from analyzer"))
 	}
 
-	updatedLink, err := l.Store.UpdateLink(ctx, link)
-	if err != nil {
+	if err := l.Store.SaveLinkSummary(ctx, link, summary); err != nil {
 		return nil, errors.E(op, errors.Str("failed to update link with summary"), err)
 	}
 
-	return updatedLink, nil
+	return l.GetLink(ctx, u, id)
 }
 
 // CreateHighlight appends a highlight to the link. The whole link document is

@@ -172,7 +172,7 @@ func (c *Client) GatherCorpus(ctx context.Context, url string) (*Response, error
 		res := &Response{URL: url, Original: url}
 		// The save stored this corpus already. Store it again only to
 		// mark the link as an article, which the save cannot tell
-		// without iFramely, so that it gets summarized.
+		// without iFramely. This is metadata, not summary eligibility.
 		if reason == "" && local.IsArticle && c.iframelyKey == "" {
 			res.Corpus, res.IsArticle = local.Content, true
 		}
@@ -307,12 +307,6 @@ func skipProviders(pageURL string) bool {
 }
 
 func (c *Client) Summarize(ctx context.Context, text string) (string, error) {
-	// Only generate summary if text is more than roughly 700 words
-	words := len(strings.Fields(text))
-	if words <= 700 {
-		return "", nil
-	}
-
 	rawsummary, err := c.aiClient.Summarize(ctx, gohtml.Format(text))
 	if err != nil {
 		return "", fmt.Errorf("failed to generate summary: %w", err)

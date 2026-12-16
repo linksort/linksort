@@ -117,7 +117,7 @@ func truncateCorpus(s string, limit int) string {
 // TextLength is the number of characters of text in an HTML fragment,
 // ignoring markup and runs of whitespace.
 func TextLength(fragment string) int {
-	return utf8.RuneCountInString(strings.Join(strings.Fields(PlainText(fragment)), " "))
+	return utf8.RuneCountInString(normalizeSpace(PlainText(fragment)))
 }
 
 // PlainText returns the text of an HTML fragment.
