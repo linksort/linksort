@@ -91,5 +91,8 @@ Security-relevant findings are tracked privately by the owner, not here.
 Facts here were verified on 2026-12-21 against the live account and `main`.
 When you change infrastructure, update the matching file in the same pull
 request or immediately after. When a runbook step turns out to be wrong, fix
-the runbook before you finish the task. Markdown under `docs/` does not
-trigger the web pipeline, so these updates never deploy.
+the runbook before you finish the task. Each runbook has a thin agent skill
+in `.agents/skills/` that points at it; when you add or rename a runbook, do
+the same to its skill and to the index in `.agents/skills/README.md`.
+Markdown under `docs/` and `.agents/` does not trigger the web pipeline, so
+these updates never deploy.
