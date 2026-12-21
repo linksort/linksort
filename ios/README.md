@@ -25,7 +25,7 @@ app group `group.com.linksort`, keychain access group
 ## Layout
 
 ```
-ios/Linksort/
+ios/
 ├── Linksort.xcodeproj                # MARKETING_VERSION / CURRENT_PROJECT_VERSION set once at project level
 ├── LinksortKit/                      # Swift package (no third-party deps)
 │   ├── Sources/LinksortKit/
@@ -68,10 +68,12 @@ ios/Linksort/
 
 ## Build & test
 
+From the [repository root](../README.md):
+
 ```bash
-open ios/Linksort/Linksort.xcodeproj           # pick the "Linksort" scheme
+open ios/Linksort.xcodeproj                   # pick the "Linksort" scheme
 # or from the command line:
-cd ios/Linksort
+cd ios
 xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' build
 xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
@@ -84,13 +86,15 @@ launch the app with `-UITestMock`, which swaps the network layer for an
 in-process fake server (`Linksort/Testing/MockServer.swift`) and an in-memory
 keychain, so they need no network or credentials.
 
-Current counts: 86 unit tests (65 Kit + 21 app) and 10 UI tests, all green,
-plus the opt-in share-sheet end-to-end test (see *Testing the Share Extension*). The
+The share-sheet end-to-end test is opt-in (see *Testing the Share Extension*). The
 UI tests also drive the article web view (long-press to select, the selection
 pill, the mark popover, the Notebook sheet), so WebKit needs a moment on a cold
 simulator; they wait up to ~25 s for it.
 
 ## Scripts
+
+Run these from `ios/`. Use only synthetic data for test fixtures and keep
+signing files, account details, archives and screenshots out of Git.
 
 | Script | Purpose |
 |---|---|
@@ -137,8 +141,8 @@ The API origin is a single constant, `LinksortConfig.baseURL`
    `-BaseURLOverride http://localhost:8080` (empty string clears it).
    Extensions read the same value; both `Info.plist`s allow local networking.
 
-Run the backend from the `linksort` repo (`docker compose up`, or `air` per its
-README). `NSAllowsLocalNetworking` is enabled in the app's `Info.plist`, so
+Run the backend from the [repository root](../README.md) with
+`docker compose up` or `air`. `NSAllowsLocalNetworking` is enabled in the app's `Info.plist`, so
 plain-HTTP localhost works in the simulator. On a device use your Mac's LAN IP
 and add an ATS exception if needed.
 
@@ -305,8 +309,9 @@ account deletion in the app, no in-app sign-up (so Sign in with Apple isn't requ
 
 ## Design
 
-`LinksortKit/Theme/Theme.swift` ports the Chakra theme (`frontend/src/theme/theme.js`)
-and the tokens in the web repo's `DESIGN.md`: brand/gray palettes (gray.600 is
+[`Theme.swift`](LinksortKit/Sources/LinksortKit/Theme/Theme.swift) ports the
+[Chakra theme](../frontend/src/theme/theme.js) and the tokens in
+[`DESIGN.md`](../DESIGN.md): brand/gray palettes (gray.600 is
 `#666666`), the highlighter yellows (`highlight.100/200`, the only non-blue,
 non-gray colour in the chrome), radii, spacing (4rem header, 3rem toolbar,
 20rem Notebook), shadows, the cover-gradient palette and Inter (bundled TTFs,

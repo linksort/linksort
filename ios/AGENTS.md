@@ -1,15 +1,16 @@
 # Working on Linksort for iOS
 
-Short orientation for humans and coding agents. The README covers *what* exists;
-this covers *how we work on it*.
+Read the [root instructions](../AGENTS.md) for the shared workflow and commit
+conventions. Run the commands below from `ios/` unless noted. Paths into the
+web client, Go code and Swagger documentation are relative to the repository root.
 
 ## Source of truth
 
-- The iOS app is a port of the web app in the `linksort` repo
-  (`frontend/src/…`, Go backend). When a feature lands there, port it here and
-  tick it off in `PARITY.md`. Each Swift file's header comment names the web
+- The iOS app mirrors the web client in [frontend/src](../frontend/src/).
+  Keep shared behavior in sync and record deliberate differences in
+  [PARITY.md](PARITY.md). Each Swift file's header comment names the web
   file it mirrors (`/// \`MessageItem.jsx\``) — keep that convention.
-- API contract: the backend's `docs/swagger.yaml` and `handler/*`. Response
+- API contract: [Swagger](../docs/swagger.yaml) and [handlers](../handler/). Response
   envelopes are `{"user": …}`, `{"link": …}`, `{"conversation": …}` etc.
   (`Models/Requests.swift` bottom). Decoders are lenient (`decodeIfPresent` with
   defaults) so new optional server fields never break old clients.
@@ -76,14 +77,16 @@ Screenshots of the live backend: `LINKSORT_EMAIL=… LINKSORT_PASSWORD=… scrip
 
 ## Porting a web change — checklist
 
-1. `git log` in the `linksort` repo; read the touched `frontend/src` files and
-   any new handler/model fields.
-2. Models/requests in `LinksortKit/Models`, client method in `APIClient`.
+1. From the repository root, inspect `git diff` and
+   `git log -- frontend/src handler model payload` for related changes.
+2. Update models and requests in `LinksortKit/Sources/LinksortKit/Models`
+   and client methods in `LinksortKit/Sources/LinksortKit/API/APIClient.swift`.
 3. State in the matching `@Observable` (`Store`, `FilterState`, `ChatModel`,
    `AppState`), view in `Linksort/Features/<Area>`.
 4. `MockServer` route (+ a flag like `-MockLinkReview` if the behaviour is
    conditional) so UI tests and `sim-nav.sh` can exercise it offline.
-5. Tests, `PARITY.md` row, README section if user-visible, commit, push.
+5. Update tests, the `PARITY.md` row and the README if user-visible. Run the
+   scheme tests above. Use the `ios:` prefix for native-only commits.
 
 ## Releasing
 

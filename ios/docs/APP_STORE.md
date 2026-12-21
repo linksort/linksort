@@ -1,6 +1,6 @@
 # Publishing Linksort on the App Store
 
-A step-by-step checklist for shipping `ios/Linksort` (app + Share Extension +
+A step-by-step checklist for shipping `ios/` (app + Share Extension +
 Safari Web Extension) to TestFlight and the App Store. Everything that can be
 prepared in the repo already is; the rest happens in Xcode and App Store Connect.
 
@@ -53,7 +53,7 @@ prepared in the repo already is; the rest happens in Xcode and App Store Connect
    used so far (builds 1–8 of 1.0 have been uploaded) and go above it.
 2. Sanity-check locally:
    ```bash
-   cd ios/Linksort
+   cd ios  # from the repository root
    xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' test
    ```
 3. Archive and upload — either:
@@ -139,7 +139,7 @@ using a dedicated demo account. Do not include credentials in commands,
 screenshots, logs or checked-in files.
 
 ```bash
-cd ios/Linksort
+cd ios  # from the repository root
 scripts/screenshots.sh
 ```
 
