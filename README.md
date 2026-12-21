@@ -18,6 +18,8 @@ all four components.
 See [AGENTS.md](AGENTS.md) for testing and commit conventions. The
 [parity checklist](ios/PARITY.md) tracks shared features and intentional
 platform differences. Xcode is not required to work on the web service.
+The [operations guide](docs/ops/README.md) describes the production setup
+and has the runbooks for running it.
 
 ## Web service development
 
