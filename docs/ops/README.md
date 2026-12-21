@@ -51,7 +51,9 @@ steps you can always run, changes that need approval, and how to verify.
 
 - AWS CLI v2 with credentials for the Linksort account, region `us-east-1`
   for everything, and `jq`. Read-only Lightsail access, plus permission to
-  list the backup bucket, is enough for every check here. Lightsail's DNS,
+  list the backup bucket and read CloudWatch Logs (describe query
+  definitions and log streams, start queries, get query results, filter log
+  events), is enough for every check here. Lightsail's DNS,
   certificate and distribution APIs only answer in `us-east-1`.
 - GitHub access to this repository, which is also how you see CircleCI
   results (commit statuses on `main`).
