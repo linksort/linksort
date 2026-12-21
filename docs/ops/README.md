@@ -12,6 +12,8 @@ runbook that matches the task.
 | Check backups, restore data, rebuild the database host | [Database, backups and restore](runbooks/database-backup-restore.md) |
 | Change a DNS record, check the certificate or email records | [DNS, TLS and email](runbooks/dns-tls-email.md) |
 | The site is down or misbehaving | [Incident response](runbooks/incident-response.md) |
+| Query production logs, run the saved queries | [CloudWatch Logs](runbooks/cloudwatch-logs.md) |
+| Find and fix the cause of a production bug | [Debugging a production issue](runbooks/debugging.md) |
 
 Every runbook has the same shape: when to use it, what you need, read-only
 steps you can always run, changes that need approval, and how to verify.
@@ -36,7 +38,8 @@ steps you can always run, changes that need approval, and how to verify.
    output of `get-container-services` or `get-container-service-deployments`.
    Always project it through `jq` as the runbooks do, and never enable shell
    tracing (`set -x`) or `--debug` around those calls.
-4. **Logs contain personal data** (IP addresses, saved URLs, user agents).
+4. **Logs contain personal data** (IP addresses, saved URLs, user agents,
+   sometimes email addresses).
    Summarize; do not copy log lines into tickets, pull requests or chats.
 5. **One deploy at a time.** Wait for a deployment to become `ACTIVE` before
    starting another. See the deploy runbook.

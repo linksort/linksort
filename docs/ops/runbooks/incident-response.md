@@ -3,9 +3,11 @@
 **Use when:** the site is down, slow or returning errors, or a health check
 failed.
 
-**Needs:** AWS CLI, `jq`, `curl`. Diagnosis is read-only. Do not restart,
-redeploy, roll back or resize anything without the owner's approval, unless
-the owner has told you in advance that you may for this kind of incident.
+**Needs:** AWS CLI, `jq`, `curl`, and the `lsq` helpers from
+[CloudWatch Logs](cloudwatch-logs.md). Diagnosis is read-only. Do not
+restart, redeploy, roll back or resize anything without the owner's
+approval, unless the owner has told you in advance that you may for this
+kind of incident.
 
 ## First five minutes
 
@@ -24,7 +26,21 @@ the owner has told you in advance that you may for this kind of incident.
      --jq '.[] | [.sha[0:8], .commit.committer.date, (.commit.message | split("\n")[0])] | @tsv'
    ```
 
-4. **Find the layer** with the table below.
+4. **Read the saved queries.** Paste the helpers from
+   [CloudWatch Logs](cloudwatch-logs.md) and run its "High-severity first
+   look": server errors, client errors and successful requests per five
+   minutes, and hourly durations. They show when it started, how big it is
+   and whether anything is still being served.
+
+   ```bash
+   for q in "5xx by 5min" "4xx by 5min" "2xx by 5min"; do
+     echo "== $q"; lsq "$q" "3 hours ago"
+   done
+   ```
+
+   If there are 5xx, run "Errors and panics" from the same runbook to see
+   which operation fails and in which release.
+5. **Find the layer** with the table below.
 
 ## Find the layer
 
@@ -32,12 +48,15 @@ the owner has told you in advance that you may for this kind of incident.
 | --- | --- | --- |
 | DNS does not resolve | DNS or registrar | `dig +short NS linksort.com`, zone listing in [DNS, TLS and email](dns-tls-email.md) |
 | TLS error in the browser | Certificate or distribution | Certificate status and dates |
-| 502, 503 or 504 with a CloudFront error page | Container not answering, or answering too slowly: the distribution gives up after 30 seconds, well before the server's own timeout | Service state, newest deployment state, container log, slow request count |
-| Marketing page loads, sign-in or any `/api` call fails or hangs | Database | Instance state and status checks; container log for MongoDB errors |
-| 500 on some actions only | Application bug or a provider outage | Sentry, newest release |
+| 502, 503 or 504 with a CloudFront error page | Container not answering, or answering too slowly: the distribution gives up when the server sends nothing for 30 seconds, well before the server's own timeout | Service state, newest deployment state, `2xx by 5min`, slowest requests |
+| Marketing page loads, sign-in or any `/api` call fails or hangs | Database | Instance state and status checks; errors and panics; container log for MongoDB errors at start-up |
+| 500 on some actions only | Application bug or a provider outage | Sentry, errors and panics, status by route, newest release |
+| Users are signed out or get 401 or 403 | Sessions, CSRF or a bad release | Client errors by status, newest release |
 | Slow everywhere | Container CPU, database CPU | Metrics below |
-| AI features fail, everything else works | Bedrock or the IAM role | Sentry, container log for Bedrock errors |
-| Saving links is slow or content is missing | Extraction providers | Container log; the local pass still works without them |
+| AI features fail, everything else works | Bedrock or the IAM role | Sentry, errors and panics |
+| Saving links is slow or content is missing | Extraction providers | Slowest requests, application lines outside requests; the local pass still works without them |
+
+The checks named after queries are in [CloudWatch Logs](cloudwatch-logs.md).
 
 Service and database state:
 
@@ -51,7 +70,10 @@ aws lightsail get-instance --instance-name mongo $R --output json |
   jq -c '.instance.state'
 ```
 
-Recent container output. Start with the shape, which contains no personal
+Recent container output. This is the fallback for the last few minutes
+when CloudWatch is unavailable or the server cannot ship its logs, and the
+only place for panic stack traces and for errors from a container that
+exits during start-up. Start with the shape, which contains no personal
 data: requests by status, how many took over ten seconds, and application
 log lines by level. A call returns about a thousand lines at most, so keep
 the window short.
@@ -99,8 +121,8 @@ aws lightsail get-instance-metric-data --instance-name mongo --metric-name CPUUt
   jq -c '{mongo_cpu_recent_max: [.metricData | sort_by(.timestamp) | .[-6:][] | .maximum | round]}'
 ```
 
-Older history is in CloudWatch Logs, group `linksort-main`, one stream per
-release.
+History beyond these few minutes is in CloudWatch Logs; see
+[CloudWatch Logs](cloudwatch-logs.md).
 
 ## Actions, with approval
 
@@ -147,3 +169,7 @@ Run the full [health check](health-check.md). Write a short account for the
 owner: timeline in UTC, cause, what was done, what was not verified, and one
 or two changes that would have prevented or shortened it. If a runbook was
 wrong or missing a step, fix it in the same sitting.
+
+When the cause is in the code, fix it with
+[Debugging a production issue](debugging.md): logs, local reproduction,
+fix, end-to-end test, pull request.

@@ -88,7 +88,10 @@ CircleCI.
 Read [docs/ops/README.md](docs/ops/README.md) before any operational task.
 It holds the topology, the rules for working on production, and runbooks
 for health checks, deploys and rollbacks, configuration and secrets,
-database backups and restores, DNS and certificates, and incidents. In
+database backups and restores, DNS and certificates, incidents,
+CloudWatch Logs and its saved queries, and debugging. Debug a production
+issue in this order: read the logs in CloudWatch, reproduce it locally,
+develop the fix, test end to end, then cut a pull request. In
 short: the read-only checks listed there are fine at any time; never call
 an operation that returns credentials; anything that changes production
 needs the owner's approval for that action; never print deployment JSON,
