@@ -14,7 +14,36 @@ commas, e.g. `backend, web: add a filter option`. Keep unrelated fixes separate.
 
 ## Project Overview
 
-Linksort is an open source bookmarking application with AI-powered features. It consists of a Go backend API server and a React frontend, with MongoDB for data storage and AWS Bedrock for AI functionality.
+Linksort is an open source bookmarking application. The Go server at the
+repository root serves the React app (`frontend/`) and API, backed by MongoDB
+and AWS Bedrock. The SwiftUI app and its extensions live in `ios/`; the
+Gatsby marketing site lives in `splash/`. Paths in this file are root-relative.
+
+## Working across components
+
+- For user-facing changes, assess both clients. Unless the task is scoped to
+  one platform, implement the feature on both where applicable. Read
+  [ios/AGENTS.md](ios/AGENTS.md) before editing iOS. Update
+  [ios/PARITY.md](ios/PARITY.md) for shared behavior and intentional differences.
+- Trace the API from `handler/`, `model/` and `payload/` through
+  `frontend/src/hooks/` and `ios/LinksortKit/Sources/LinksortKit/{API,Models}/`.
+  Keep responses compatible with released iOS versions. Update Swagger via
+  the command below, the iOS mock server and affected tests when the contract changes.
+- Keep `frontend/src/theme/theme.js` and the Kit's `Theme/Theme.swift` aligned.
+  Changes to `frontend/src/utils/highlights.js` must also be checked against
+  the Kit's `Utilities/HighlightScript.swift`.
+- Run the tests for each affected component. For API changes, include affected
+  client suites. For iOS, run the Linksort scheme from `ios/` on macOS (see
+  its agent guide). For splash changes, use Node 20 and run `yarn build` in
+  `splash/`. Go and React test commands are below.
+- This repository is public. Never commit signing material, account details,
+  local Xcode settings or screenshots containing private data. Use synthetic
+  fixtures. Do not push or release without approval.
+
+CircleCI checks the full available change range in `.circleci/web-scope.sh`.
+Only iOS and known documentation paths bypass the web pipeline. Published
+Markdown in `splash/content/`, generated API code, mixed changes and unknown
+ranges still run it. The web pipeline does not validate iOS.
 
 ## Key Architecture Components
 
