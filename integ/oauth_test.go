@@ -38,6 +38,10 @@ func TestOAuthFormRedirect(t *testing.T) {
 
 			testutil.Handler().ServeHTTP(w, r)
 
+			if got := w.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+
 			location := w.Header().Get("Location")
 			if !tc.ExpectToken {
 				if w.Code != http.StatusOK || location != "" {
