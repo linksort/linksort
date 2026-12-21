@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
@@ -97,7 +99,7 @@ func WithAccessLogging(h http.Handler) http.Handler {
 				Str("Method", r.Method).
 				Str("UserAgent", r.UserAgent()).
 				Str("IP", r.Header.Get("X-Forwarded-For")).
-				Stringer("URL", r.URL).
+				Str("URL", redactURL(r.URL)).
 				Int("Status", status).
 				Int("Size", size).
 				Dur("Duration", duration).
@@ -108,6 +110,29 @@ func WithAccessLogging(h http.Handler) http.Handler {
 			),
 		),
 	)
+}
+
+// redactURL returns the URL as a string with the value of any "token" query
+// parameter replaced, because the sign-in flow puts the user's API token there.
+func redactURL(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+
+	c := *u
+	q, err := url.ParseQuery(u.RawQuery)
+	switch {
+	case err != nil && strings.Contains(u.RawQuery, "token"):
+		// The query might still hold a token, so drop all of it.
+		c.RawQuery = "REDACTED"
+	case err == nil && q.Has("token"):
+		for i := range q["token"] {
+			q["token"][i] = "REDACTED"
+		}
+		c.RawQuery = q.Encode()
+	}
+
+	return c.String()
 }
 
 // RequestIDFromContext gets the request's ID from the context, if there is one.
