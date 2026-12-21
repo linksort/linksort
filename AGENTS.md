@@ -45,6 +45,25 @@ Only iOS and known documentation paths bypass the web pipeline. Published
 Markdown in `splash/content/`, generated API code, mixed changes and unknown
 ranges still run it. The web pipeline does not validate iOS.
 
+## Operations
+
+Production runs on Amazon Lightsail in `us-east-1`: container service
+`ls-prod` behind the distribution `ls-cdn`, MongoDB on the instance `mongo`,
+daily backups to object storage, and DNS for `linksort.com`. A merge to
+`main` that touches server or web code deploys to production through
+CircleCI.
+
+Read [docs/ops/README.md](docs/ops/README.md) before any operational task.
+It holds the topology, the rules for working on production, and runbooks
+for health checks, deploys and rollbacks, configuration and secrets,
+database backups and restores, DNS and certificates, and incidents. In
+short: the read-only checks listed there are fine at any time; never call
+an operation that returns credentials; anything that changes production
+needs the owner's approval for that action; never print deployment JSON,
+secrets, raw logs or account identifiers, and never commit them; report
+security findings to the owner privately. Keep those files current when
+infrastructure changes.
+
 ## Key Architecture Components
 
 ### Backend (Go)
