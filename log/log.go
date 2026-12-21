@@ -3,11 +3,13 @@ package log
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -112,27 +114,105 @@ func WithAccessLogging(h http.Handler) http.Handler {
 	)
 }
 
-// redactURL returns the URL as a string with the value of any "token" query
-// parameter replaced, because the sign-in flow puts the user's API token there.
+// redacted replaces a value that must not be logged.
+const redacted = "REDACTED"
+
+// maxUnescapes bounds how many layers of percent-encoding throughEncoding
+// looks through. One layer is a URL carried in a parameter such as
+// "redirect_uri".
+const maxUnescapes = 3
+
+// tokenAssignment matches a token parameter inside another value, such as
+// "token=" or "access_token=". Only characters of a parameter name may stand
+// between "token" and "=", so that a search for "tokenizer x=1" is kept.
+var tokenAssignment = regexp.MustCompile(`(?i)token[\w.\-\[\]]*=`)
+
+// percentEscape matches one percent-encoded byte.
+var percentEscape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
+// RedactQuery returns the raw query with every value that may hold a token
+// replaced, because the sign-in flow puts the user's API token there. A value
+// is replaced when its parameter is named like a token or when the value
+// itself carries a token parameter, as a URL in "redirect_uri" can.
+func RedactQuery(rawQuery string) string {
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		if throughEncoding(rawQuery, mentionsToken) {
+			// The query might still hold a token, so drop all of it.
+			return redacted
+		}
+
+		return rawQuery
+	}
+
+	changed := false
+
+	for name, values := range q {
+		for i, v := range values {
+			if mentionsToken(name) || throughEncoding(v, tokenAssignment.MatchString) {
+				values[i] = redacted
+				changed = true
+			}
+		}
+	}
+
+	if !changed {
+		return rawQuery
+	}
+
+	return q.Encode()
+}
+
+// redactURL returns the URL as a string with its query redacted by
+// RedactQuery.
 func redactURL(u *url.URL) string {
 	if u == nil {
 		return ""
 	}
 
 	c := *u
-	q, err := url.ParseQuery(u.RawQuery)
-	switch {
-	case err != nil && strings.Contains(u.RawQuery, "token"):
-		// The query might still hold a token, so drop all of it.
-		c.RawQuery = "REDACTED"
-	case err == nil && q.Has("token"):
-		for i := range q["token"] {
-			q["token"][i] = "REDACTED"
-		}
-		c.RawQuery = q.Encode()
-	}
+	c.RawQuery = RedactQuery(u.RawQuery)
 
 	return c.String()
+}
+
+func mentionsToken(s string) bool {
+	return strings.Contains(strings.ToLower(s), "token")
+}
+
+// throughEncoding reports whether match holds for s as it is or under its
+// percent-encoding, as it would for a URL nested in a parameter. A value still
+// encoded after maxUnescapes layers counts as a match, because what it holds
+// is unknown.
+func throughEncoding(s string, match func(string) bool) bool {
+	for i := 0; i < maxUnescapes; i++ {
+		if match(s) {
+			return true
+		}
+
+		unescaped := unescape(s)
+		if unescaped == s {
+			return false
+		}
+
+		s = unescaped
+	}
+
+	return match(s) || unescape(s) != s
+}
+
+// unescape removes one layer of percent-encoding. Unlike url.QueryUnescape it
+// skips malformed escapes rather than failing, so that one of them cannot
+// hide the rest of the value.
+func unescape(s string) string {
+	return percentEscape.ReplaceAllStringFunc(s, func(e string) string {
+		b, err := hex.DecodeString(e[1:])
+		if err != nil {
+			return e
+		}
+
+		return string(b)
+	})
 }
 
 // RequestIDFromContext gets the request's ID from the context, if there is one.
