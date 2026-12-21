@@ -18,7 +18,7 @@ if [[ $base =~ ^[a-f0-9]{40}$ && $base != "$(git rev-parse HEAD)" ]] &&
    git diff --quiet --no-renames "$base" HEAD -- . \
      ':(exclude)ios/' ':(exclude)ext/' ':(exclude,glob)*.md' ':(exclude)splash/README.md' \
      ':(exclude,glob)docs/**/*.md' ':(exclude,glob)prompts/**/*.md' \
-     ':(exclude,glob).impeccable/**/*.md'; then
+     ':(exclude,glob).impeccable/**/*.md' ':(exclude,glob).agents/**/*.md'; then
   echo skip
 else
   echo run
