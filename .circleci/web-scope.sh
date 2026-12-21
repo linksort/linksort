@@ -10,11 +10,13 @@ fi
 
 # Only exclude known non-runtime paths. In particular, splash/content/*.md
 # is published and docs/docs.go is compiled into the server. Disable rename
-# detection so moving a server file into ios/ still counts as a deletion.
+# detection so moving a server file into ios/ or ext/ still counts as a
+# deletion. The browser extension (ext/) is packaged separately and is not
+# part of the server image.
 if [[ $base =~ ^[a-f0-9]{40}$ && $base != "$(git rev-parse HEAD)" ]] &&
    git merge-base --is-ancestor "$base" HEAD &&
    git diff --quiet --no-renames "$base" HEAD -- . \
-     ':(exclude)ios/' ':(exclude,glob)*.md' ':(exclude)splash/README.md' \
+     ':(exclude)ios/' ':(exclude)ext/' ':(exclude,glob)*.md' ':(exclude)splash/README.md' \
      ':(exclude,glob)docs/**/*.md' ':(exclude,glob)prompts/**/*.md' \
      ':(exclude,glob).impeccable/**/*.md'; then
   echo skip

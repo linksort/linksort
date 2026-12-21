@@ -8,7 +8,7 @@ commands:
       # Halting one job counts as success, so every downstream job must
       # honor the same decision before setting up AWS or remote Docker.
       - run:
-          name: Skip web work for native-only and documentation changes
+          name: Skip web work for iOS, extension and documentation changes
           command: |
             case "$(cat /tmp/linksort-ci/scope)" in
               skip) circleci-agent step halt ;;
