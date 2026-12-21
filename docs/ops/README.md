@@ -1,0 +1,90 @@
+# Operating Linksort
+
+This directory is the operations context for people and agents who run
+Linksort in production. Start with [topology.md](topology.md), then use the
+runbook that matches the task.
+
+| Task | Runbook |
+| --- | --- |
+| Is production healthy? Daily or after a deploy | [Health check](runbooks/health-check.md) |
+| Ship, verify or roll back a release | [Deploy and rollback](runbooks/deploy-and-rollback.md) |
+| Add, change or rotate a setting or secret | [Configuration and secrets](runbooks/configuration.md) |
+| Check backups, restore data, rebuild the database host | [Database, backups and restore](runbooks/database-backup-restore.md) |
+| Change a DNS record, check the certificate or email records | [DNS, TLS and email](runbooks/dns-tls-email.md) |
+| The site is down or misbehaving | [Incident response](runbooks/incident-response.md) |
+
+Every runbook has the same shape: when to use it, what you need, read-only
+steps you can always run, changes that need approval, and how to verify.
+
+## Rules for agents
+
+1. **Read with care, change only with approval.** The read-only checks in
+   these runbooks and public HTTP GETs are fine at any time. Other
+   read-only calls are fine too, except any that return credentials, keys
+   or passwords (instance access details, key pair downloads, bucket access
+   keys): never call those. Every command marked **Changes production**
+   needs the owner's approval for that specific action, each time. A merge
+   to `main` is a production deploy and needs the same approval. Downloading
+   a backup archive needs approval as well; it holds every user's data.
+2. **This repository is public.** Never commit or paste secret values,
+   connection strings, access keys, the AWS account ID, IP addresses, bucket
+   names, origin hostnames, raw logs or user data. Look identifiers up with
+   the commands here instead of writing them down. Report security findings
+   and weaknesses to the owner privately, never in a pull request, issue or
+   commit message. This guide deliberately leaves them out.
+3. **Deployment JSON contains every production secret.** Never print the raw
+   output of `get-container-services` or `get-container-service-deployments`.
+   Always project it through `jq` as the runbooks do, and never enable shell
+   tracing (`set -x`) or `--debug` around those calls.
+4. **Logs contain personal data** (IP addresses, saved URLs, user agents).
+   Summarize; do not copy log lines into tickets, pull requests or chats.
+5. **One deploy at a time.** Wait for a deployment to become `ACTIVE` before
+   starting another. See the deploy runbook.
+6. **Never point tests at production.** `go test` drops the database named
+   `test`, which is also the name of the production database.
+7. **Prefer the paved road.** Deploy through CircleCI, not by hand. Use the
+   manual commands only when CI is unavailable and the owner agrees.
+8. **Leave a trail.** After any change, record what you ran, the version
+   before and after, and how you verified it, wherever the task was assigned.
+
+## Access you need
+
+- AWS CLI v2 with credentials for the Linksort account, region `us-east-1`
+  for everything, and `jq`. Read-only Lightsail access, plus permission to
+  list the backup bucket, is enough for every check here. Lightsail's DNS,
+  certificate and distribution APIs only answer in `us-east-1`.
+- GitHub access to this repository, which is also how you see CircleCI
+  results (commit statuses on `main`).
+- Sentry organization `linksort`, projects `backend` and `frontend`.
+- SSH to the database host is not part of any routine procedure. The few
+  checks that need it are listed in the database runbook for the owner.
+
+## Known gaps
+
+These are the places where an operator cannot yet rely on automation.
+Closing them is the roadmap for running Linksort with less human attention.
+Security-relevant findings are tracked privately by the owner, not here.
+
+- **One app node and one database host.** A host failure, or a bad release
+  that still passes the health check, disrupts the service until someone
+  acts.
+- **Restores are untested.** Backups land every day, but no one has restored
+  one end to end. Treat the restore runbook as unproven until a drill is done.
+- **Backups are never pruned,** and the bucket is past its storage bundle.
+- **The backup job lives on the host.** The script and its schedule are not
+  in this repository and are not checked by CI.
+- **Host state is not visible through the AWS API.** MongoDB version and
+  configuration, disk and memory use need a look at the host itself.
+- **Deploys can race.** The deploy job reads "newest image" and "newest
+  deployment" rather than the ones it created.
+- **Monitoring coverage is unverified.** Before relying on any alert,
+  confirm with the owner what would actually notify someone.
+- **Frontend, iOS and extension tests are not run by CI.**
+
+## Keeping this current
+
+Facts here were verified on 2026-12-21 against the live account and `main`.
+When you change infrastructure, update the matching file in the same pull
+request or immediately after. When a runbook step turns out to be wrong, fix
+the runbook before you finish the task. Markdown under `docs/` does not
+trigger the web pipeline, so these updates never deploy.
