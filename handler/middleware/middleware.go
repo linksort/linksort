@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -206,13 +207,13 @@ func WithPanicHandling(handler http.Handler) http.Handler {
 						rvalStr,
 						raven.NewException(errors.Str(rvalStr),
 							raven.GetOrNewStacktrace(err, 2, 3, nil)),
-						raven.NewHttp(r))
+						sentryRequest(r))
 				} else {
 					packet = raven.NewPacket(
 						rvalStr,
 						raven.NewException(errors.Str(rvalStr),
 							raven.NewStacktrace(2, 3, nil)),
-						raven.NewHttp(r))
+						sentryRequest(r))
 				}
 				raven.Capture(packet, nil)
 				payload.WriteError(w, r, errors.Str(rvalStr))
@@ -221,6 +222,31 @@ func WithPanicHandling(handler http.Handler) http.Handler {
 
 		handler.ServeHTTP(w, r)
 	})
+}
+
+// sentryRequest describes the request for a Sentry report without the
+// credentials it carries: the session cookie, the API and CSRF tokens in its
+// headers, and any token in its query or in the address it was sent from.
+// raven.NewHttp has already masked passwords and secrets in the query.
+func sentryRequest(r *http.Request) *raven.Http {
+	h := raven.NewHttp(r)
+	h.Query = log.RedactQuery(h.Query)
+	h.Cookies = ""
+
+	for _, name := range []string{"Authorization", "Cookie", "X-Csrf-Token"} {
+		delete(h.Headers, name)
+	}
+
+	if referer, ok := h.Headers["Referer"]; ok {
+		if u, err := url.Parse(referer); err == nil {
+			u.RawQuery = log.RedactQuery(u.RawQuery)
+			h.Headers["Referer"] = u.String()
+		} else {
+			delete(h.Headers, "Referer")
+		}
+	}
+
+	return h
 }
 
 func isWriteRequest(method string) bool {
