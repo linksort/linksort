@@ -149,7 +149,7 @@ problem shows up as a failed deployment.
 | Signal | Where | Notes |
 | --- | --- | --- |
 | Application errors | Sentry, projects `backend` and `frontend` | `SENTRY_DSN` at run time, `REACT_APP_SENTRY_DSN` at build time. `RELEASE` tags backend events with the git SHA |
-| Application logs | CloudWatch Logs group `linksort-main`, 90-day retention | One stream per release. JSON request records |
+| Application logs | CloudWatch Logs group `linksort-main`, 90-day retention | One stream per release. JSON request records and application lines. 13 saved Logs Insights queries; see [CloudWatch Logs](runbooks/cloudwatch-logs.md) |
 | Recent container output | `aws lightsail get-container-log` | Recent output only, 1,000 events per call. Use CloudWatch Logs for history |
 | Container CPU and memory | `get-container-service-metric-data` | |
 | Instance CPU, network, status checks | `get-instance-metric-data` | No memory or disk metrics |
