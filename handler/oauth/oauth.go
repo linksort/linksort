@@ -3,12 +3,12 @@ package oauth
 import (
 	"context"
 	"embed"
-	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gorilla/mux"
 	"github.com/linksort/linksort/errors"
@@ -63,7 +63,7 @@ func (s *config) Oauth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	redirectURI := r.URL.Query().Get("redirect_uri")
-	if isValidRedirectURI(redirectURI) {
+	if !isAllowedRedirectURI(redirectURI) {
 		s.handleError(w, r,
 			errors.Strf("invalid redirect uri: %s", redirectURI),
 			"Invalid redirect URI.")
@@ -86,14 +86,12 @@ func (s *config) Oauth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r,
-		fmt.Sprintf("%s?token=%s", redirectURI, url.QueryEscape(usr.Token)),
-		http.StatusFound)
+	s.redirectWithToken(w, r, redirectURI, usr.Token)
 }
 
 func (s *config) OauthForm(w http.ResponseWriter, r *http.Request) {
 	redirectURI := r.URL.Query().Get("redirect_uri")
-	if isValidRedirectURI(redirectURI) {
+	if !isAllowedRedirectURI(redirectURI) {
 		s.handleError(w, r,
 			errors.Strf("invalid redirect uri: %s", redirectURI),
 			"Invalid redirect URI.")
@@ -103,9 +101,7 @@ func (s *config) OauthForm(w http.ResponseWriter, r *http.Request) {
 	c, err := r.Cookie("session_id")
 	if err == nil {
 		if user, err := s.AuthController.WithCookie(r.Context(), c.Value); err == nil {
-			http.Redirect(w, r,
-				fmt.Sprintf("%s?token=%s", redirectURI, url.QueryEscape(user.Token)),
-				http.StatusFound)
+			s.redirectWithToken(w, r, redirectURI, user.Token)
 			return
 		}
 	}
@@ -135,6 +131,45 @@ func (s *config) handleError(w http.ResponseWriter, r *http.Request, err error, 
 	}
 }
 
-func isValidRedirectURI(s string) bool {
-	return !(strings.HasPrefix(s, "https://linksort.com") || strings.HasPrefix(s, "linksort://oauth-callback"))
+// isAllowedRedirectURI reports whether the sign-in flow may send the user's
+// API token to the given URI. It accepts the iOS app's callback and any path
+// on https://linksort.com, which is what the browser extensions use. Browser
+// extension builds have sent both "https://linksort.com/oauth" and
+// "https://linksort.com/", so the path is not pinned.
+func isAllowedRedirectURI(s string) bool {
+	if s == "" || strings.ContainsAny(s, "\\") || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return false
+	}
+
+	if s == "linksort://oauth-callback" {
+		return true
+	}
+
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+
+	return u.Scheme == "https" &&
+		u.Opaque == "" &&
+		u.User == nil &&
+		u.Host == "linksort.com" &&
+		u.Fragment == "" &&
+		(u.Path == "" || strings.HasPrefix(u.Path, "/"))
+}
+
+// redirectWithToken redirects to an allowed redirect URI with the token added
+// to its query.
+func (s *config) redirectWithToken(w http.ResponseWriter, r *http.Request, redirectURI, token string) {
+	u, err := url.Parse(redirectURI)
+	if err != nil {
+		s.handleError(w, r, err, "Invalid redirect URI.")
+		return
+	}
+
+	q := u.Query()
+	q.Set("token", token)
+	u.RawQuery = q.Encode()
+
+	http.Redirect(w, r, u.String(), http.StatusFound)
 }
