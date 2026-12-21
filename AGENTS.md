@@ -2,6 +2,16 @@
 
 This file provides guidance to Claude Code and other AI agents when working with code in this repository.
 
+## Commits
+
+Use `<component>: <imperative summary>` for new commits, for example
+`ios: fix share sheet layout`. Use `backend` (Go, API, MCP), `web` (React),
+`ios` (app, Kit and extensions), `splash` (marketing site), `ci` (pipelines),
+`infra` (Docker and development infrastructure), `docs` (shared documentation)
+or `repo` (repository tooling and structure). Keep each commit focused on
+one logical change. For an atomic cross-component change, join scopes with
+commas, e.g. `backend, web: add a filter option`. Keep unrelated fixes separate.
+
 ## Project Overview
 
 Linksort is an open source bookmarking application with AI-powered features. It consists of a Go backend API server and a React frontend, with MongoDB for data storage and AWS Bedrock for AI functionality.
