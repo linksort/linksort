@@ -5,14 +5,15 @@
 ![Screenshot](./splash/static/github.jpeg)
 
 Linksort is an open source bookmarking application. This repository contains
-the server, web app, native iOS app and marketing site. A normal clone includes
-all four components.
+the server, web app, native iOS app, browser extension and marketing site. A
+normal clone includes all five components.
 
 | Component | Where to start | Local development |
 | --- | --- | --- |
 | Go API and MCP server | [Server entry point](cmd/serve/main.go), [handlers](handler/) | `docker compose up` from the root |
 | React web app | [frontend/src](frontend/src/) | Included in Compose, or `cd frontend && yarn start` |
 | Native app, Share and Safari extensions | [iOS development guide](ios/README.md) | On macOS, `open ios/Linksort.xcodeproj` and select the Linksort scheme |
+| Chrome and Firefox extension | [Extension guide](ext/README.md) | Load `ext/src` unpacked; `cd ext && make zip` to package |
 | Marketing site | [Splash guide](splash/README.md) | Node 20, then `cd splash && yarn && yarn start` |
 
 See [AGENTS.md](AGENTS.md) for testing and commit conventions. The

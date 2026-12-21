@@ -18,7 +18,8 @@ atomic cross-component change, join scopes with commas, e.g.
 Linksort is an open source bookmarking application. The Go server at the
 repository root serves the React app (`frontend/`) and API, backed by MongoDB
 and AWS Bedrock. The SwiftUI app and its extensions live in `ios/`; the
-Gatsby marketing site lives in `splash/`. Paths in this file are root-relative.
+Chrome and Firefox extension (Manifest V3) lives in `ext/`; the Gatsby
+marketing site lives in `splash/`. Paths in this file are root-relative.
 
 ## Working across components
 
@@ -34,17 +35,47 @@ Gatsby marketing site lives in `splash/`. Paths in this file are root-relative.
   Changes to `frontend/src/utils/highlights.js` must also be checked against
   the Kit's `Utilities/HighlightScript.swift`.
 - Run the tests for each affected component. For API changes, include affected
-  client suites. For iOS, run the Linksort scheme from `ios/` on macOS (see
-  its agent guide). For splash changes, use Node 20 and run `yarn build` in
-  `splash/`. Go and React test commands are below.
+  client suites and load the extension unpacked (see its guide). For iOS, run
+  the Linksort scheme from `ios/` on macOS (see its agent guide). For splash
+  changes, use Node 20 and run `yarn build` in `splash/`. Go and React test
+  commands are below.
+- Read [ext/AGENTS.md](ext/AGENTS.md) before editing the browser extension.
+  It has no build step or tests and talks only to production
+  (`https://linksort.com`). Keep these server contracts compatible with
+  released extension versions, which update on the stores' schedule, not
+  with deployments:
+  - `GET /oauth?redirect_uri=https://linksort.com/oauth` (`handler/oauth/`)
+    redirects a signed-in browser (`session_id` cookie) to
+    `<redirect_uri>?token=<API token>`; otherwise it renders the sign-in form,
+    whose `POST /oauth` does the same redirect. `isValidRedirectURI` only
+    accepts `https://linksort.com…` and `linksort://oauth-callback` (iOS). The
+    extension watches `webNavigation` commits on `linksort.com` for a URL
+    containing `?token=`, so keep the query parameter name and the host.
+  - `POST /api/links` with `Authorization: Bearer <token>` and
+    `{title, url, favicon}`. 201 means saved; a 400 whose `url` or `message`
+    is `This link has already been saved.` also counts as success, so keep
+    that string; 401 and 403 make the user sign in again.
+  - CORS for `chrome-extension://`, `moz-extension://` and
+    `safari-web-extension://` origins with the `Authorization` header
+    (`middleware.IsExtensionOrigin`, `wrap` in `handler/handler.go`).
+  - The token is the user's API token (`model.User.Token`, shown under API
+    Access on the Account page). Changing the password
+    (`controller.User.ChangePassword`) rotates it and signs out every extension.
+- `ios/SafariExtension/Resources/` started as a copy of the same web extension
+  but is a separate MV2 build: it signs in with `POST /api/users/sessions`
+  and shares the app's Keychain token through native messaging (`token.js`).
+  Its icons, fonts and `hushed-face.svg` are identical to `ext/src/`. When you
+  change the popup or options page, check whether the Safari copy needs the
+  same change; the two are not generated from each other.
 - This repository is public. Never commit signing material, account details,
   local Xcode settings or screenshots containing private data. Use synthetic
   fixtures. Do not push or release without approval.
 
 CircleCI checks the full available change range in `.circleci/web-scope.sh`.
-Only iOS and known documentation paths bypass the web pipeline. Published
-Markdown in `splash/content/`, generated API code, mixed changes and unknown
-ranges still run it. The web pipeline does not validate iOS.
+Only iOS, the extension and known documentation paths bypass the web
+pipeline. Published Markdown in `splash/content/`, generated API code, mixed
+changes and unknown ranges still run it. The web pipeline does not validate
+iOS or the extension.
 
 ## Operations
 
