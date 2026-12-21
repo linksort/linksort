@@ -1,0 +1,5 @@
+{"textDelta":"Let me "}
+{"textDelta":"check."}
+{"toolUseDelta":{"id":"t9","name":"create_folder","type":"request"}}
+{"toolUseDelta":{"id":"t9","name":"create_folder","type":"response","status":"success"}}
+{"textDelta":"All set."}
