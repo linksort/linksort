@@ -20,11 +20,9 @@ Read "Rules for agents" in `docs/ops/README.md` first. They apply to every
 step. The ones that matter most:
 
 - Read-only checks are fine. Anything marked "Changes production", and any
-  merge to `main`, needs the owner's approval for that action, each time.
-  The one exception is a backend 5xx or frontend bug fix: the Engineer may
-  merge the exact revision that the Reviewer gave GREEN once CI has passed,
-  and the Operator then verifies it. A latency mitigation always needs the
-  owner's explicit approval first.
+  merge to `main`, needs the owner's approval for that action, each time,
+  unless rule 1 authorizes it in advance (proven bug fixes, rolling back a
+  bad release, restarting a stuck app). Tell the owner about every change.
 - Never print deployment JSON, secrets, raw logs or user data, and never
   call an operation that returns credentials.
 - The repository is public. Report security findings to the owner

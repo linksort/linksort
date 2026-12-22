@@ -5,7 +5,7 @@ change, or a secret must be rotated.
 
 **Needs:** AWS CLI, `jq`. Listing names is read-only. Changing anything
 **changes production**, restarts the app through a new deployment, and needs
-the owner's approval. Secret values come from the owner or the provider's
+the owner's approval, except restarting a stuck app. Secret values come from the owner or the provider's
 dashboard; never from a chat log, an issue or this repository.
 
 ## Where configuration lives
@@ -90,7 +90,9 @@ as an argument.
 ## Restart the app
 
 **Changes production.** A deployment identical to the active one starts a
-fresh container. The printed image must be the one that was already active.
+fresh container. When the container is stuck, this is authorized in advance:
+do it and tell the owner. The printed image must be the one that was already
+active.
 
 ```bash
 (

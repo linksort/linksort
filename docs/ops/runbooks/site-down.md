@@ -42,7 +42,8 @@ the owner and changing production.
    does not prove that the server never answered, because logs can be late or
    lost. Check the [container output](#container-output) before concluding that.
 4. Find the layer in the table.
-5. Propose the matching action to the owner.
+5. Take the matching [action](#actions), or ask the owner first where the
+   table says so. Tell the owner about every change.
 
 | Symptom | Likely layer | Check |
 | --- | --- | --- |
@@ -125,20 +126,20 @@ aws lightsail get-container-log --service-name ls-prod --container-name main \
   cut -c1-200 | tail -30
 ```
 
-## Actions, with approval
+## Actions
 
-| Cause | Action | Runbook |
-| --- | --- | --- |
-| Bad release | Roll back to the previous image, then revert the commit | [Deploy and rollback](deploy-and-rollback.md) |
-| Container stuck or unhealthy with no recent change | Create a deployment identical to the active one, which starts a fresh container | "Restart the app" in [Configuration and secrets](configuration.md) |
-| Container out of CPU for a sustained period | Larger power | [Deploy and rollback](deploy-and-rollback.md), "Capacity" |
-| Database instance stopped or failing status checks | Start or reboot the instance; if it does not recover, rebuild from a snapshot | Below, then [Database, backups and restore](database-backup-restore.md) |
-| Data deleted or damaged | Restore | [Database, backups and restore](database-backup-restore.md) |
-| DNS or certificate | Fix the record | [DNS, TLS and email](dns-tls-email.md) |
-| A provider is down | Usually wait. Extraction can be narrowed by changing `EXTRACTION_PROVIDER` | [Configuration and secrets](configuration.md) |
+| Cause | Action | Ask first? | Runbook |
+| --- | --- | --- | --- |
+| Bad release | Roll back to the previous image, then revert the commit | No | [Deploy and rollback](deploy-and-rollback.md) |
+| Container stuck or unhealthy with no recent change | Create a deployment identical to the active one, which starts a fresh container | No | "Restart the app" in [Configuration and secrets](configuration.md) |
+| Container out of CPU for a sustained period | Larger power | Yes | [Deploy and rollback](deploy-and-rollback.md), "Capacity" |
+| Database instance stopped or failing status checks | Start or reboot the instance; if it does not recover, rebuild from a snapshot | Yes | Below, then [Database, backups and restore](database-backup-restore.md) |
+| Data deleted or damaged | Restore | Yes | [Database, backups and restore](database-backup-restore.md) |
+| DNS or certificate | Fix the record | Yes | [DNS, TLS and email](dns-tls-email.md) |
+| A provider is down | Usually wait. Extraction can be narrowed by changing `EXTRACTION_PROVIDER` | Yes | [Configuration and secrets](configuration.md) |
 
-Database instance, **changes production**. Choose one. If the instance is
-`stopped`:
+Database instance, **changes production, ask the owner first**. Choose one. If
+the instance is `stopped`:
 
 ```bash
 aws lightsail start-instance --region us-east-1 --instance-name mongo \
