@@ -99,6 +99,12 @@ func TestApplyReadabilityLeavesArticleThatIsNotContent(t *testing.T) {
 		"aria-hidden":         note(1) + `<div aria-hidden="true">%s</div>`,
 		"display none":        note(1) + `<div style="display:none">%s</div>`,
 		"display none spaced": note(1) + `<div style="color: red; display: none">%s</div>`,
+		"display none loose":  note(1) + `<div style="display : none ;">%s</div>`,
+		"display none tabbed": note(1) + "<div style=\"display\t:\n none\">%s</div>",
+		"display none upper":  note(1) + `<div style="DISPLAY:NONE">%s</div>`,
+		"display none marked": note(1) + `<div style="display:none !important">%s</div>`,
+		"display none last":   note(1) + `<div style="display:block;display:none">%s</div>`,
+		"display none above":  note(1) + `<div style="display:none"><section><div>%s</div></section></div>`,
 		"outside main":        `<main>` + note(1) + `</main>%s`,
 		"outside main role":   `<div role="main">` + note(1) + `</div><div>%s</div>`,
 	} {
@@ -120,8 +126,11 @@ func TestApplyReadabilityKeepsSubstantialBody(t *testing.T) {
 // over a body shorter than minLocalTextLength.
 func TestApplyReadabilityTakesSoleArticleOverShortText(t *testing.T) {
 	for name, format := range map[string]string{
-		"no main region": note(1) + `<div>%s</div>`,
-		"inside main":    `<main>` + note(1) + `<div>%s</div></main>`,
+		"no main region":   note(1) + `<div>%s</div>`,
+		"inside main":      `<main>` + note(1) + `<div>%s</div></main>`,
+		"display block":    note(1) + `<div style="display : block">%s</div>`,
+		"display restored": note(1) + `<div style="display:none;display:block">%s</div>`,
+		"other property":   note(1) + `<div style="--display:none; color: red">%s</div>`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := PlainText(applyReadability(sidePage(format)))
@@ -131,6 +140,17 @@ func TestApplyReadabilityTakesSoleArticleOverShortText(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestApplyReadabilityLeavesArticleHiddenByItsOwnStyle(t *testing.T) {
+	page := sidePage(note(1) + `<div>%s</div>`)
+	hidden := strings.Replace(page, "<article>", `<article style="Display : None">`, 1)
+
+	if hidden == page {
+		t.Fatal("the page has no article to hide")
+	}
+
+	assertNoteOnly(t, hidden)
 }
 
 func TestApplyReadabilityIgnoresArticlesWhenThereAreSeveral(t *testing.T) {
