@@ -727,8 +727,7 @@ func getOpenGraphImageURL(images []*opengraph.Image) string {
 // Places an article element can sit without being what the page is about:
 // sidebars, navigation, the footer, and anything the page does not show.
 const notContentSelector = `aside, nav, footer, template, [hidden], [aria-hidden="true"], ` +
-	`[role="complementary"], [role="navigation"], [role="contentinfo"], ` +
-	`[style*="display:none"], [style*="display: none"]`
+	`[role="complementary"], [role="navigation"], [role="contentinfo"]`
 
 const mainRegionSelector = `main, [role="main"]`
 
@@ -784,7 +783,7 @@ func applyReadability(body string) string {
 // otherwise.
 func soleArticle(d *goquery.Document) *goquery.Selection {
 	article := d.Find("article")
-	if article.Length() != 1 || article.Closest(notContentSelector).Length() > 0 {
+	if article.Length() != 1 || article.Closest(notContentSelector).Length() > 0 || hiddenInline(article) {
 		return nil
 	}
 
@@ -793,6 +792,30 @@ func soleArticle(d *goquery.Document) *goquery.Selection {
 	}
 
 	return article
+}
+
+// hiddenInline reports whether an element, or one it sits inside, is hidden
+// by a style attribute. Stylesheets are not consulted.
+func hiddenInline(s *goquery.Selection) bool {
+	for ; s.Length() > 0; s = s.Parent() {
+		style, _ := s.Attr("style")
+
+		// As in CSS, the last display declaration is the one that counts.
+		hidden := false
+		for _, declaration := range strings.Split(style, ";") {
+			property, value, _ := strings.Cut(declaration, ":")
+			if strings.EqualFold(strings.TrimSpace(property), "display") {
+				value, _, _ = strings.Cut(value, "!")
+				hidden = strings.EqualFold(strings.TrimSpace(value), "none")
+			}
+		}
+
+		if hidden {
+			return true
+		}
+	}
+
+	return false
 }
 
 // readableContent runs Readability over an HTML document or fragment and
