@@ -724,6 +724,16 @@ func getOpenGraphImageURL(images []*opengraph.Image) string {
 	return ""
 }
 
+// applyReadability returns the main content of a page as HTML, or "" when
+// the page is too small to have any.
+//
+// A page whose only article element sits outside its sidebars, navigation
+// and footer has said where its content is. That element is extracted on
+// its own as well, and its result is kept when it holds more text than the
+// one from the whole page. This matters for short posts made of lists: the
+// library scores paragraphs only, so the post can lose to a teaser or the
+// footer, and when those score the same the library picks among them in
+// map order, which differs from one run to the next.
 func applyReadability(body string) string {
 	if len(body) < 4096 {
 		return ""
@@ -742,8 +752,29 @@ func applyReadability(body string) string {
 		return ""
 	}
 
-	// Actually apply Readability.
-	doc, err := readability.NewDocument(cleanedHtml)
+	content := readableContent(cleanedHtml)
+
+	article := d.Find("article")
+	if article.Length() != 1 || article.Closest("aside, nav, footer").Length() > 0 {
+		return content
+	}
+
+	articleHtml, err := goquery.OuterHtml(article)
+	if err != nil {
+		return content
+	}
+
+	if fromArticle := readableContent(articleHtml); TextLength(fromArticle) > TextLength(content) {
+		return fromArticle
+	}
+
+	return content
+}
+
+// readableContent runs Readability over an HTML document or fragment and
+// returns the content it chose, limited to the elements a corpus may hold.
+func readableContent(html string) string {
+	doc, err := readability.NewDocument(html)
 	if err != nil {
 		return ""
 	}
