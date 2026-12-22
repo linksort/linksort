@@ -36,9 +36,10 @@ Every CloudWatch record is one JSON object. There are three kinds:
 The steps (`log/step.go`) are the slow parts of saving and summarizing a
 link: `page fetch`, `page parsing`, `iframely`, `classification`,
 `oembed lookup`, `content provider <name>`, `database transaction` and
-`summary model call`. Any request can also log `database <command>
-<collection>`, but only for a command that took 100 ms or more. A step line
-never says what went wrong or which address was called.
+`summary model call`. Other requests log steps too: every database
+transaction is timed, including those of folder changes, and any request can
+log `database <command> <collection>` for a single command that took 100 ms
+or more. A step line never says what went wrong or which address was called.
 
 - **Steps overlap.** `page fetch` and `iframely` run at the same time, and
   `database transaction` contains the database commands inside it. Do not add
@@ -74,9 +75,11 @@ How problems appear:
 
 So to find errors, start from requests with `Status >= 500` and read the
 application lines with the same `RequestID`; filtering on `level` alone
-misses them. A request can log other lines before its error, so the error
-is in its last line with a `message`, not the first. The access record (the
-one with a `Status`) carries no message. Every response carries the ID in its
+misses them. Look for the last application line that is neither a step line
+(`Step`) nor background work (`Background`). A failed step says only that it
+failed, and other lines can come before the error, so neither the first nor
+the very last `message` is reliable. The access record (the one with a
+`Status`) carries no message. Every response carries the ID in its
 `X-Request-Id` header, which is how a user report or a local reproduction
 connects to a record.
 
@@ -263,10 +266,11 @@ cover other questions. Each was run on 2026-12-21. Set the window to the
 incident.
 
 **Errors and panics.** Requests that ended in 5xx, counted by the operation
-at the head of the last application message and by release.
+at the head of the last application message and by release. Step lines and
+background work are left out so that they cannot hide the error.
 
 ```bash
-lsq_run 'filter ispresent(RequestID)
+lsq_run 'filter ispresent(RequestID) and !ispresent(Step) and !ispresent(Background)
 | stats max(Status) as status, latest(message) as last_message,
     latest(@logStream) as stream, min(@timestamp) as t by RequestID
 | filter status >= 500
@@ -352,7 +356,7 @@ SHA='<full release SHA>'
 **Application lines by level**, inside and outside requests:
 
 ```bash
-lsq_run 'filter !ispresent(Status)
+lsq_run 'filter !ispresent(Status) and !ispresent(Step)
 | stats count() as n by level, ispresent(RequestID) as in_request' "7 days ago"
 ```
 
@@ -361,7 +365,7 @@ migrations show up. Before release `edfc6b1`, failures while gathering a saved
 link's text were logged here too; they now carry the request's ID:
 
 ```bash
-lsq_run 'filter !ispresent(Status) and !ispresent(RequestID)
+lsq_run 'filter !ispresent(Status) and !ispresent(Step) and !ispresent(RequestID)
 | fields @timestamp, level, substr(message, 0, 100) as message
 | sort @timestamp desc
 | limit 20' "24 hours ago"

@@ -98,8 +98,9 @@ lsq_trace '<RequestID>' "7 days ago"
 ```
 
 This prints every event logged for that request, in order. The error is
-usually the last line before `request ended`. It names the operations it passed
-through, such as `handler.CreateLink: controller.CreateLink: ...`, which tells
+usually the last line before `request ended` that is neither a step
+(`... took 12 ms (error)`) nor marked `[background]`. It names the operations
+it passed through, such as `handler.CreateLink: controller.CreateLink: ...`, which tells
 you where to look in the code. For a panic, the stack is in Sentry.
 
 If the failures began with a release, compare it with the one before:
@@ -224,9 +225,8 @@ lsq_run 'filter ispresent(Step) and !ispresent(Background)
 `database <command>` steps are logged only from 100 ms, so their percentiles
 describe slow commands, not all of them.
 
-Other requests log nothing until they end unless a database command was slow,
-and neither did saves before 2026-12-22. The trace is then a single line and
-cannot say which step was slow. Then compare:
+If the trace contains only the access record, it cannot tell you which step
+was slow. Then compare:
 
 - **One route is slow:** read its handler for calls that leave the process.
   Saving a link waits for the page's own site.
