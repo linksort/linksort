@@ -3,12 +3,36 @@ import { format, isValid, parseISO } from "date-fns";
 // Single source of truth for the paid plan display name.
 export const PLUS_PLAN_NAME = "Linksort Plus";
 
-// Stripe's API uses 2-decimal minor units for most currencies, 0 for zero-decimal
-// currencies, and 3 for three-decimal currencies (BHD, JOD, KWD, OMR, TND).
-// A few currencies that Intl/CLDR reports as 0-decimal are still represented as
-// two-decimal values in Stripe charges and prices for backwards compatibility:
-// https://docs.stripe.com/currencies#special-cases
-const STRIPE_TWO_DECIMAL_OVERRIDES = new Set(["isk", "ugx", "huf"]);
+// Stripe, not the browser's currency data, decides how many decimals an amount
+// carries: https://docs.stripe.com/currencies#zero-decimal
+// ISK and UGX have no minor unit, but Stripe still sends them as two-decimal
+// amounts, so they are not in the zero-decimal list.
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  "bif",
+  "clp",
+  "djf",
+  "gnf",
+  "jpy",
+  "kmf",
+  "krw",
+  "mga",
+  "pyg",
+  "rwf",
+  "vnd",
+  "vuv",
+  "xaf",
+  "xof",
+  "xpf",
+]);
+const THREE_DECIMAL_CURRENCIES = new Set(["bhd", "jod", "kwd", "omr", "tnd"]);
+
+function minorUnitDigits(currency) {
+  const code = String(currency).toLowerCase();
+  if (ZERO_DECIMAL_CURRENCIES.has(code)) {
+    return 0;
+  }
+  return THREE_DECIMAL_CURRENCIES.has(code) ? 3 : 2;
+}
 
 /**
  * Checks whether the user has access to a feature flag.
@@ -41,24 +65,13 @@ export function formatPrice(price) {
 
   const currency = String(price.currency).toUpperCase();
 
+  const digits = minorUnitDigits(price.currency);
+  const divisor = 10 ** digits;
+  const majorAmount = price.unitAmount / divisor;
+  const fractionDigits = price.unitAmount % divisor === 0 ? 0 : digits;
+
   let formatted;
   try {
-    const baseFormatter = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-    });
-    const resolvedDigits =
-      baseFormatter.resolvedOptions().maximumFractionDigits;
-    const minorUnitDigits = STRIPE_TWO_DECIMAL_OVERRIDES.has(
-      currency.toLowerCase()
-    )
-      ? 2
-      : resolvedDigits;
-    const divisor = 10 ** minorUnitDigits;
-    const majorAmount = price.unitAmount / divisor;
-    const hasFraction = minorUnitDigits > 0 && price.unitAmount % divisor !== 0;
-    const fractionDigits = hasFraction ? minorUnitDigits : 0;
-
     formatted = new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
@@ -66,7 +79,7 @@ export function formatPrice(price) {
       maximumFractionDigits: fractionDigits,
     }).format(majorAmount);
   } catch (e) {
-    formatted = `${price.unitAmount / 100} ${currency}`;
+    formatted = `${majorAmount} ${currency}`;
   }
 
   if (price.interval) {

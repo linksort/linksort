@@ -98,7 +98,7 @@ describe("billing utils", () => {
       expect(
         formatPrice({ unitAmount: 500, currency: "jpy", interval: "month" })
       ).toBe("¥500/month");
-      // Stripe special cases: two-decimal in the API despite 0-decimal in ISO/CLDR
+      // Stripe special cases: sent as two-decimal amounts, though they have no minor unit
       expect(
         formatPrice({ unitAmount: 500, currency: "ugx", interval: "month" })
       ).toMatch(/^UGX\s5\/month$/);
@@ -108,6 +108,13 @@ describe("billing utils", () => {
       expect(
         formatPrice({ unitAmount: 1045, currency: "huf", interval: "month" })
       ).toMatch(/^HUF\s10\.45\/month$/);
+      // Two-decimal for Stripe, though browsers format them without decimals
+      expect(
+        formatPrice({ unitAmount: 2000000, currency: "cop", interval: "month" })
+      ).toMatch(/^COP\s20,000\/month$/);
+      expect(
+        formatPrice({ unitAmount: 2000, currency: "mga", interval: "month" })
+      ).toMatch(/^MGA\s2,000\/month$/);
       // Three-decimal currencies
       expect(
         formatPrice({ unitAmount: 5000, currency: "kwd", interval: "month" })
