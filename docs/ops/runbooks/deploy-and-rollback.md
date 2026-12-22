@@ -6,8 +6,8 @@ or undoing a bad release.
 **Needs:** GitHub access, AWS CLI, `jq`. Verification is read-only. A merge
 to `main`, a manual deployment and a rollback all **change production**. Rule 1
 of [the operations guide](../README.md) says which of them are authorized in
-advance (proven bug fixes and rollbacks of a bad release) and which need the
-owner's approval.
+advance (proven bug fixes, and rolling back a bad release to a known-good,
+compatible image) and which need the owner's approval.
 
 ## How a release happens
 
@@ -112,7 +112,8 @@ the current configuration with an older image, so secrets stay current.
 
 Check first that the older code is compatible with today's data and
 settings: no new required environment variables, no data written in a shape
-the old code cannot read.
+the old code cannot read. If that is unclear, ask the owner before rolling
+back.
 
 ```bash
 R="--region us-east-1"
@@ -164,7 +165,9 @@ your shell.
 The guards make the command do nothing if a deployment is already in flight
 or the active version is not the one you inspected. Afterwards verify as for
 a release, tell the owner, and open the revert pull request so the next
-merge does not redeploy the bad code.
+merge does not redeploy the bad code. The revert is merged like any bug fix:
+reproduced, shown to work, GREEN on the exact revision and CI passed.
+Otherwise it needs the owner's approval.
 
 A rollback does not restore data. The older server still ensures its own
 indexes when it starts, but data the bad release wrote or damaged stays as

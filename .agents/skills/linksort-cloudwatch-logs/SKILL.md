@@ -23,8 +23,9 @@ step. The ones that matter most:
 
 - Read-only checks are fine. Anything marked "Changes production", and any
   merge to `main`, needs the owner's approval for that action, each time,
-  unless rule 1 authorizes it in advance (proven bug fixes, rolling back a
-  bad release, restarting a stuck app). Tell the owner about every change.
+  unless rule 1 authorizes it in advance (proven bug fixes, rolling back to
+  a known-good, compatible image, restarting a confirmed stuck app). Tell the
+  owner about every change.
 - Never print deployment JSON, secrets, raw logs or user data, and never
   call an operation that returns credentials.
 - The repository is public. Report security findings to the owner
