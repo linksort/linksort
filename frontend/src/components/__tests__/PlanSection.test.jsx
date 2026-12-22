@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { ChakraProvider } from "@chakra-ui/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "react-query";
@@ -250,37 +250,136 @@ describe("PlanSection", () => {
     );
   });
 
-  it("refetches user when returning with ?billing=success before webhook lands", async () => {
-    const plusUser = makeUser({
-      plan: "plus",
-      features: { assistant: true, autoTags: true, summaries: true },
-      billing: {
-        enabled: true,
-        status: "active",
-        currentPeriodEnd: "2027-01-08T12:00:00Z",
-        cancelAtPeriodEnd: false,
-        price: { unitAmount: 500, currency: "usd", interval: "month" },
-      },
-    });
+  it("hides Upgrade while billing=success is unconfirmed and polls until confirmed", async () => {
+    jest.useFakeTimers();
+    try {
+      const plusUser = makeUser({
+        plan: "plus",
+        features: { assistant: true, autoTags: true, summaries: true },
+        billing: {
+          enabled: true,
+          status: "active",
+          currentPeriodEnd: "2027-01-08T12:00:00Z",
+          cancelAtPeriodEnd: false,
+          price: { unitAmount: 500, currency: "usd", interval: "month" },
+        },
+      });
 
-    apiFetch
-      .mockResolvedValueOnce({ user: makeUser() })
-      .mockResolvedValueOnce({ user: plusUser });
+      apiFetch
+        .mockResolvedValueOnce({ user: makeUser() })
+        .mockResolvedValueOnce({ user: plusUser });
 
-    renderPlan(makeUser(), "/account?billing=success", {
-      pollIntervalMs: 20,
-      maxPollAttempts: 4,
-    });
+      renderPlan(makeUser(), "/account?billing=success");
 
-    expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
-      /Confirming your Linksort Plus subscription/i
-    );
+      expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+        /Confirming your Linksort Plus subscription/i
+      );
+      expect(
+        screen.queryByRole("button", { name: /Upgrade/i })
+      ).not.toBeInTheDocument();
 
-    await waitFor(() => {
+      // Immediate first poll (0ms)
+      await act(async () => {
+        jest.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+
+      // Second poll (1500ms) confirms Plus
+      await act(async () => {
+        jest.advanceTimersByTime(1500);
+        await Promise.resolve();
+      });
+
       expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
         /You're on Linksort Plus/i
       );
-    });
+      const callsAfterConfirm = apiFetch.mock.calls.length;
+
+      // Polling stops once confirmed
+      await act(async () => {
+        jest.advanceTimersByTime(60000);
+        await Promise.resolve();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(callsAfterConfirm);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("backs off polling up to about a minute before showing refresh message and stops on unmount", async () => {
+    jest.useFakeTimers();
+    try {
+      apiFetch.mockResolvedValue({ user: makeUser() });
+
+      renderPlan(makeUser(), "/account?billing=success");
+
+      // After 10 seconds, should still be confirming (not timed out at ~6s)
+      for (let i = 0; i < 4; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(2500);
+          await Promise.resolve();
+        });
+      }
+      expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+        /Confirming your Linksort Plus subscription/i
+      );
+      expect(
+        screen.queryByRole("button", { name: /Upgrade/i })
+      ).not.toBeInTheDocument();
+
+      // Advance past the full ~60s schedule
+      for (let i = 0; i < 12; i += 1) {
+        await act(async () => {
+          jest.advanceTimersByTime(10000);
+          await Promise.resolve();
+        });
+      }
+
+      expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+        /refresh/i
+      );
+      expect(
+        screen.getByRole("button", { name: /Refresh status/i })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Upgrade/i })
+      ).not.toBeInTheDocument();
+
+      const callsAtTimeout = apiFetch.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(30000);
+        await Promise.resolve();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(callsAtTimeout);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("stops billing=success polling on unmount", async () => {
+    jest.useFakeTimers();
+    try {
+      apiFetch.mockResolvedValue({ user: makeUser() });
+
+      const { unmount } = renderPlan(makeUser(), "/account?billing=success");
+
+      await act(async () => {
+        jest.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      const callsBeforeUnmount = apiFetch.mock.calls.length;
+
+      unmount();
+
+      await act(async () => {
+        jest.advanceTimersByTime(60000);
+        await Promise.resolve();
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(callsBeforeUnmount);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("invalidates user cache on 409 Conflict from checkout", async () => {

@@ -25,8 +25,21 @@ import {
   PLUS_PLAN_NAME,
 } from "../utils/billing";
 
-export const BILLING_POLL_INTERVAL_MS = 1500;
-export const BILLING_POLL_MAX_ATTEMPTS = 5;
+// Polling delays after returning from checkout (?billing=success).
+// Starts immediately and backs off over ~60 seconds before asking the user to refresh.
+export const BILLING_POLL_DELAYS_MS = [
+  0,
+  1500,
+  2000,
+  3000,
+  4000,
+  5000,
+  6000,
+  8000,
+  10000,
+  10000,
+  10500,
+];
 
 function StatusBadge({ children, isError = false }) {
   return (
@@ -48,8 +61,7 @@ function StatusBadge({ children, isError = false }) {
 }
 
 export default function PlanSection({
-  pollIntervalMs = BILLING_POLL_INTERVAL_MS,
-  maxPollAttempts = BILLING_POLL_MAX_ATTEMPTS,
+  pollDelaysMs = BILLING_POLL_DELAYS_MS,
 }) {
   const user = useUser();
   const location = useLocation();
@@ -81,34 +93,27 @@ export default function PlanSection({
 
   const isSuccessReturn = billingParam === "success" && !dismissedNotice;
   const isCanceledReturn = billingParam === "canceled" && !dismissedNotice;
-  const isPolling =
-    isSuccessReturn && !isConfirmedPlus && pollAttempts < maxPollAttempts;
+  const isConfirmingSuccess = isSuccessReturn && !isConfirmedPlus;
+  const isPolling = isConfirmingSuccess && pollAttempts < pollDelaysMs.length;
   const pollTimedOut =
-    isSuccessReturn && !isConfirmedPlus && pollAttempts >= maxPollAttempts;
+    isConfirmingSuccess && pollAttempts >= pollDelaysMs.length;
 
   useEffect(() => {
-    if (!isSuccessReturn || isConfirmedPlus) {
+    if (!isConfirmingSuccess) {
       return undefined;
     }
-    if (pollAttempts >= maxPollAttempts) {
+    if (pollAttempts >= pollDelaysMs.length) {
       return undefined;
     }
 
-    const delay = pollAttempts === 0 ? 0 : pollIntervalMs;
+    const delay = pollDelaysMs[pollAttempts];
     const timer = setTimeout(() => {
       queryClient.invalidateQueries("user");
       setPollAttempts((n) => n + 1);
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [
-    isSuccessReturn,
-    isConfirmedPlus,
-    pollAttempts,
-    maxPollAttempts,
-    pollIntervalMs,
-    queryClient,
-  ]);
+  }, [isConfirmingSuccess, pollAttempts, pollDelaysMs, queryClient]);
 
   if (!isBillingEnabled(user)) {
     return null;
@@ -192,15 +197,14 @@ export default function PlanSection({
           ) : pollTimedOut ? (
             <VStack align="left" spacing={2}>
               <Text fontSize="sm" color="gray.800">
-                We haven't received confirmation for your plan yet. It can take
-                a moment to update.
+                We haven't received confirmation for your plan yet. Refresh the
+                page or try again in a moment.
               </Text>
               <Box>
                 <Button
                   size="xs"
                   onClick={() => {
                     setPollAttempts(0);
-                    queryClient.invalidateQueries("user");
                   }}
                 >
                   Refresh status
@@ -406,34 +410,36 @@ export default function PlanSection({
             reader view, and API/MCP access.
           </Text>
 
-          <Box pt={2} borderTop="1px solid" borderTopColor="gray.200">
-            <VStack align="left" spacing={2}>
-              <HStack justify="space-between" align="baseline" wrap="wrap" spacing={2}>
-                <Text fontSize="sm" fontWeight="semibold" color="gray.900">
-                  {PLUS_PLAN_NAME}
-                </Text>
-                {priceText && (
-                  <Text fontSize="sm" color="gray.600">
-                    {priceText}
+          {!isConfirmingSuccess && (
+            <Box pt={2} borderTop="1px solid" borderTopColor="gray.200">
+              <VStack align="left" spacing={2}>
+                <HStack justify="space-between" align="baseline" wrap="wrap" spacing={2}>
+                  <Text fontSize="sm" fontWeight="semibold" color="gray.900">
+                    {PLUS_PLAN_NAME}
                   </Text>
-                )}
-              </HStack>
-              <Text fontSize="sm" color="gray.700">
-                Adds the AI assistant, automatic link reviews, auto tags, and AI
-                summaries.
-              </Text>
-              <Box pt={1}>
-                <Button
-                  size="sm"
-                  colorScheme="brand"
-                  onClick={() => checkoutMutation.mutate()}
-                  isLoading={checkoutMutation.isLoading}
-                >
-                  Upgrade to {PLUS_PLAN_NAME}
-                </Button>
-              </Box>
-            </VStack>
-          </Box>
+                  {priceText && (
+                    <Text fontSize="sm" color="gray.600">
+                      {priceText}
+                    </Text>
+                  )}
+                </HStack>
+                <Text fontSize="sm" color="gray.700">
+                  Adds the AI assistant, automatic link reviews, auto tags, and AI
+                  summaries.
+                </Text>
+                <Box pt={1}>
+                  <Button
+                    size="sm"
+                    colorScheme="brand"
+                    onClick={() => checkoutMutation.mutate()}
+                    isLoading={checkoutMutation.isLoading}
+                  >
+                    Upgrade to {PLUS_PLAN_NAME}
+                  </Button>
+                </Box>
+              </VStack>
+            </Box>
+          )}
         </VStack>
       </Box>
     );
