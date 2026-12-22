@@ -93,13 +93,14 @@ CloudWatch Logs and its saved queries, and debugging. Each runbook is also
 packaged as a thin agent skill in `.agents/skills/<name>/SKILL.md` that
 points back at it.
 
-Debug a production issue in this order: read the logs in CloudWatch,
-reproduce it locally, develop the fix, test end to end, then cut a pull
-request.
+For a production bug, follow the matching flow in
+[docs/ops/runbooks/incident-response.md](docs/ops/runbooks/incident-response.md):
+backend 5xx, backend high latency or frontend bug.
 
 In short: the read-only checks listed there are fine at any time; never
 call an operation that returns credentials; anything that changes
-production needs the owner's approval for that action; never print
+production needs the owner's approval for that action, except merging a
+production bug fix that the Reviewer has cleared; never print
 deployment JSON, secrets, raw logs or account identifiers, and never commit
 them; report security findings to the owner privately. Keep those files
 current when infrastructure changes.

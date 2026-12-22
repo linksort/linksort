@@ -5,7 +5,8 @@ or undoing a bad release.
 
 **Needs:** GitHub access, AWS CLI, `jq`. Verification is read-only. A merge
 to `main`, a manual deployment and a rollback all **change production** and
-need the owner's approval.
+need the owner's approval, except the merge of a bug fix that the Reviewer has
+cleared (rule 1 in [the operations guide](../README.md)).
 
 ## How a release happens
 
@@ -97,7 +98,7 @@ minutes.
      running. Wait for it, then re-run the whole workflow for the newest
      commit only.
 3. Read the container output for the failed start with the two log commands
-   in [Incident response](incident-response.md).
+   in [Site down](site-down.md#container-output).
 
 ## Roll back
 

@@ -1,159 +1,235 @@
 # Incident response
 
-**Use when:** the site is down, slow or returning errors, or a health check
-failed.
+**Use when:** production returns errors, is slow, shows a bug, or is down.
 
-**Needs:** AWS CLI, `jq`, `curl`, and the `lsq` helpers from
-[CloudWatch Logs](cloudwatch-logs.md). Diagnosis is read-only. Do not
-restart, redeploy, roll back or resize anything without the owner's
-approval, unless the owner has told you in advance that you may for this
-kind of incident.
+**Needs:** AWS CLI, `jq`, bash, a checkout of this repository. Finding the
+cause is read-only.
 
-## First five minutes
+| What you see | Go to |
+| --- | --- |
+| Requests fail with a 5xx, or a `backend` issue in Sentry | [Backend 5xx](#backend-5xx) |
+| Requests succeed but take too long | [Backend high latency](#backend-high-latency) |
+| A page looks or behaves wrong, or a `frontend` issue in Sentry | [Frontend bug](#frontend-bug) |
+| `linksort.com` does not answer at all, or shows a CloudFront error page | [Site down](site-down.md) |
+| Signs of unauthorized access or a leaked secret | [Suspected security incident](#suspected-security-incident) |
 
-1. **Confirm and time-stamp.** Run checks 1, 2 and 4 of the
-   [health check](health-check.md). Note the UTC time.
-2. **Tell the owner** as soon as you have confirmed user impact: what is
-   failing, since when, and what you are checking next. Do not wait for a
-   diagnosis.
-3. **Ask what changed.** Most incidents follow a change:
+Three rules for all of them:
 
-   ```bash
-   aws lightsail get-container-service-deployments --service-name ls-prod \
-     --region us-east-1 --output json |
-     jq -c '.deployments[:3][] | {version, state, createdAt, image: .containers.main.image}'
-   gh api 'repos/linksort/linksort/commits?per_page=5' \
-     --jq '.[] | [.sha[0:8], .commit.committer.date, (.commit.message | split("\n")[0])] | @tsv'
-   ```
+- **Tell the owner as soon as you confirm that users are affected:** what is
+  failing, since when, and what you are checking next. Do not wait for the
+  cause.
+- **Ask the owner before changing production.** That covers rollbacks,
+  restarts, settings and capacity. The one standing exception is merging a
+  bug fix that the Reviewer has cleared, as described in the flows below.
+- **Keep user data out of chats and pull requests.** Share counts, routes and
+  times, not log lines, request IDs or user IDs
+  ([privacy rules](cloudwatch-logs.md#privacy)).
 
-4. **Read the saved queries.** Paste the helpers from
-   [CloudWatch Logs](cloudwatch-logs.md) and run its "High-severity first
-   look": server errors, client errors and successful requests per five
-   minutes, and hourly durations. They show when it started, how big it is
-   and whether anything is still being served.
+Whoever investigates writes the fix. The Reviewer is someone else, and the
+Operator checks the release in production.
 
-   ```bash
-   for q in "5xx by 5min" "4xx by 5min" "2xx by 5min"; do
-     echo "== $q"; lsq "$q" "3 hours ago"
-   done
-   ```
-
-   If there are 5xx, run "Errors and panics" from the same runbook to see
-   which operation fails and in which release.
-5. **Find the layer** with the table below.
-
-## Find the layer
-
-| Symptom | Likely layer | Check |
-| --- | --- | --- |
-| DNS does not resolve | DNS or registrar | `dig +short NS linksort.com`, zone listing in [DNS, TLS and email](dns-tls-email.md) |
-| TLS error in the browser | Certificate or distribution | Certificate status and dates |
-| 502, 503 or 504 with a CloudFront error page | Container not answering, or answering too slowly: the distribution gives up when the server sends nothing for 30 seconds, well before the server's own timeout | Service state, newest deployment state, `2xx by 5min`, slowest requests |
-| Marketing page loads, sign-in or any `/api` call fails or hangs | Database | Instance state and status checks; errors and panics; container log for MongoDB errors at start-up |
-| 500 on some actions only | Application bug or a provider outage | Sentry, errors and panics, status by route, newest release |
-| Users are signed out or get 401 or 403 | Sessions, CSRF or a bad release | Client errors by status, newest release |
-| Slow everywhere | Container CPU, database CPU | Metrics below |
-| AI features fail, everything else works | Bedrock or the IAM role | Sentry, errors and panics |
-| Saving links is slow or content is missing | Extraction providers | Slowest requests, application lines outside requests; the local pass still works without them |
-
-The checks named after queries are in [CloudWatch Logs](cloudwatch-logs.md).
-
-Service and database state:
+Load the query helpers once per shell, from the repository root:
 
 ```bash
-R="--region us-east-1"
-aws lightsail get-container-services --service-name ls-prod $R --output json |
-  jq -c '.containerServices[0] | {state, stateDetail,
-    current: (.currentDeployment | {version, state}),
-    next: (.nextDeployment | if . then {version, state} else null end)}'
-aws lightsail get-instance --instance-name mongo $R --output json |
-  jq -c '.instance.state'
+source <(sed -n '/^# lsq_run /,/^```$/{/^```$/!p;}' docs/ops/runbooks/cloudwatch-logs.md)
 ```
 
-Recent container output. This is the fallback for the last few minutes
-when CloudWatch is unavailable or the server cannot ship its logs, and the
-only place for panic stack traces and for errors from a container that
-exits during start-up. Start with the shape, which contains no personal
-data: requests by status, how many took over ten seconds, and application
-log lines by level. A call returns about a thousand lines at most, so keep
-the window short.
+The queries below cover the usual questions. Change the time window at the
+end of each one to fit the incident. When they do not answer yours, write
+your own with `lsq_run`; [CloudWatch Logs](cloudwatch-logs.md) lists the
+fields and more examples.
+
+## Backend 5xx
+
+### 1. Find the failing requests and the impact
+
+How many requests failed, and how many customers were affected:
 
 ```bash
-aws lightsail get-container-log --service-name ls-prod --container-name main $R \
-  --start-time "$(date -u -d '10 minutes ago' +%FT%TZ)" --output json |
-  jq -c '[.logEvents[].message | (fromjson? // null) | select(type == "object")]
-    | {requests_by_status: (map(select(.Status != null)) | group_by(.Status)
-         | map({status: .[0].Status, n: length})),
-       slow: (map(select((.Duration // 0) > 10000)) | length),
-       app_lines_by_level: (map(select(.Status == null)) | group_by(.level)
-         | map({level: .[0].level, n: length}))}'
+lsq_run 'filter Status >= 500
+| stats count() as requests, count_distinct(UserID) as customers,
+    sum(!ispresent(UserID)) as signed_out_requests,
+    min(@timestamp) as first_seen, max(@timestamp) as last_seen' "24 hours ago"
 ```
 
-Then read the lines that are not request records: application messages,
-start-up output, errors and panics. They can contain saved URLs and email
-addresses. Read them, summarize them, do not paste them.
+The same, by route:
 
 ```bash
-aws lightsail get-container-log --service-name ls-prod --container-name main $R \
-  --start-time "$(date -u -d '10 minutes ago' +%FT%TZ)" --output json |
-  jq -r '.logEvents[] | .createdAt as $t | .message as $m
-    | ($m | fromjson? // null) as $j
-    | if ($j | type) == "object"
-      then ($j | select(.Status == null) | "\($t) \(.level) \(.message)")
-      else ($m | select(test("^(put logs|cleared log)") | not) | "\($t) \(.)") end' |
-  cut -c1-200 | tail -30
+lsq_run 'filter Status >= 500
+| parse URL /^(?<route>\/[^\/?]{0,30}(\/[^\/?]{0,30})?)/
+| stats count() as requests, count_distinct(UserID) as customers,
+    min(@timestamp) as first_seen, max(@timestamp) as last_seen by Method, route
+| sort customers desc, requests desc
+| limit 20' "24 hours ago"
 ```
 
-Load over the last three hours:
+The request IDs, newest first:
 
 ```bash
-for m in CPUUtilization MemoryUtilization; do
-  aws lightsail get-container-service-metric-data --service-name ls-prod \
-    --metric-name $m --period 300 --statistics Maximum \
-    --start-time "$(date -u -d '3 hours ago' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
-    $R --output json |
-    jq -c --arg m $m '{metric: $m, recent_max: [.metricData | sort_by(.timestamp) | .[-6:][] | .maximum | round]}'
-done
-aws lightsail get-instance-metric-data --instance-name mongo --metric-name CPUUtilization \
-  --period 300 --unit Percent --statistics Maximum \
-  --start-time "$(date -u -d '3 hours ago' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
-  $R --output json |
-  jq -c '{mongo_cpu_recent_max: [.metricData | sort_by(.timestamp) | .[-6:][] | .maximum | round]}'
+lsq_run 'filter Status >= 500
+| parse URL /^(?<route>\/[^\/?]{0,30}(\/[^\/?]{0,30})?)/
+| sort @timestamp desc
+| display @timestamp, RequestID, Method, route, Status, Duration,
+    ispresent(UserID) as signed_in, substr(@logStream, 0, 8) as release
+| limit 20' "24 hours ago"
 ```
 
-History beyond these few minutes is in CloudWatch Logs; see
-[CloudWatch Logs](cloudwatch-logs.md).
+`customers` counts signed-in users only. Signed-out failures cannot be tied
+to a person, so report them as requests. Many of them are bots asking for
+files that do not exist, but check any on `/`, `/oauth` or `/api`.
 
-## Actions, with approval
+No rows while users see a 502, 503 or 504 means the request never got an
+answer from the server: go to [Site down](site-down.md).
 
-| Cause | Action | Runbook |
-| --- | --- | --- |
-| Bad release | Roll back to the previous image, then revert the commit | [Deploy and rollback](deploy-and-rollback.md) |
-| Container stuck or unhealthy with no recent change | Create a deployment identical to the active one, which starts a fresh container | "Restart the app" in [Configuration and secrets](configuration.md) |
-| Container out of CPU for a sustained period | Larger power | [Deploy and rollback](deploy-and-rollback.md), "Capacity" |
-| Database instance stopped or failing status checks | Start or reboot the instance; if it does not recover, rebuild from a snapshot | Below, then [Database, backups and restore](database-backup-restore.md) |
-| Data deleted or damaged | Restore | [Database, backups and restore](database-backup-restore.md) |
-| DNS or certificate | Fix the record | [DNS, TLS and email](dns-tls-email.md) |
-| A provider is down | Usually wait. Extraction can be narrowed by changing `EXTRACTION_PROVIDER` | [Configuration and secrets](configuration.md) |
+### 2. Pull the whole trace
 
-Database instance, **changes production**. Choose one. If the instance is
-`stopped`:
+Take one or more of the request IDs. A Sentry `backend` event also has one,
+at the start of its error text (`RequestID=<id>`).
 
 ```bash
-aws lightsail start-instance --region us-east-1 --instance-name mongo \
-  --query 'operations[].status' --output text
+lsq_trace '<RequestID>' "7 days ago"
 ```
 
-If it is `running` but failing status checks or not answering:
+This prints every event logged for that request, in order. The error is
+usually the last line before `request ended`. It names the operations it passed
+through, such as `handler.CreateLink: controller.CreateLink: ...`, which tells
+you where to look in the code. For a panic, the stack is in Sentry.
+
+If the failures began with a release, compare it with the one before:
+`git log --oneline <old SHA>..<new SHA>`.
+
+### 3. Reproduce it in the codebase
+
+If possible, turn what the trace shows into a failing test, with made-up
+data. [Debugging](debugging.md#2-reproduce-it-locally) has the setup and the
+commands. If you cannot reproduce it, say so and record what you tried.
+
+### 4. Fix, review, merge, verify
+
+1. Develop the fix and open a pull request
+   ([Debugging](debugging.md#3-develop-the-fix), steps 3 to 5).
+2. Ask the Reviewer to review it.
+3. When the Reviewer clears it and CI is green, merge that exact revision.
+   Go through [Before merging](deploy-and-rollback.md#before-merging) first.
+4. Ask the Operator to confirm that the fix is deployed and the error has
+   stopped ([Verify a release](deploy-and-rollback.md#verify-a-release)).
+
+If users are failing right now and the cause is a new release, propose a
+[rollback](deploy-and-rollback.md#roll-back) to the owner while the fix is
+being made.
+
+## Backend high latency
+
+### 1. Find the slow requests and the impact
+
+Requests over one second, by route. Assistant replies (`PUT
+/api/conversations/...`) are left out because they stream for several seconds
+by design:
 
 ```bash
-aws lightsail reboot-instance --region us-east-1 --instance-name mongo \
-  --query 'operations[].status' --output text
+lsq_run 'filter Duration > 1000
+    and not (Method = "PUT" and URL like /^\/api\/conversations\//)
+| parse URL /^(?<route>\/[^\/?]{0,30}(\/[^\/?]{0,30})?)/
+| stats count() as slow, count_distinct(UserID) as customers,
+    max(Duration) as max_ms, min(@timestamp) as first_seen,
+    max(@timestamp) as last_seen by Method, route
+| sort customers desc, slow desc
+| limit 20' "24 hours ago"
 ```
 
-A stop and start gives the instance a new public address. The app uses the
-private address, which stays the same, so it reconnects by itself; confirm
-by signing in.
+The request IDs, slowest first:
+
+```bash
+lsq_run 'filter Duration > 1000
+    and not (Method = "PUT" and URL like /^\/api\/conversations\//)
+| parse URL /^(?<route>\/[^\/?]{0,30}(\/[^\/?]{0,30})?)/
+| sort Duration desc
+| display @timestamp, RequestID, Method, route, Status, Duration,
+    ispresent(UserID) as signed_in, substr(@logStream, 0, 8) as release
+| limit 20' "24 hours ago"
+```
+
+Is it still going on, and is it worse than before? Look at one route over
+time, starting well before the problem:
+
+```bash
+lsq_run 'filter Method = "POST" and URL = "/api/links"
+| stats count() as requests, sum(Duration > 1000) as slow,
+    pct(Duration, 50) as p50, pct(Duration, 95) as p95 by bin(1h) as hour
+| sort hour desc' "3 days ago"
+```
+
+Normal values, from the 30 days before 2026-12-22, in milliseconds:
+
+| Route | p50 | p95 | Why |
+| --- | --- | --- | --- |
+| `GET /api/links` | 3 | 14 | Database only |
+| `GET /api/conversations` | 2 | 7 | Database only |
+| `POST /api/links` | 560 | 2,700 | Saving fetches the page being saved |
+| `PUT /api/conversations/...` | 3,600 | 10,800 | Streams an assistant reply |
+
+The distribution gives up when the server sends nothing for 30 seconds, so a
+request over 30,000 ms probably reached the user as a 504 even if the log says
+200.
+
+### 2. Pull the whole trace
+
+```bash
+lsq_trace '<RequestID>' "7 days ago"
+```
+
+### 3. Find where the time went
+
+`at_ms` is the time since the request began and `gap_ms` the time since the
+previous event. The largest `gap_ms` is the slow step: the work happened just
+before the line it is printed on.
+
+Many requests log nothing until they end, so the trace is a single line and
+cannot say which step was slow. Then compare:
+
+- **One route is slow:** read its handler for calls that leave the process.
+  Saving a link waits for the page's own site.
+- **Every route is slow, even `GET /api/users`:** check the
+  [load on the server and database](site-down.md#service-state-and-load).
+- **It began with a release:** compare the two releases as in Backend 5xx.
+
+Say when the source is an inference and not something the trace shows.
+
+### 4. Propose a mitigation
+
+If it is ongoing, write the owner a short proposal: the impact, the likely
+source and how sure you are, the change you suggest, and its risk. **Wait for
+the owner's answer before acting**, including before merging a code change. If
+it has stopped, report what you found and leave production alone.
+
+## Frontend bug
+
+### 1. Reproduce the behavior
+
+If possible, reproduce it on `https://linksort.com` with a test account. Note
+the page, the steps, the browser, and what you expected. The Sentry `frontend`
+issue, if there is one, has the stack, browser and release.
+
+Keep the browser's network panel open. If an `/api` call fails or is slow, copy
+its `X-Request-Id` response header, pull the trace with `lsq_trace`, and
+continue with the matching backend flow.
+
+### 2. Reproduce it in the codebase
+
+If possible, run the web app locally (`AGENTS.md`, "Development Commands"),
+repeat the steps with made-up data, and capture the bug in a failing test.
+
+### 3. Fix, review, merge, verify
+
+Follow [step 4 of Backend 5xx](#4-fix-review-merge-verify). CI does not run
+the frontend tests, so run them yourself and put the result in the pull
+request:
+
+```bash
+(cd frontend && CI=true yarn test && yarn build)
+```
+
+The Operator repeats the steps from step 1 on the live site.
 
 ## Suspected security incident
 
@@ -165,11 +241,8 @@ versions and times; do not delete logs.
 
 ## Afterwards
 
-Run the full [health check](health-check.md). Write a short account for the
-owner: timeline in UTC, cause, what was done, what was not verified, and one
-or two changes that would have prevented or shortened it. If a runbook was
-wrong or missing a step, fix it in the same sitting.
-
-When the cause is in the code, fix it with
-[Debugging a production issue](debugging.md): logs, local reproduction,
-fix, end-to-end test, pull request.
+Check that the problem has stopped, then write a short account for the owner:
+timeline in UTC, customers and requests affected, cause, what was done, what
+was not verified, and one or two changes that would have prevented or
+shortened it. If this runbook was wrong or missing a query, fix it in the same
+sitting.

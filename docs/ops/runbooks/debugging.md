@@ -1,72 +1,19 @@
 # Debugging a production issue
 
-**Use when:** production does something wrong and the cause is in the code:
-a Sentry issue, a rise in 5xx, a user report, or the follow-up to an
-incident once service is restored.
+**Use when:** the cause of a production problem is in the code and you need
+the commands to reproduce, fix and ship it. [Incident
+response](incident-response.md) says which steps to take for a 5xx, slowness
+or a frontend bug; this runbook has the detail for the coding steps.
 
-**Needs:** AWS CLI with read access to CloudWatch Logs, `jq`, Sentry, Go
-and a local MongoDB replica set as described in `AGENTS.md`, Node 20 and
-Yarn for front-end changes, and `gh`. Nothing here changes production.
-The runbook ends with an open pull request. `AGENTS.md` says not to push
-without approval, so the owner must have asked for the fix or given
-standing approval to open pull requests. Merging deploys and needs its own
-approval, each time.
-
-If users are affected right now, follow
-[Incident response](incident-response.md) first. A rollback restores
-service faster than a fix; this runbook is how the fix gets made.
-
-Always work in this order:
-
-1. Read the logs in CloudWatch, and the Sentry issue if there is one.
-2. Reproduce the issue locally.
-3. Develop the fix.
-4. Test end to end.
-5. Cut a pull request.
+**Needs:** Go and a local MongoDB replica set as described in `AGENTS.md`,
+Node 20 and Yarn for frontend changes, and `gh`. Nothing here changes
+production until the merge.
 
 ## 1. Read the logs
 
-Establish four facts before you touch code: what failed, when, in which
-release, and for which request.
-
-From Sentry, when there is an issue: the release (the git SHA), the first
-and last time it was seen, the event count, and the `RequestID=<id>` at
-the start of a backend event's error text.
-
-From CloudWatch, paste the helpers from
-[CloudWatch Logs](cloudwatch-logs.md) into your shell and start with the
-saved query, over a window that reaches back before the first report:
-
-```bash
-lsq "5xx by 5min" "24 hours ago"
-```
-
-Then run two drill-downs from that runbook over the same window:
-
-1. "Errors and panics" counts the failures by operation and release, and
-   shows when each was first and last seen. It also separates handler
-   errors from messages without an operation, such as panics.
-2. "One request" prints everything logged for one `RequestID`. The error
-   chain, or the panic value, is in the last application line (a row with
-   a `message`), not in the access record.
-
-For slowness rather than errors, use "Latency percentiles" and "Slowest
-requests" instead.
-
-If it started with a release, list what that release changed. Put the
-release's SHA and the previous one in `NEW` and `OLD`; "One release" in
-the same runbook lists the streams, which are named after the SHAs.
-
-```bash
-NEW='<release SHA>' OLD='<previous release SHA>'
-git fetch origin && git log --oneline "$OLD..$NEW"
-```
-
-Write down what you learned in your own words: the route, the operation
-in the error chain, the first and last time, the release, how many
-requests. Keep the request IDs and messages in your private notes; they
-stay out of pull requests, issues and chats ([privacy
-rules](cloudwatch-logs.md#privacy)).
+Follow steps 1 and 2 of the matching flow in [Incident
+response](incident-response.md). Before you touch code, know what failed,
+when, in which release, and for which request.
 
 ## 2. Reproduce it locally
 
@@ -174,9 +121,7 @@ not test with them. Note anything you could not test.
 ## 5. Cut a pull request
 
 Commit with the conventions in `AGENTS.md` and write the body to a file
-outside the repository. Pushing needs the owner's approval, as said at the
-top: do not push until the owner has asked for this fix or given standing
-approval. Then push the branch and open the pull request:
+outside the repository. Then push the branch and open the pull request:
 
 ```bash
 git push -u origin HEAD
@@ -197,16 +142,18 @@ Never include log lines, request IDs, user data, user IDs or saved URLs.
 Leave out security details too: report those to the owner privately
 (rule 2 in [the operations guide](../README.md)).
 
-Wait for the `ci/circleci: test` status. Merging to `main` deploys to
-production and needs the owner's yes for that pull request. Follow "Before
-merging" in [Deploy and rollback](deploy-and-rollback.md).
+Ask the Reviewer to review it. When the Reviewer clears the revision and
+`ci/circleci: test` is green, merge it. The merge deploys to production, so
+follow "Before merging" in [Deploy and rollback](deploy-and-rollback.md), then
+ask the Operator to verify the release. A change that is not a fix for a
+production bug, and any latency mitigation, needs the owner's yes first.
 
 ## After the merge
 
 Confirm the release with "Verify a release" in
 [Deploy and rollback](deploy-and-rollback.md). Then check that the error
-stopped: run `lsq "5xx by 5min"` and "Errors and panics" from
-[CloudWatch Logs](cloudwatch-logs.md) over a window that covers both
+stopped: run the 5xx queries from [Incident
+response](incident-response.md#backend-5xx) over a window that covers both
 releases.
 
 The operation you fixed must not appear under the new release.

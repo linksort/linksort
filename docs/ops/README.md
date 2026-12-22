@@ -11,9 +11,10 @@ runbook that matches the task.
 | Add, change or rotate a setting or secret | [Configuration and secrets](runbooks/configuration.md) |
 | Check backups, restore data, rebuild the database host | [Database, backups and restore](runbooks/database-backup-restore.md) |
 | Change a DNS record, check the certificate or email records | [DNS, TLS and email](runbooks/dns-tls-email.md) |
-| The site is down or misbehaving | [Incident response](runbooks/incident-response.md) |
+| Production returns errors, is slow or has a bug | [Incident response](runbooks/incident-response.md) |
+| The site is down | [Site down](runbooks/site-down.md) |
 | Query production logs, run the saved queries | [CloudWatch Logs](runbooks/cloudwatch-logs.md) |
-| Find and fix the cause of a production bug | [Debugging a production issue](runbooks/debugging.md) |
+| Reproduce, fix and ship a bug fix | [Debugging a production issue](runbooks/debugging.md) |
 
 Every runbook has the same shape: when to use it, what you need, read-only
 steps you can always run, changes that need approval, and how to verify.
@@ -26,7 +27,10 @@ steps you can always run, changes that need approval, and how to verify.
    or passwords (instance access details, key pair downloads, bucket access
    keys): never call those. Every command marked **Changes production**
    needs the owner's approval for that specific action, each time. A merge
-   to `main` is a production deploy and needs the same approval. Downloading
+   to `main` is a production deploy and needs the same approval, with one
+   standing exception: a fix for a production bug may be merged once the
+   Reviewer has cleared that revision and CI is green, as [Incident
+   response](runbooks/incident-response.md) describes. Downloading
    a backup archive needs approval as well; it holds every user's data.
 2. **This repository is public.** Never commit or paste secret values,
    connection strings, access keys, the AWS account ID, IP addresses, bucket

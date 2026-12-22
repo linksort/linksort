@@ -12,7 +12,7 @@ steps here.
 | `linksort-configuration` | List, change, or rotate settings and secrets, or restart the app | `docs/ops/runbooks/configuration.md` |
 | `linksort-database-backups` | Check backups, restore data, or rebuild the database host | `docs/ops/runbooks/database-backup-restore.md` |
 | `linksort-dns-tls-email` | Inspect or change DNS, TLS certificates, CDN cache, or email records | `docs/ops/runbooks/dns-tls-email.md` |
-| `linksort-incident-response` | Triage and mitigate an outage, slowdown, or error spike | `docs/ops/runbooks/incident-response.md` |
+| `linksort-incident-response` | Handle backend 5xx, high latency, a frontend bug or an outage | `docs/ops/runbooks/incident-response.md`, `docs/ops/runbooks/site-down.md` |
 | `linksort-cloudwatch-logs` | Query historical logs in `linksort-main` with Logs Insights | `docs/ops/runbooks/cloudwatch-logs.md` |
 | `linksort-debugging` | Debug a bug from CloudWatch logs to local repro, fix, E2E test, and PR | `docs/ops/runbooks/debugging.md` |
 
