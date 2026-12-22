@@ -1586,6 +1586,9 @@ const docTemplate = `{
         "model.BillingView": {
             "type": "object",
             "properties": {
+                "canManage": {
+                    "type": "boolean"
+                },
                 "cancelAtPeriodEnd": {
                     "type": "boolean"
                 },

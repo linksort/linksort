@@ -80,7 +80,7 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 		u.BillingState = fresh.BillingState
 	}
 
-	if b.hasOngoingSubscription(u) {
+	if b.Entitlements.CanManage(u) {
 		return "", errors.E(op, errors.Str("already subscribed"), http.StatusConflict,
 			errors.M{"message": "You already have a subscription. Manage it from the billing portal."})
 	}
@@ -122,22 +122,6 @@ func checkoutIdempotencyKey(u *model.User) string {
 
 	return fmt.Sprintf("linksort-checkout-%s-%d-%s-%s",
 		u.ID, time.Now().Unix()/checkoutIdempotencyWindow, subID, status)
-}
-
-// hasOngoingSubscription reports whether the user has a subscription that a
-// new checkout would duplicate. That is the case while Stripe still bills
-// it (active, trialing, past_due, unpaid, paused), except when it was set to
-// cancel and its period is over: Entitlements already treats that as
-// canceled, and so does checkout.
-func (b *Billing) hasOngoingSubscription(u *model.User) bool {
-	st := u.BillingState
-	if st == nil || !billing.IsOngoing(st.Status) {
-		return false
-	}
-
-	status, _ := b.Entitlements.Status(u)
-
-	return status != model.BillingStatusCanceled
 }
 
 // ensureCustomer returns the user's customer ID, creating the customer at

@@ -67,6 +67,7 @@ type Price struct {
 // BillingView is the "billing" object of the user's JSON.
 type BillingView struct {
 	Enabled           bool          `json:"enabled"`
+	CanManage         bool          `json:"canManage"`
 	Status            BillingStatus `json:"status"`
 	CurrentPeriodEnd  *time.Time    `json:"currentPeriodEnd"`
 	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`

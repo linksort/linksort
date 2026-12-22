@@ -313,7 +313,7 @@ func TestBillingUserObject(t *testing.T) {
 		assertEqual(t, got["features"], none)
 		assertEqual(t, got["billing"], obj{
 			"enabled": true, "status": "none", "currentPeriodEnd": nil,
-			"cancelAtPeriodEnd": false, "price": price,
+			"cancelAtPeriodEnd": false, "canManage": false, "price": price,
 		})
 	})
 
@@ -327,6 +327,7 @@ func TestBillingUserObject(t *testing.T) {
 
 		b := got["billing"].(obj)
 		assertEqual(t, b["status"], "active")
+		assertEqual(t, b["canManage"], true)
 		assertEqual(t, b["cancelAtPeriodEnd"], false)
 		assertEqual(t, b["price"], price)
 
@@ -351,6 +352,7 @@ func TestBillingUserObject(t *testing.T) {
 		assertEqual(t, got["plan"], "plus")
 		assertEqual(t, got["features"], all)
 		assertEqual(t, got["billing"].(obj)["status"], "grandfathered")
+		assertEqual(t, got["billing"].(obj)["canManage"], false)
 		assertEqual(t, got["billing"].(obj)["currentPeriodEnd"], nil)
 	})
 
@@ -369,7 +371,7 @@ func TestBillingUserObject(t *testing.T) {
 		assertEqual(t, got["features"], all)
 		assertEqual(t, got["billing"], obj{
 			"enabled": false, "status": "none", "currentPeriodEnd": nil,
-			"cancelAtPeriodEnd": false, "price": nil,
+			"cancelAtPeriodEnd": false, "canManage": false, "price": nil,
 		})
 	})
 
@@ -383,6 +385,31 @@ func TestBillingUserObject(t *testing.T) {
 		assertEqual(t, got["plan"], "free")
 		assertEqual(t, got["features"], none)
 	})
+}
+
+func TestBillingCutoffMovedLater(t *testing.T) {
+	env := testutil.BillingHandler(t, grandfatherCutoff)
+	u, _ := testutil.NewUserCreatedAt(t, context.Background(), grandfatherCutoff.Add(time.Hour))
+	subscribe(t, env, u)
+
+	later := testutil.BillingHandlerWith(t, grandfatherCutoff.Add(2*time.Hour), func(c *handler.BillingConfig) {
+		c.Provider = env.Fake
+	})
+	view := getUserJSON(t, later.Handler, u)["billing"].(obj)
+	assertEqual(t, view["status"], "grandfathered")
+	assertEqual(t, view["canManage"], true)
+	expectStatus(t, call(t, later.Handler, http.MethodPost, "/api/billing/checkout", u, ""), http.StatusConflict)
+
+	openPortal(t, later, u, "cancel")
+	view = getUserJSON(t, later.Handler, u)["billing"].(obj)
+	assertEqual(t, view["canManage"], true)
+	assertEqual(t, view["cancelAtPeriodEnd"], true)
+	assertEqual(t, view["currentPeriodEnd"], storedBilling(t, u).CurrentPeriodEnd.UTC().Format(time.RFC3339))
+
+	openPortal(t, later, u, "cancel_now")
+	got := getUserJSON(t, later.Handler, u)
+	assertEqual(t, got["plan"], "plus")
+	assertEqual(t, got["billing"].(obj)["canManage"], false)
 }
 
 func TestBillingCheckoutAndPortal(t *testing.T) {
@@ -465,6 +492,7 @@ func TestBillingCheckoutAndPortal(t *testing.T) {
 		got = getUserJSON(t, env.Handler, u)
 		assertEqual(t, got["plan"], "free")
 		assertEqual(t, got["billing"].(obj)["status"], "canceled")
+		assertEqual(t, got["billing"].(obj)["canManage"], false)
 		expectStatus(t, call(t, env.Handler, http.MethodPost, "/api/conversations", u, "{}"), http.StatusPaymentRequired)
 	})
 
@@ -493,6 +521,7 @@ func TestBillingCheckoutAndPortal(t *testing.T) {
 
 		openPortal(t, env, u, "unpaid")
 		got = getUserJSON(t, env.Handler, u)
+		assertEqual(t, got["billing"].(obj)["canManage"], true)
 		assertEqual(t, got["plan"], "free")
 		assertEqual(t, got["billing"].(obj)["status"], "past_due")
 
