@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/linksort/linksort/errors"
+	"github.com/linksort/linksort/log"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/x/mongo/driver"
 )
@@ -21,11 +22,16 @@ func NewTxnClient(c *mongo.Client) *TxnClient {
 	return &TxnClient{c}
 }
 
+// DoInTransaction runs callback in a transaction and logs how long the whole
+// of it took, retries and commit included, as a step of the request.
 func (t *TxnClient) DoInTransaction(
 	ctx context.Context,
 	callback func(context.Context) error,
-) error {
+) (err error) {
 	op := errors.Op("TxnClient.DoInTransaction")
+
+	done := log.Step(ctx, "database transaction")
+	defer func() { done(err) }()
 
 	sess, err := t.client.StartSession()
 	if err != nil {
