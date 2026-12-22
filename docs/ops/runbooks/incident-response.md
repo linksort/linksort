@@ -19,14 +19,16 @@ Three rules for all of them:
   failing, since when, and what you are checking next. Do not wait for the
   cause.
 - **Ask the owner before changing production.** That covers rollbacks,
-  restarts, settings and capacity. The one standing exception is merging a
-  bug fix that the Reviewer has cleared, as described in the flows below.
+  restarts, settings, capacity, merges and every latency mitigation. The one
+  standing exception is a backend 5xx or frontend bug fix that follows
+  [step 4](#4-fix-review-merge-verify) below.
 - **Keep user data out of chats and pull requests.** Share counts, routes and
   times, not log lines, request IDs or user IDs
   ([privacy rules](cloudwatch-logs.md#privacy)).
 
-Whoever investigates writes the fix. The Reviewer is someone else, and the
-Operator checks the release in production.
+The Engineer writes, opens and merges the fix, the Reviewer reviews it
+independently, and the Operator verifies the release in production. Whoever
+investigates hands the findings to the Engineer.
 
 Load the query helpers once per shell, from the repository root:
 
@@ -78,13 +80,17 @@ lsq_run 'filter Status >= 500
 to a person, so report them as requests. Many of them are bots asking for
 files that do not exist, but check any on `/`, `/oauth` or `/api`.
 
-No rows while users see a 502, 503 or 504 means the request never got an
-answer from the server: go to [Site down](site-down.md).
+No rows while users see a 502, 503 or 504 does not prove that the server never
+answered. The distribution gives up after 30 seconds of silence, and the
+server may still log a 200 later, so look for
+[slow requests](#1-find-the-slow-requests-and-the-impact) too. Logs can also
+be late or missing. Continue with [Site down](site-down.md).
 
 ### 2. Pull the whole trace
 
-Take one or more of the request IDs. A Sentry `backend` event also has one,
-at the start of its error text (`RequestID=<id>`).
+Take one or more of the request IDs. A Sentry `backend` event usually has one
+at the start of its error text (`RequestID=<id>`). Panic events may not: match
+those to a request in the list above by time, release and route.
 
 ```bash
 lsq_trace '<RequestID>' "7 days ago"
@@ -106,12 +112,14 @@ commands. If you cannot reproduce it, say so and record what you tried.
 
 ### 4. Fix, review, merge, verify
 
-1. Develop the fix and open a pull request
+1. The Engineer develops the fix and opens a pull request
    ([Debugging](debugging.md#3-develop-the-fix), steps 3 to 5).
-2. Ask the Reviewer to review it.
-3. When the Reviewer clears it and CI is green, merge that exact revision.
-   Go through [Before merging](deploy-and-rollback.md#before-merging) first.
-4. Ask the Operator to confirm that the fix is deployed and the error has
+2. The Engineer asks the Reviewer, who did not write it, to review it.
+3. When the Reviewer gives GREEN and CI has passed, the Engineer merges that
+   exact revision, after going through
+   [Before merging](deploy-and-rollback.md#before-merging). A new commit needs
+   a new GREEN.
+4. The Engineer asks the Operator to confirm that the fix is deployed and the error has
    stopped ([Verify a release](deploy-and-rollback.md#verify-a-release)).
 
 If users are failing right now and the cause is a new release, propose a
@@ -181,8 +189,10 @@ lsq_trace '<RequestID>' "7 days ago"
 ### 3. Find where the time went
 
 `at_ms` is the time since the request began and `gap_ms` the time since the
-previous event. The largest `gap_ms` is the slow step: the work happened just
-before the line it is printed on.
+previous event. The largest `gap_ms` shows the interval in which most of the
+time went: between the previous line and the one it is printed on. Several
+operations can run in that interval, so read the code between the two events
+before naming one as the cause.
 
 Many requests log nothing until they end, so the trace is a single line and
 cannot say which step was slow. Then compare:

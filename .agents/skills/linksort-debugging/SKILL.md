@@ -21,8 +21,10 @@ step. The ones that matter most:
 
 - Read-only checks are fine. Anything marked "Changes production", and any
   merge to `main`, needs the owner's approval for that action, each time.
-  The one exception: a production bug fix may be merged once the Reviewer
-  has cleared that revision and CI is green.
+  The one exception is a backend 5xx or frontend bug fix: the Engineer may
+  merge the exact revision that the Reviewer gave GREEN once CI has passed,
+  and the Operator then verifies it. A latency mitigation always needs the
+  owner's explicit approval first.
 - Never print deployment JSON, secrets, raw logs or user data, and never
   call an operation that returns credentials.
 - The repository is public. Report security findings to the owner

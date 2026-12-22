@@ -142,11 +142,13 @@ Never include log lines, request IDs, user data, user IDs or saved URLs.
 Leave out security details too: report those to the owner privately
 (rule 2 in [the operations guide](../README.md)).
 
-Ask the Reviewer to review it. When the Reviewer clears the revision and
-`ci/circleci: test` is green, merge it. The merge deploys to production, so
-follow "Before merging" in [Deploy and rollback](deploy-and-rollback.md), then
-ask the Operator to verify the release. A change that is not a fix for a
-production bug, and any latency mitigation, needs the owner's yes first.
+Ask the Reviewer to review it. For a backend 5xx or frontend bug fix, the
+Engineer merges the exact revision that the Reviewer gave GREEN, once
+`ci/circleci: test` has passed. The merge deploys to production, so follow
+"Before merging" in [Deploy and rollback](deploy-and-rollback.md), then ask the
+Operator to verify the release. Any other change, and every latency
+mitigation, needs the owner's approval first (rule 1 in [the operations
+guide](../README.md)).
 
 ## After the merge
 

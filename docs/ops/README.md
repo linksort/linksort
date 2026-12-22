@@ -27,11 +27,19 @@ steps you can always run, changes that need approval, and how to verify.
    or passwords (instance access details, key pair downloads, bucket access
    keys): never call those. Every command marked **Changes production**
    needs the owner's approval for that specific action, each time. A merge
-   to `main` is a production deploy and needs the same approval, with one
-   standing exception: a fix for a production bug may be merged once the
-   Reviewer has cleared that revision and CI is green, as [Incident
-   response](runbooks/incident-response.md) describes. Downloading
-   a backup archive needs approval as well; it holds every user's data.
+   to `main` is a production deploy and needs the same approval, with the
+   one exception below. Downloading a backup archive needs approval as well;
+   it holds every user's data.
+
+   **Standing exception for bug fixes.** The owner has authorized in advance
+   the fixes made under two flows in [Incident
+   response](runbooks/incident-response.md): backend 5xx and frontend bug.
+   The Engineer opens the pull request and, once the Reviewer, who did not
+   write it, has given GREEN on that exact revision and CI has passed, merges
+   that revision. The Operator then verifies the release. A new commit needs
+   a new GREEN. Everything else keeps the rule above. In particular, a
+   latency mitigation always needs the owner's explicit approval before any
+   action, even when it is a code fix.
 2. **This repository is public.** Never commit or paste secret values,
    connection strings, access keys, the AWS account ID, IP addresses, bucket
    names, origin hostnames, raw logs or user data. Look identifiers up with

@@ -148,7 +148,8 @@ lsq() {
 # lsq_trace <RequestID> [start] [end]   (default last 7 days)
 # Every event of one request: ms since the request began, ms since the previous
 # event, then the event. The last row with a status is the end of the request.
-lsq_trace() {
+lsq_trace() (
+  set -o pipefail  # a failed query must not look like an empty trace
   [[ $1 =~ ^[a-z0-9]{20}$ ]] || { echo "not a request ID: '$1'" >&2; return 1; }
   lsq_run "filter RequestID = \"$1\"
 | sort @timestamp asc, Status asc
@@ -164,7 +165,7 @@ lsq_trace() {
         printf "%8s %8s  %-6s  %s\n", "at_ms", "gap_ms", "status", "event"
         for (i = 2; i <= NR; i++) {
           printf "%8d %8d  %-6s  %s\n", t[i] - start, t[i] - (i > 2 ? t[i-1] : start), status[i], event[i] } }'
-}
+)
 ```
 
 ```bash
@@ -179,7 +180,8 @@ aws logs describe-query-definitions --region us-east-1 --output json |
   jq -r '.queryDefinitions[] | "## \(.name)\n\(.queryString)\n"'
 ```
 
-A query that finds nothing prints no table and `0 rows`. "Records
+A query that finds nothing prints no table and `0 rows`, and returns zero. A
+failed one prints an error instead and returns non-zero. "Records
 matched" counts the records that passed the filters, not the rows printed.
 A time bin with no matching records has no row at all; it does not show as
 zero. The saved queries do not sort their output: bins usually arrive

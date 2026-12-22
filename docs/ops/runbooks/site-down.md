@@ -19,14 +19,36 @@ the owner and changing production.
      --jq '.[] | [.sha[0:8], .commit.committer.date, (.commit.message | split("\n")[0])] | @tsv'
    ```
 
-3. Find the layer in the table.
-4. Propose the matching action to the owner.
+3. See when it started and whether anything is still being served. Load the
+   helpers from [CloudWatch Logs](cloudwatch-logs.md#query-helpers), then:
+
+   ```bash
+   for q in "5xx by 5min" "4xx by 5min" "2xx by 5min"; do
+     echo "== $q"; lsq "$q" "3 hours ago"
+   done
+   for q in "Average GET Duration by Hour" "Average Write Duration by Hour"; do
+     echo "== $q"; lsq "$q" "24 hours ago"
+   done
+   ```
+
+   Compare with [what normal looks like](cloudwatch-logs.md#what-normal-looks-like).
+   If there are 5xx, run "Errors and panics" from
+   [Drilling down](cloudwatch-logs.md#drilling-down) to see which operation
+   fails and in which release.
+
+   For a CloudFront 504, also run the
+   [slow request queries](incident-response.md#1-find-the-slow-requests-and-the-impact):
+   the server can log a 200 after the distribution has given up. A missing row
+   does not prove that the server never answered, because logs can be late or
+   lost. Check the [container output](#container-output) before concluding that.
+4. Find the layer in the table.
+5. Propose the matching action to the owner.
 
 | Symptom | Likely layer | Check |
 | --- | --- | --- |
 | DNS does not resolve | DNS or registrar | `dig +short NS linksort.com`, zone listing in [DNS, TLS and email](dns-tls-email.md) |
 | TLS error in the browser | Certificate or distribution | Certificate status and dates |
-| 502, 503 or 504 with a CloudFront error page | Container not answering, or answering too slowly: the distribution gives up when the server sends nothing for 30 seconds, well before the server's own timeout | Service state, newest deployment state, `lsq "2xx by 5min"` from [CloudWatch Logs](cloudwatch-logs.md) |
+| 502, 503 or 504 with a CloudFront error page | Container not answering, or answering too slowly: the distribution gives up when the server sends nothing for 30 seconds, well before the server's own timeout | Service state, newest deployment state, the status and slow request queries in step 3 |
 | Marketing page loads, sign-in or any `/api` call fails or hangs | Database | Instance state and status checks; [5xx traces](incident-response.md#backend-5xx); container log for MongoDB errors at start-up |
 | 500 on some actions only | Application bug or a provider outage | [Backend 5xx](incident-response.md#backend-5xx) |
 | Users are signed out or get 401 or 403 | Sessions, CSRF or a bad release | "Client errors by status" in [CloudWatch Logs](cloudwatch-logs.md), newest release |
