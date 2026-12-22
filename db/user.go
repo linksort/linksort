@@ -224,24 +224,26 @@ func (s *UserStore) GetUserByBillingCustomerID(ctx context.Context, customerID s
 	return s.findOne(ctx, op, bson.M{"billing.customerId": customerID})
 }
 
-// SetBillingCustomerID records the customer ID on the user unless the user
-// already has one, so that two concurrent checkouts cannot both attach a
-// customer. It returns the user as stored afterwards; callers compare its
-// customer ID to the one they tried to set.
+// SetBillingCustomerID compares the previous ID so a concurrent replacement
+// cannot overwrite the winner's subscription, even if both got the same ID.
 func (s *UserStore) SetBillingCustomerID(
 	ctx context.Context,
 	key primitive.ObjectID,
-	customerID string,
+	oldID, customerID string,
 ) (*model.User, error) {
 	op := errors.Opf("UserStore.SetBillingCustomerID(%q)", customerID)
 
-	_, err := s.col.UpdateOne(ctx, bson.M{
-		"_id": key,
-		"$or": bson.A{
+	filter := bson.M{"_id": key}
+	if oldID == "" {
+		filter["$or"] = bson.A{
 			bson.M{"billing.customerId": bson.M{"$exists": false}},
 			bson.M{"billing.customerId": ""},
-		},
-	}, bson.M{"$set": bson.M{"billing.customerId": customerID}})
+		}
+	} else {
+		filter["billing.customerId"] = oldID
+	}
+
+	_, err := s.col.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"billing": model.BillingState{CustomerID: customerID}}})
 	if err != nil {
 		return nil, errors.E(op, err)
 	}

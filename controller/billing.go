@@ -63,13 +63,33 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 			errors.M{"message": "Your account already includes " + billing.PlusDisplayName + " at no charge."})
 	}
 
+	url, err := b.checkout(ctx, u)
+	if errors.Is(err, billing.ErrCustomerMissing) && u.BillingState != nil && u.BillingState.CustomerID != "" {
+		// Retry once, using the replacement or a concurrent request's winner.
+		if err := b.createCustomer(ctx, u, u.BillingState.CustomerID); err != nil {
+			return "", errors.E(op, err)
+		}
+		url, err = b.checkout(ctx, u)
+	}
+	if err != nil {
+		return "", errors.E(op, err)
+	}
+
+	return url, nil
+}
+
+func (b *Billing) checkout(ctx context.Context, u *model.User) (string, error) {
+	op := errors.Op("controller.Billing.checkout")
+
 	// Decide on the provider's current state, not on what the last webhook
 	// left: a subscription bought in another tab may not have been
 	// announced yet, and one that was set to cancel may have ended without
 	// its deletion event having arrived.
 	if st := u.BillingState; st != nil && st.CustomerID != "" {
-		if err := b.SyncCustomer(ctx, st.CustomerID); err != nil {
-			return "", errors.E(op, err)
+		// A concurrent replacement can detach this ID during the sync.
+		syncErr := b.SyncCustomer(ctx, st.CustomerID)
+		if syncErr != nil && !errors.Is(syncErr, db.ErrNoDocuments) {
+			return "", errors.E(op, syncErr)
 		}
 
 		fresh, err := b.Store.GetUserByID(ctx, u.ID)
@@ -78,6 +98,15 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 		}
 
 		u.BillingState = fresh.BillingState
+		if syncErr != nil && u.BillingState != nil && u.BillingState.CustomerID == st.CustomerID {
+			return "", errors.E(op, syncErr)
+		}
+	}
+
+	if u.BillingState == nil || u.BillingState.CustomerID == "" {
+		if err := b.createCustomer(ctx, u, ""); err != nil {
+			return "", err
+		}
 	}
 
 	if b.Entitlements.CanManage(u) {
@@ -85,24 +114,14 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 			errors.M{"message": "You already have a subscription. Manage it from the billing portal."})
 	}
 
-	customerID, err := b.ensureCustomer(ctx, u)
-	if err != nil {
-		return "", errors.E(op, err)
-	}
-
-	url, err := b.Provider.CreateCheckoutSession(ctx, &billing.CheckoutParams{
-		CustomerID:     customerID,
+	return b.Provider.CreateCheckoutSession(ctx, &billing.CheckoutParams{
+		CustomerID:     u.BillingState.CustomerID,
 		PriceID:        b.PriceID,
 		UserID:         u.ID,
 		SuccessURL:     b.AppURL + BillingSuccessPath,
 		CancelURL:      b.AppURL + BillingCancelPath,
 		IdempotencyKey: checkoutIdempotencyKey(u),
 	})
-	if err != nil {
-		return "", errors.E(op, err)
-	}
-
-	return url, nil
 }
 
 // checkoutIdempotencyWindow is the length, in seconds, of the window in
@@ -115,36 +134,28 @@ const checkoutIdempotencyWindow = 60
 // for two subscriptions, while a user whose subscription ended a moment ago
 // does not get back the session she already completed.
 func checkoutIdempotencyKey(u *model.User) string {
-	var subID, status string
-	if st := u.BillingState; st != nil {
-		subID, status = st.SubscriptionID, st.Status
-	}
+	st := u.BillingState
 
-	return fmt.Sprintf("linksort-checkout-%s-%d-%s-%s",
-		u.ID, time.Now().Unix()/checkoutIdempotencyWindow, subID, status)
+	return fmt.Sprintf("linksort-checkout-%s-%d-%s-%s-%s",
+		u.ID, time.Now().Unix()/checkoutIdempotencyWindow, st.CustomerID, st.SubscriptionID, st.Status)
 }
 
-// ensureCustomer returns the user's customer ID, creating the customer at
-// the provider first if she has none.
-func (b *Billing) ensureCustomer(ctx context.Context, u *model.User) (string, error) {
-	op := errors.Op("controller.Billing.ensureCustomer")
-
-	if st := u.BillingState; st != nil && st.CustomerID != "" {
-		return st.CustomerID, nil
-	}
+func (b *Billing) createCustomer(ctx context.Context, u *model.User, oldID string) error {
+	op := errors.Op("controller.Billing.createCustomer")
 
 	id, err := b.Provider.CreateCustomer(ctx, &billing.CustomerParams{
-		UserID: u.ID,
-		Email:  u.Email,
-		Name:   strings.TrimSpace(u.FirstName + " " + u.LastName),
+		UserID:   u.ID,
+		Email:    u.Email,
+		Name:     strings.TrimSpace(u.FirstName + " " + u.LastName),
+		Replaces: oldID,
 	})
 	if err != nil {
-		return "", errors.E(op, err)
+		return errors.E(op, err)
 	}
 
-	stored, err := b.Store.SetBillingCustomerID(ctx, u.Key, id)
+	stored, err := b.Store.SetBillingCustomerID(ctx, u.Key, oldID, id)
 	if err != nil {
-		return "", errors.E(op, err)
+		return errors.E(op, err)
 	}
 
 	// A concurrent request may have attached a customer first; use that one.
@@ -154,10 +165,11 @@ func (b *Billing) ensureCustomer(ctx context.Context, u *model.User) (string, er
 				u.ID, stored.BillingState.CustomerID, id)
 		}
 
-		return stored.BillingState.CustomerID, nil
+		u.BillingState = stored.BillingState
+		return nil
 	}
 
-	return "", errors.E(op, errors.Str("customer ID was not stored"))
+	return errors.E(op, errors.Str("customer ID was not stored"))
 }
 
 // Portal returns the URL of the hosted customer portal.
@@ -174,6 +186,14 @@ func (b *Billing) Portal(ctx context.Context, u *model.User) (string, error) {
 	}
 
 	url, err := b.Provider.CreatePortalSession(ctx, u.BillingState.CustomerID, b.AppURL+BillingReturnPath)
+	if errors.Is(err, billing.ErrCustomerMissing) {
+		if err := b.createCustomer(ctx, u, u.BillingState.CustomerID); err != nil {
+			return "", errors.E(op, err)
+		}
+
+		return "", errors.E(op, err, http.StatusConflict,
+			errors.M{"message": "There is no subscription to manage."})
+	}
 	if err != nil {
 		return "", errors.E(op, err)
 	}
@@ -330,7 +350,7 @@ func (b *Billing) linkCustomer(ctx context.Context, customerID, userID string) e
 		return errors.E(op, err)
 	}
 
-	stored, err := b.Store.SetBillingCustomerID(ctx, u.Key, customerID)
+	stored, err := b.Store.SetBillingCustomerID(ctx, u.Key, "", customerID)
 	if err != nil {
 		return errors.E(op, err)
 	}

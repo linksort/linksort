@@ -819,6 +819,109 @@ func TestBillingMCP(t *testing.T) {
 	})
 }
 
+func TestBillingMissingCustomer(t *testing.T) {
+	ctx := context.Background()
+	env := testutil.BillingHandler(t, grandfatherCutoff)
+
+	t.Run("deleted after opening checkout", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		expectStatus(t, call(t, env.Handler, http.MethodPost, "/api/billing/checkout", u, ""), http.StatusOK)
+		old := storedBilling(t, u).CustomerID
+		if err := env.Fake.DeleteCustomer(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+
+		subscribe(t, env, u)
+		st := storedBilling(t, u)
+		if st.CustomerID == old || st.Status != "active" {
+			t.Fatal("checkout did not subscribe the replacement customer")
+		}
+	})
+
+	t.Run("checkout replaces unknown customer only after provider recovers", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		testutil.SetRawUserField(t, ctx, u, "billing.customerId", "cus_unknown")
+		env.Fake.FailWith(errors.New("provider unavailable"))
+		defer env.Fake.FailWith(nil)
+		for _, path := range []string{"/api/billing/checkout", "/api/billing/portal"} {
+			expectStatus(t, call(t, env.Handler, http.MethodPost, path, u, ""), http.StatusInternalServerError)
+		}
+		assertEqual(t, storedBilling(t, u).CustomerID, "cus_unknown")
+		env.Fake.FailWith(nil)
+
+		subscribe(t, env, u)
+		st := storedBilling(t, u)
+		if st.CustomerID == "cus_unknown" || st.Status != "active" {
+			t.Fatal("checkout did not replace the unknown customer")
+		}
+	})
+
+	t.Run("portal has nothing to manage", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		testutil.SetRawUserField(t, ctx, u, "billing", model.BillingState{CustomerID: "cus_missing", Status: "active"})
+		rec := call(t, env.Handler, http.MethodPost, "/api/billing/portal", u, "")
+		expectStatus(t, rec, http.StatusConflict)
+		assertEqual(t, decode(t, rec)["message"], "There is no subscription to manage.")
+		st := storedBilling(t, u)
+		if st.CustomerID == "cus_missing" || st.CustomerID == "" || st.Status != "" {
+			t.Fatal("portal did not clear the old subscription and replace the customer")
+		}
+		subscribe(t, env, u)
+		assertEqual(t, storedBilling(t, u).CustomerID, st.CustomerID)
+	})
+}
+
+// Hold both requests at the same stale customer, before either can replace it.
+type concurrentProvider struct {
+	billing.Provider
+	ready   chan struct{}
+	created chan string
+}
+
+func (p *concurrentProvider) ListSubscriptions(ctx context.Context, id string) ([]*billing.Subscription, error) {
+	if id == "cus_stale" {
+		select {
+		case p.ready <- struct{}{}:
+		case <-p.ready:
+		case <-time.After(5 * time.Second):
+			return nil, errors.New("second checkout did not reach the provider")
+		}
+	}
+	return p.Provider.ListSubscriptions(ctx, id)
+}
+
+func (p *concurrentProvider) CreateCustomer(ctx context.Context, params *billing.CustomerParams) (string, error) {
+	id, err := p.Provider.CreateCustomer(ctx, params)
+	p.created <- id
+	return id, err
+}
+
+func TestBillingConcurrentReplacement(t *testing.T) {
+	ctx := context.Background()
+	p := &concurrentProvider{ready: make(chan struct{}), created: make(chan string, 2)}
+	env := testutil.BillingHandlerWith(t, grandfatherCutoff, func(c *handler.BillingConfig) {
+		p.Provider = c.Provider
+		c.Provider = p
+	})
+	u, _ := testutil.NewUser(t, ctx)
+	testutil.SetRawUserField(t, ctx, u, "billing.customerId", "cus_stale")
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- call(t, env.Handler, http.MethodPost, "/api/billing/checkout", u, "") }()
+	}
+	a, b := <-results, <-results
+	expectStatus(t, a, http.StatusOK)
+	expectStatus(t, b, http.StatusOK)
+	st := storedBilling(t, u)
+	if st.CustomerID == "" || st.CustomerID == "cus_stale" || len(p.created) == 0 {
+		t.Fatal("customer was not replaced")
+	}
+	close(p.created)
+	for id := range p.created {
+		assertEqual(t, id, st.CustomerID)
+	}
+}
+
 func TestBillingCheckoutUsesProviderState(t *testing.T) {
 	ctx := context.Background()
 	env := testutil.BillingHandler(t, grandfatherCutoff)

@@ -35,7 +35,7 @@ func (s *Stripe) CreateCustomer(ctx context.Context, p *CustomerParams) (string,
 		Metadata: map[string]string{"linksortUserId": p.UserID},
 	}
 	// Two concurrent checkouts for the same user get the same customer.
-	params.SetIdempotencyKey("linksort-customer-" + p.UserID)
+	params.SetIdempotencyKey(p.idempotencyKey())
 
 	c, err := s.client.V1Customers.Create(ctx, params)
 	if err != nil {
@@ -43,6 +43,27 @@ func (s *Stripe) CreateCustomer(ctx context.Context, p *CustomerParams) (string,
 	}
 
 	return c.ID, nil
+}
+
+func (s *Stripe) customerError(ctx context.Context, customerID string, err error) error {
+	var se *stripe.Error
+	if !errors.As(err, &se) || se.Type != stripe.ErrorTypeInvalidRequest || se.Param != "customer" {
+		return err
+	}
+	if se.Code == stripe.ErrorCodeResourceMissing {
+		return ErrCustomerMissing
+	}
+
+	// A deleted customer can still be retrieved. Don't replace a live
+	// customer just because Stripe rejected the customer parameter.
+	if se.Code == "" {
+		customer, lookupErr := s.client.V1Customers.Retrieve(ctx, customerID, nil)
+		if lookupErr == nil && customer.Deleted {
+			return ErrCustomerMissing
+		}
+	}
+
+	return err
 }
 
 func (s *Stripe) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (string, error) {
@@ -65,7 +86,7 @@ func (s *Stripe) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (
 
 	sess, err := s.client.V1CheckoutSessions.Create(ctx, params)
 	if err != nil {
-		return "", err
+		return "", s.customerError(ctx, p.CustomerID, err)
 	}
 
 	return sess.URL, nil
@@ -77,7 +98,7 @@ func (s *Stripe) CreatePortalSession(ctx context.Context, customerID, returnURL 
 		ReturnURL: stripe.String(returnURL),
 	})
 	if err != nil {
-		return "", err
+		return "", s.customerError(ctx, customerID, err)
 	}
 
 	return sess.URL, nil
@@ -94,7 +115,7 @@ func (s *Stripe) ListSubscriptions(ctx context.Context, customerID string) ([]*S
 
 	for sub, err := range s.client.V1Subscriptions.List(ctx, params).All(ctx) {
 		if err != nil {
-			return nil, err
+			return nil, s.customerError(ctx, customerID, err)
 		}
 
 		out = append(out, fromStripeSubscription(sub))
