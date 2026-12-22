@@ -2,11 +2,16 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
 	"github.com/linksort/linksort/model"
 )
+
+// ErrCustomerMissing means a session or subscription lookup named a
+// customer that doesn't exist or was deleted.
+var ErrCustomerMissing = errors.New("billing customer missing")
 
 // Provider is the payment provider. Stripe implements it for real, Fake for
 // development and tests.
@@ -29,9 +34,20 @@ type Provider interface {
 }
 
 type CustomerParams struct {
-	UserID string
-	Email  string
-	Name   string
+	UserID   string
+	Email    string
+	Name     string
+	Replaces string
+}
+
+func (p *CustomerParams) idempotencyKey() string {
+	key := "linksort-customer-" + p.UserID
+	if p.Replaces != "" {
+		// Don't replay the creation of the customer that just disappeared.
+		key += "-replace-" + p.Replaces
+	}
+
+	return key
 }
 
 type CheckoutParams struct {

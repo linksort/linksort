@@ -50,7 +50,7 @@ type Fake struct {
 	subs      map[string]*Subscription
 	checkouts map[string]*fakeCheckout
 	portals   map[string]*fakePortal
-	// idempotent maps checkout idempotency keys to session IDs.
+	// idempotent maps creation keys to customer or checkout session IDs.
 	idempotent map[string]string
 	failWith   error
 }
@@ -103,8 +103,13 @@ func (f *Fake) CreateCustomer(ctx context.Context, p *CustomerParams) (string, e
 		return "", f.failWith
 	}
 
+	if id, ok := f.idempotent[p.idempotencyKey()]; ok {
+		return id, nil
+	}
+
 	c := &fakeCustomer{ID: "cus_fake_" + fakeID(16), UserID: p.UserID, Email: p.Email}
 	f.customers[c.ID] = c
+	f.idempotent[p.idempotencyKey()] = c.ID
 
 	return c.ID, nil
 }
@@ -118,7 +123,7 @@ func (f *Fake) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (st
 	}
 
 	if c, ok := f.customers[p.CustomerID]; !ok || c.Deleted {
-		return "", errors.Strf("fake: no such customer %q", p.CustomerID)
+		return "", ErrCustomerMissing
 	}
 
 	if id, ok := f.idempotent[p.IdempotencyKey]; ok && p.IdempotencyKey != "" {
@@ -145,7 +150,7 @@ func (f *Fake) CreatePortalSession(ctx context.Context, customerID, returnURL st
 	}
 
 	if c, ok := f.customers[customerID]; !ok || c.Deleted {
-		return "", errors.Strf("fake: no such customer %q", customerID)
+		return "", ErrCustomerMissing
 	}
 
 	p := &fakePortal{ID: "bps_fake_" + fakeID(24), CustomerID: customerID, ReturnURL: returnURL}
@@ -160,6 +165,11 @@ func (f *Fake) ListSubscriptions(ctx context.Context, customerID string) ([]*Sub
 
 	if f.failWith != nil {
 		return nil, f.failWith
+	}
+
+	// Deleted customers retain their subscription history.
+	if f.customers[customerID] == nil {
+		return nil, ErrCustomerMissing
 	}
 
 	out := make([]*Subscription, 0)

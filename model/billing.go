@@ -67,6 +67,7 @@ type Price struct {
 // BillingView is the "billing" object of the user's JSON.
 type BillingView struct {
 	Enabled           bool          `json:"enabled"`
+	CanManage         bool          `json:"canManage"`
 	Status            BillingStatus `json:"status"`
 	CurrentPeriodEnd  *time.Time    `json:"currentPeriodEnd"`
 	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`
@@ -78,9 +79,9 @@ type BillingView struct {
 type BillingUserStore interface {
 	GetUserByBillingCustomerID(ctx context.Context, customerID string) (*User, error)
 	GetUserByID(ctx context.Context, id string) (*User, error)
-	// SetBillingCustomerID records the user's customer ID unless one is
-	// already recorded, and returns the user as stored afterwards.
-	SetBillingCustomerID(ctx context.Context, key primitive.ObjectID, customerID string) (*User, error)
+	// SetBillingCustomerID replaces the billing state only if the current
+	// customer matches oldID (empty for initial creation). Returns the stored user.
+	SetBillingCustomerID(ctx context.Context, key primitive.ObjectID, oldID, customerID string) (*User, error)
 	// UpdateUserBilling overwrites the subscription fields of the billing
 	// state of the user with the given customer ID, leaving the customer ID
 	// alone.

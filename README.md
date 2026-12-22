@@ -179,16 +179,19 @@ not RFC 3339).
 
 ### Enabling Billing in Production
 
-1. **Set `BILLING_GRANDFATHER_BEFORE` first**, to the moment you turn
-   billing on. Without it, every existing user loses the AI features the
-   moment billing is enabled.
+1. **Publish the new splash copy first.** Then set
+   `BILLING_GRANDFATHER_BEFORE` to the moment you turn billing on, no
+   earlier than the copy went live. Otherwise people who signed up under
+   the promise that Linksort would "always be free" can land on the free
+   plan and lose the AI features.
 2. In the Stripe Dashboard:
    - Create a product "Linksort Plus" with one **recurring** price (for
      example monthly). Its ID is `STRIPE_PRICE_ID`. The amount, currency
      and interval shown in the app come from this price (cached for an
      hour).
    - Add a webhook endpoint at `https://linksort.com/api/billing/webhook`
-     with these events: `checkout.session.completed`,
+     with the **Snapshot** payload style. The handler reads the event's
+     object, not Thin events. Select `checkout.session.completed`,
      `checkout.session.async_payment_succeeded`,
      `customer.subscription.created`, `customer.subscription.updated`,
      `customer.subscription.deleted`, `customer.subscription.paused`,
@@ -200,13 +203,21 @@ not RFC 3339).
      allow updating **payment methods**, and enable invoice history.
      Leave plan switching off (there is one plan). Set the business name
      and terms link.
+   - In Checkout and Payment Links settings, turn on **Limit customers
+     to one subscription** and redirect existing subscribers to the
+     customer portal. Keep the portal login link active or Stripe disables
+     this protection. Linksort's checkout idempotency key covers only one
+     clock minute. Two sessions opened across a minute boundary can both
+     complete and leave the customer with two active subscriptions.
    - Failed payments (Billing > Revenue recovery): keep Smart Retries on
      and choose what happens when all retries fail. Users keep access
      while a subscription is `past_due` (Stripe is retrying); when Stripe
      gives up, either "cancel the subscription" or "mark it unpaid" ends
      access.
 3. Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`
-   (and optionally `BILLING_PROVIDER=stripe`) and restart.
+   (and optionally `BILLING_PROVIDER=stripe`) and restart. **Never use
+   test-mode keys with the production database.** Stripe's test and live
+   modes do not share customers.
 
 No database migration is needed: user documents without billing data read
 as "no subscription", and the indexes are created at startup.

@@ -94,7 +94,10 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 		return model.BillingStatusGrandfathered, true
 	}
 
-	st := u.BillingState
+	return e.subscriptionStatus(u.BillingState)
+}
+
+func (e *Entitlements) subscriptionStatus(st *model.BillingState) (model.BillingStatus, bool) {
 	if st == nil {
 		return model.BillingStatusNone, false
 	}
@@ -115,6 +118,20 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 	default:
 		return model.BillingStatusNone, false
 	}
+}
+
+// CanManage checks the subscription, not the plan: grandfathering doesn't
+// stop Stripe billing. Active and trialing subscriptions can be managed
+// until cancellation takes effect, as can past_due, unpaid and paused ones.
+func (e *Entitlements) CanManage(u *model.User) bool {
+	st := u.BillingState
+	if !e.enabled() || st == nil || st.CustomerID == "" || !IsOngoing(st.Status) {
+		return false
+	}
+
+	status, _ := e.subscriptionStatus(st)
+
+	return status != model.BillingStatusCanceled
 }
 
 // Plan returns the user's effective plan.
@@ -187,7 +204,8 @@ func (e *Entitlements) Decorate(u *model.User) {
 		return
 	}
 
-	if st := u.BillingState; st != nil && status != model.BillingStatusGrandfathered && status != model.BillingStatusNone {
+	u.Billing.CanManage = e.CanManage(u)
+	if st := u.BillingState; st != nil && (u.Billing.CanManage || status == model.BillingStatusCanceled) {
 		u.Billing.CancelAtPeriodEnd = st.CancelAtPeriodEnd
 		if !st.CurrentPeriodEnd.IsZero() {
 			t := st.CurrentPeriodEnd.UTC()

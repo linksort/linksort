@@ -286,6 +286,8 @@ definitions:
     - BillingStatusGrandfathered
   model.BillingView:
     properties:
+      canManage:
+        type: boolean
       cancelAtPeriodEnd:
         type: boolean
       currentPeriodEnd:

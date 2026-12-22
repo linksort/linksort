@@ -226,6 +226,19 @@ func (s *stripeStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	switch {
+	case form.Get("customer") == "cus_unknown":
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error":{"type":"invalid_request_error","code":"resource_missing","param":"customer"}}`)
+	case form.Get("customer") == "cus_deleted" || form.Get("customer") == "cus_invalid":
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error":{"type":"invalid_request_error","param":"customer"}}`)
+	case r.URL.Path == "/v1/customers/cus_deleted":
+		io.WriteString(w, `{"id":"cus_deleted","object":"customer","deleted":true}`)
+	case r.URL.Path == "/v1/customers/cus_invalid":
+		io.WriteString(w, `{"id":"cus_invalid","object":"customer"}`)
+	case form.Get("line_items[0][price]") == "price_missing":
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error":{"type":"invalid_request_error","code":"resource_missing","param":"line_items[0][price]"}}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/customers":
 		io.WriteString(w, `{"id":"cus_123","object":"customer"}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/checkout/sessions":
@@ -286,6 +299,37 @@ func TestStripe(t *testing.T) {
 		}
 		if r.Form.Get("email") != "a@example.com" || r.Form.Get("metadata[linksortUserId]") != "u1" {
 			t.Errorf("form %v", r.Form)
+		}
+	})
+
+	t.Run("replacement customer", func(t *testing.T) {
+		if _, err := s.CreateCustomer(ctx, &billing.CustomerParams{UserID: "u1", Replaces: "cus_deleted"}); err != nil {
+			t.Fatal(err)
+		}
+		if key := stub.last().Header.Get("Idempotency-Key"); key != "linksort-customer-u1-replace-cus_deleted" {
+			t.Errorf("replacement key %q", key)
+		}
+	})
+
+	t.Run("missing customer errors", func(t *testing.T) {
+		for _, id := range []string{"cus_unknown", "cus_deleted"} {
+			_, checkout := s.CreateCheckoutSession(ctx, &billing.CheckoutParams{CustomerID: id})
+			_, portal := s.CreatePortalSession(ctx, id, "/account")
+			_, list := s.ListSubscriptions(ctx, id)
+			for _, err := range []error{checkout, portal, list} {
+				if !errors.Is(err, billing.ErrCustomerMissing) {
+					t.Errorf("%s: expected missing customer, got %v", id, err)
+				}
+			}
+		}
+
+		_, price := s.CreateCheckoutSession(ctx, &billing.CheckoutParams{CustomerID: "cus_123", PriceID: "price_missing"})
+		_, live := s.CreatePortalSession(ctx, "cus_invalid", "/account")
+		for _, err := range []error{price, live} {
+			var se *stripe.Error
+			if !errors.As(err, &se) {
+				t.Errorf("expected original Stripe error, got %v", err)
+			}
 		}
 	})
 
