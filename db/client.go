@@ -44,7 +44,8 @@ func NewMongoClient(
 	op := errors.Op("db.NewMongoClient()")
 
 	client, err := mongo.NewClient(options.Client().
-		ApplyURI(uri))
+		ApplyURI(uri).
+		SetMonitor(slowCommandMonitor(slowCommandThreshold)))
 	if err != nil {
 		return nil, errors.E(op, err)
 	}

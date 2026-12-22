@@ -2,9 +2,112 @@
 
 This file provides guidance to Claude Code and other AI agents when working with code in this repository.
 
+## Commits
+
+Use `<component>: <imperative summary>` for new commits, for example
+`ios: fix share sheet layout`. Use `backend` (Go, API, MCP), `web` (React),
+`ios` (app, Kit and extensions), `ext` (browser extension), `splash`
+(marketing site), `ci` (pipelines), `infra` (Docker and development
+infrastructure), `docs` (shared documentation) or `repo` (repository tooling
+and structure). Keep each commit focused on one logical change. For an
+atomic cross-component change, join scopes with commas, e.g.
+`backend, web: add a filter option`. Keep unrelated fixes separate.
+
 ## Project Overview
 
-Linksort is an open source bookmarking application with AI-powered features. It consists of a Go backend API server and a React frontend, with MongoDB for data storage and AWS Bedrock for AI functionality.
+Linksort is an open source bookmarking application. The Go server at the
+repository root serves the React app (`frontend/`) and API, backed by MongoDB
+and AWS Bedrock. The SwiftUI app and its extensions live in `ios/`; the
+Chrome and Firefox extension (Manifest V3) lives in `ext/`; the Gatsby
+marketing site lives in `splash/`. Paths in this file are root-relative.
+
+## Working across components
+
+- For user-facing changes, assess both clients. Unless the task is scoped to
+  one platform, implement the feature on both where applicable. Read
+  [ios/AGENTS.md](ios/AGENTS.md) before editing iOS. Update
+  [ios/PARITY.md](ios/PARITY.md) for shared behavior and intentional differences.
+- Trace the API from `handler/`, `model/` and `payload/` through
+  `frontend/src/hooks/` and `ios/LinksortKit/Sources/LinksortKit/{API,Models}/`.
+  Keep responses compatible with released iOS versions. Update Swagger via
+  the command below, the iOS mock server and affected tests when the contract changes.
+- Keep `frontend/src/theme/theme.js` and the Kit's `Theme/Theme.swift` aligned.
+  Changes to `frontend/src/utils/highlights.js` must also be checked against
+  the Kit's `Utilities/HighlightScript.swift`.
+- Run the tests for each affected component. For API changes, include affected
+  client suites and load the extension unpacked (see its guide). For iOS, run
+  the Linksort scheme from `ios/` on macOS (see its agent guide). For splash
+  changes, use Node 20 and run `yarn build` in `splash/`. Go and React test
+  commands are below.
+- Read [ext/AGENTS.md](ext/AGENTS.md) before editing the browser extension.
+  It has no build step or tests and talks only to production
+  (`https://linksort.com`). Keep these server contracts compatible with
+  released extension versions, which update on the stores' schedule, not
+  with deployments:
+  - `GET /oauth?redirect_uri=https://linksort.com/oauth` (`handler/oauth/`)
+    redirects a signed-in browser (`session_id` cookie) to
+    `<redirect_uri>?token=<API token>`; otherwise it renders the sign-in form,
+    whose `POST /oauth` does the same redirect. `isValidRedirectURI` only
+    accepts `https://linksort.com…` and `linksort://oauth-callback` (iOS). The
+    extension watches `webNavigation` commits on `linksort.com` for a URL
+    containing `?token=`, so keep the query parameter name and the host.
+  - `POST /api/links` with `Authorization: Bearer <token>` and
+    `{title, url, favicon}`. 201 means saved; a 400 whose `url` or `message`
+    is `This link has already been saved.` also counts as success, so keep
+    that string; 401 and 403 make the user sign in again.
+  - CORS for `chrome-extension://`, `moz-extension://` and
+    `safari-web-extension://` origins with the `Authorization` header
+    (`middleware.IsExtensionOrigin`, `wrap` in `handler/handler.go`).
+  - The token is the user's API token (`model.User.Token`, shown under API
+    Access on the Account page). Changing the password
+    (`controller.User.ChangePassword`) rotates it and signs out every extension.
+- `ios/SafariExtension/Resources/` started as a copy of the same web extension
+  but is a separate MV2 build: it signs in with `POST /api/users/sessions`
+  and shares the app's Keychain token through native messaging (`token.js`).
+  Its icons, fonts and `hushed-face.svg` are identical to `ext/src/`. When you
+  change the popup or options page, check whether the Safari copy needs the
+  same change; the two are not generated from each other.
+- This repository is public. Never commit signing material, account details,
+  local Xcode settings or screenshots containing private data. Use synthetic
+  fixtures. Do not push or release without approval,
+  except for the bug fixes described under "Operations".
+
+CircleCI checks the full available change range in `.circleci/web-scope.sh`.
+Only iOS, the extension and known documentation paths bypass the web
+pipeline. Published Markdown in `splash/content/`, generated API code, mixed
+changes and unknown ranges still run it. The web pipeline does not validate
+iOS or the extension.
+
+## Operations
+
+Production runs on Amazon Lightsail in `us-east-1`: container service
+`ls-prod` behind the distribution `ls-cdn`, MongoDB on the instance `mongo`,
+daily backups to object storage, and DNS for `linksort.com`. A merge to
+`main` that touches server or web code deploys to production through
+CircleCI.
+
+Read [docs/ops/README.md](docs/ops/README.md) before any operational task.
+It holds the topology, the rules for working on production, and runbooks
+for health checks, deploys and rollbacks, configuration and secrets,
+database backups and restores, DNS and certificates, incidents,
+CloudWatch Logs and its saved queries, and debugging. Each runbook is also
+packaged as a thin agent skill in `.agents/skills/<name>/SKILL.md` that
+points back at it.
+
+For a production bug, follow the matching flow in
+[docs/ops/runbooks/incident-response.md](docs/ops/runbooks/incident-response.md):
+backend 5xx, backend high latency or frontend bug.
+
+In short: the read-only checks listed there are fine at any time; never
+call an operation that returns credentials; anything that changes
+production needs the owner's approval for that action, except the ones rule 1
+of that guide authorizes in advance: merging a bug fix that was reproduced,
+shown to work, given GREEN by the Reviewer and passed by CI, rolling back a bad
+release to a known-good, compatible image, and restarting a confirmed stuck app
+(tell the owner each time); never print
+deployment JSON, secrets, raw logs or account identifiers, and never commit
+them; report security findings to the owner privately. Keep those files
+current when infrastructure changes.
 
 ## Key Architecture Components
 

@@ -112,6 +112,25 @@ func HandlerWith(change func(*handler.Config)) http.Handler {
 func CaptureAlarms(t *testing.T) func() []string {
 	t.Helper()
 
+	reports := CaptureReports(t)
+
+	return func() []string {
+		packets := reports()
+		messages := make([]string, len(packets))
+
+		for i, p := range packets {
+			messages[i] = p.Message
+		}
+
+		return messages
+	}
+}
+
+// CaptureReports is like CaptureAlarms, but the returned function returns
+// the whole reports that would have gone to Sentry.
+func CaptureReports(t *testing.T) func() []*raven.Packet {
+	t.Helper()
+
 	// Let alarms that are already on their way out finish first.
 	raven.Wait()
 
@@ -124,28 +143,28 @@ func CaptureAlarms(t *testing.T) func() []string {
 		raven.DefaultClient.Transport = sentry
 	})
 
-	return func() []string {
+	return func() []*raven.Packet {
 		raven.Wait()
 
 		rec.mu.Lock()
 		defer rec.mu.Unlock()
 
-		return append([]string(nil), rec.messages...)
+		return append([]*raven.Packet(nil), rec.packets...)
 	}
 }
 
-// alarmRecorder is a raven.Transport that keeps the messages of the events
-// it is asked to send.
+// alarmRecorder is a raven.Transport that keeps the events it is asked to
+// send.
 type alarmRecorder struct {
-	mu       sync.Mutex
-	messages []string
+	mu      sync.Mutex
+	packets []*raven.Packet
 }
 
 func (a *alarmRecorder) Send(_, _ string, packet *raven.Packet) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	a.messages = append(a.messages, packet.Message)
+	a.packets = append(a.packets, packet)
 
 	return nil
 }

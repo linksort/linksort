@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "name": "Linksort",
+  "short_name": "Linksort",
+  "version": "0.2",
+  "description": "Save to Linksort",
+  "homepage_url": "https://linksort.com",
+  "permissions": ["storage", "tabs", "nativeMessaging", "https://linksort.com/"],
+  "icons": {
+    "32": "icon-32x32.png",
+    "48": "icon-48x48.png",
+    "256": "icon-256x256.png",
+    "512": "icon-512x512.png"
+  },
+  "browser_action": {
+    "default_popup": "popover.html",
+    "default_icon": {
+      "32": "icon-32x32.png",
+      "48": "icon-48x48.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_security_policy": "script-src 'self'; object-src 'self';"
+}

@@ -2,6 +2,20 @@
 # See: https://circleci.com/docs/2.0/configuration-reference
 version: 2.1
 
+commands:
+  check_web_scope:
+    steps:
+      # Halting one job counts as success, so every downstream job must
+      # honor the same decision before setting up AWS or remote Docker.
+      - run:
+          name: Skip web work for iOS, extension and documentation changes
+          command: |
+            case "$(cat /tmp/linksort-ci/scope)" in
+              skip) circleci-agent step halt ;;
+              run)  echo "Running web pipeline" ;;
+              *)    echo "Missing or invalid scope"; exit 1 ;;
+            esac
+
 jobs:
   test:
     working_directory: ~/repo
@@ -14,6 +28,17 @@ jobs:
         command: [--replSet, rs0, --bind_ip_all]
     steps:
       - checkout
+      - run:
+          name: Determine web scope for the full push
+          environment:
+            BASE_REVISION: << pipeline.git.base_revision >>
+          command: |
+            mkdir -p /tmp/linksort-ci
+            bash .circleci/web-scope.sh > /tmp/linksort-ci/scope
+      - persist_to_workspace:
+          root: /tmp/linksort-ci
+          paths: [scope]
+      - check_web_scope
       - restore_cache:
           keys:
             - go-mod-v5-{{ checksum "go.sum" }}
@@ -37,6 +62,9 @@ jobs:
     docker:
       - image: cimg/base:stable
     steps:
+      - attach_workspace:
+          at: /tmp/linksort-ci
+      - check_web_scope
       - run:
           name: Install AWSCLI
           command: |
@@ -73,6 +101,9 @@ jobs:
     docker:
       - image: cimg/base:stable
     steps:
+      - attach_workspace:
+          at: /tmp/linksort-ci
+      - check_web_scope
       - run:
           name: Install AWSCLI
           command: |

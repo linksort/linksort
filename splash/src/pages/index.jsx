@@ -6,7 +6,6 @@ import { Global } from "@emotion/react"
 
 import Layout from "../components/Layout"
 import Metadata from "../components/Metadata"
-import DeviceStage from "../components/home/DeviceStage"
 import AssistantDemo from "../components/home/AssistantDemo"
 import McpSection from "../components/home/McpSection"
 import FeatureBox from "../components/home/FeatureBox"
@@ -24,20 +23,6 @@ export const query = graphql`
         }
       }
     }
-    extension: file(relativePath: { eq: "extension.png" }) {
-      childImageSharp {
-        fluid(maxWidth: 500) {
-          ...GatsbyImageSharpFluid
-        }
-      }
-    }
-    iphoneLinks: file(relativePath: { eq: "devices/iphone-links.png" }) {
-      childImageSharp {
-        fluid(maxWidth: 600) {
-          ...GatsbyImageSharpFluid
-        }
-      }
-    }
     iphoneDetail: file(relativePath: { eq: "devices/iphone-detail.png" }) {
       childImageSharp {
         fluid(maxWidth: 600) {
@@ -48,20 +33,6 @@ export const query = graphql`
     iphoneCondensed: file(relativePath: { eq: "devices/iphone-condensed.png" }) {
       childImageSharp {
         fluid(maxWidth: 600) {
-          ...GatsbyImageSharpFluid
-        }
-      }
-    }
-    ipadLinks: file(relativePath: { eq: "devices/ipad-links.png" }) {
-      childImageSharp {
-        fluid(maxWidth: 900) {
-          ...GatsbyImageSharpFluid
-        }
-      }
-    }
-    ipadGraph: file(relativePath: { eq: "devices/ipad-graph.png" }) {
-      childImageSharp {
-        fluid(maxWidth: 900) {
           ...GatsbyImageSharpFluid
         }
       }
@@ -144,14 +115,6 @@ export default function Index({ data, location }) {
         </Container>
       </Box>
       <Box position="relative" mt={{ base: 10, md: 14 }}>
-        <DeviceStage
-          images={{
-            web: data.hero.childImageSharp.fluid,
-            iphone: data.iphoneLinks.childImageSharp.fluid,
-            ipad: data.ipadLinks.childImageSharp.fluid,
-            extension: data.extension.childImageSharp.fluid,
-          }}
-        />
         <AssistantDemo />
         <FeatureBox />
         <McpSection />

@@ -1,0 +1,182 @@
+import XCTest
+import LinksortKit
+@testable import Linksort
+
+/// Exercises the react-query-like cache behaviour of `Store` against a fake server.
+@MainActor
+final class StoreTests: XCTestCase {
+    private final class FakeProtocol: URLProtocol {
+        nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, Data))?
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            let (status, body) = FakeProtocol.handler?(request) ?? (500, Data())
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    private func makeStore() -> Store {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FakeProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://linksort.test")!, session: URLSession(configuration: config), tokenProvider: InMemoryKeychain(token: "t"))
+        return Store(api: api, toasts: ToastCenter())
+    }
+
+    nonisolated private func json(_ obj: Any) -> Data { try! JSONSerialization.data(withJSONObject: obj) }
+
+    nonisolated private func linkJSON(_ id: String, title: String = "T", favorite: Bool = false) -> [String: Any] {
+        ["id": id, "url": "https://e.com/\(id)", "title": title, "isFavorite": favorite, "createdAt": "2024-09-04T18:21:07Z", "updatedAt": "2024-09-04T18:21:07Z"]
+    }
+
+    private let userJSON: [String: Any] = ["id": "u1", "email": "a@b.c", "firstName": "A", "token": "t", "folderTree": ["id": "root", "name": "root", "children": [["id": "f1", "name": "Reads", "children": []]]], "tagTree": ["name": "root", "path": "root", "children": []], "userTags": [:]]
+
+    func testFetchCachesPerQueryAndCreatePrepends() async throws {
+        let store = makeStore()
+        FakeProtocol.handler = { [self] req in
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/links"):
+                let favorite = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "favorite" }!.value == "1"
+                return (200, json(["links": favorite ? [linkJSON("fav")] : [linkJSON("a"), linkJSON("b")]]))
+            case ("POST", "/api/links"):
+                return (201, json(["link": linkJSON("new"), "user": userJSON]))
+            default:
+                return (404, json(["message": "nope"]))
+            }
+        }
+        let all = LinkQuery()
+        let favs = LinkQuery(favorite: true)
+        await store.fetchLinks(all)
+        await store.fetchLinks(favs)
+        XCTAssertEqual(store.links(for: all)?.map(\.id), ["a", "b"])
+        XCTAssertEqual(store.links(for: favs)?.map(\.id), ["fav"])
+        XCTAssertEqual(store.status(for: all), .loaded)
+
+        store.activeQuery = all
+        let created = try await store.createLink(CreateLinkRequest(url: "https://e.com/new"))
+        XCTAssertEqual(created.id, "new")
+        XCTAssertEqual(store.links(for: all)?.map(\.id), ["new", "a", "b"])
+        XCTAssertEqual(store.user?.folderTree.children.first?.name, "Reads", "user replaced from mutation response")
+        XCTAssertTrue(store.isStale(favs), "other lists are invalidated")
+        XCTAssertFalse(store.isStale(all))
+    }
+
+    func testUpdateReplacesInListsAndDetail() async throws {
+        let store = makeStore()
+        FakeProtocol.handler = { [self] req in
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/links"): return (200, json(["links": [linkJSON("a"), linkJSON("b")]]))
+            case ("GET", "/api/links/a"): return (200, json(["link": linkJSON("a")]))
+            case ("PATCH", "/api/links/a"): return (200, json(["link": linkJSON("a", title: "Updated", favorite: true), "user": userJSON]))
+            case ("DELETE", "/api/links/b"): return (200, json(["user": userJSON]))
+            default: return (404, json(["message": "nope"]))
+            }
+        }
+        let q = LinkQuery()
+        await store.fetchLinks(q)
+        await store.fetchLink(id: "a")
+        let link = store.link(id: "a")!
+        await store.toggleFavorite(link)
+        XCTAssertEqual(store.link(id: "a")?.title, "Updated")
+        XCTAssertEqual(store.links(for: q)?.first?.isFavorite, true)
+        XCTAssertEqual(store.toasts.toasts.last?.title, "Link added to favorites")
+
+        try await store.deleteLink(id: "b")
+        XCTAssertEqual(store.links(for: q)?.map(\.id), ["a"])
+        XCTAssertEqual(store.toasts.toasts.last?.title, "Link deleted")
+    }
+
+    /// `useHighlights`: every endpoint returns the whole link, which replaces the
+    /// detail cache and is patched into cached lists; annotated lists the link
+    /// isn't in yet go stale.
+    func testHighlightMutationsReplaceDetailAndPatchLists() async throws {
+        let store = makeStore()
+        var highlights: [[String: Any]] = []
+        FakeProtocol.handler = { [self] req in
+            func link() -> [String: Any] {
+                var l = linkJSON("a")
+                l["highlights"] = highlights
+                l["isAnnotated"] = !highlights.isEmpty
+                return l
+            }
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/links"):
+                let annotated = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "annotated" }!.value == "1"
+                return (200, json(["links": annotated ? [] : [linkJSON("a"), linkJSON("b")]]))
+            case ("GET", "/api/links/a"): return (200, json(["link": link()]))
+            case ("POST", "/api/links/a/highlights"):
+                highlights.append(["id": "h1", "exact": "quoted", "note": ""])
+                return (201, json(["link": link()]))
+            case ("PATCH", "/api/links/a/highlights/h1"):
+                highlights[0]["note"] = "my note"
+                return (200, json(["link": link()]))
+            case ("DELETE", "/api/links/a/highlights/h1"):
+                highlights = []
+                return (200, json(["link": link()]))
+            default: return (404, json(["message": "nope"]))
+            }
+        }
+        let all = LinkQuery()
+        let annotated = LinkQuery(annotated: true)
+        await store.fetchLinks(all)
+        await store.fetchLinks(annotated)
+        await store.fetchLink(id: "a")
+
+        let created = try await store.createHighlight(linkId: "a", quote: HighlightQuote(exact: "quoted", prefix: "p", suffix: "s", start: 1, end: 7))
+        XCTAssertEqual(created?.id, "h1")
+        XCTAssertEqual(store.link(id: "a")?.highlights.map(\.id), ["h1"])
+        XCTAssertEqual(store.links(for: all)?.first?.highlights.count, 1, "patched into the cached list")
+        XCTAssertTrue(store.isStale(annotated), "the Notes & highlights list must refetch")
+        XCTAssertFalse(store.isStale(all))
+
+        try await store.updateHighlightNote(linkId: "a", highlightId: "h1", note: "my note")
+        XCTAssertEqual(store.link(id: "a")?.highlights.first?.note, "my note")
+
+        try await store.removeHighlight(linkId: "a", highlightId: "h1")
+        XCTAssertEqual(store.link(id: "a")?.highlights, [])
+        XCTAssertEqual(store.links(for: all)?.first?.highlights, [])
+        XCTAssertTrue(store.toasts.toasts.isEmpty, "highlight mutations are silent on success")
+    }
+
+    func testHighlightErrorIsToastedAndRethrown() async {
+        let store = makeStore()
+        FakeProtocol.handler = { _ in (400, Data("{\"exact\":\"Select some text to highlight.\"}".utf8)) }
+        do {
+            _ = try await store.createHighlight(linkId: "a", quote: HighlightQuote(exact: ""))
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(store.toasts.toasts.last?.title, "Select some text to highlight.")
+        }
+    }
+
+    func testFailedFetchRecordsError() async {
+        let store = makeStore()
+        FakeProtocol.handler = { _ in (500, Data("{\"message\":\"Something has gone wrong\"}".utf8)) }
+        let q = LinkQuery()
+        await store.fetchLinks(q)
+        XCTAssertEqual(store.status(for: q).error?.status, 500)
+        XCTAssertNil(store.links(for: q))
+    }
+
+    func testFolderMutationsUpdateUserAndToast() async throws {
+        let store = makeStore()
+        FakeProtocol.handler = { [self] req in
+            if req.httpMethod == "POST", req.url!.path == "/api/folders" { return (201, json(["user": userJSON])) }
+            if req.httpMethod == "PATCH" { return (200, json(["user": userJSON])) }
+            if req.httpMethod == "DELETE" { return (200, json(["user": userJSON])) }
+            return (404, Data())
+        }
+        try await store.createFolder(name: "Reads")
+        XCTAssertEqual(store.toasts.toasts.last?.title, "Folder \"Reads\" created")
+        let folder = store.folderTree.children[0]
+        try await store.renameFolder(folder, to: "Essays")
+        XCTAssertEqual(store.toasts.toasts.last?.title, "Folder \"Essays\" renamed")
+        try await store.moveFolder(folder, toParent: Folder.rootID)
+        XCTAssertEqual(store.toasts.toasts.last?.title, "Moved folder")
+        try await store.deleteFolder(folder)
+        XCTAssertEqual(store.toasts.toasts.last?.title, "Folder \"Reads\" deleted")
+    }
+}
