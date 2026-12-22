@@ -19,8 +19,8 @@ Three rules for all of them:
   failing, since when, and what you are checking next. Do not wait for the
   cause.
 - **Act on ordinary problems, then tell the owner.** Merging a proven bug fix,
-  rolling back a bad release and restarting a stuck app do not wait for
-  approval. Tell the owner about every production change you make. Ask first
+  rolling back to a known-good, compatible image and restarting a confirmed
+  stuck app do not wait for approval. Tell the owner about every production change you make. Ask first
   for risky actions, such as anything on the database, capacity or settings
   ([rule 1](../README.md#rules-for-agents)).
 - **Keep user data out of chats and pull requests.** Share counts, routes and
@@ -127,8 +127,9 @@ fix then needs the owner's approval before it is merged.
    error has stopped ([Verify a release](deploy-and-rollback.md#verify-a-release)).
 
 If users are failing right now and the cause is a new release, the Operator
-[rolls it back](deploy-and-rollback.md#roll-back) while the fix is being made,
-and tells the owner.
+[rolls it back](deploy-and-rollback.md#roll-back) to a known-good, compatible
+image while the fix is being made, and tells the owner. If compatibility is
+unclear, ask the owner first.
 
 ## Backend high latency
 

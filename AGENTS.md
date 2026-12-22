@@ -103,7 +103,8 @@ call an operation that returns credentials; anything that changes
 production needs the owner's approval for that action, except the ones rule 1
 of that guide authorizes in advance: merging a bug fix that was reproduced,
 shown to work, given GREEN by the Reviewer and passed by CI, rolling back a bad
-release, and restarting a stuck app (tell the owner each time); never print
+release to a known-good, compatible image, and restarting a confirmed stuck app
+(tell the owner each time); never print
 deployment JSON, secrets, raw logs or account identifiers, and never commit
 them; report security findings to the owner privately. Keep those files
 current when infrastructure changes.

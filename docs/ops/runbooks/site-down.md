@@ -130,8 +130,9 @@ aws lightsail get-container-log --service-name ls-prod --container-name main \
 
 | Cause | Action | Ask first? | Runbook |
 | --- | --- | --- | --- |
-| Bad release | Roll back to the previous image, then revert the commit | No | [Deploy and rollback](deploy-and-rollback.md) |
-| Container stuck or unhealthy with no recent change | Create a deployment identical to the active one, which starts a fresh container | No | "Restart the app" in [Configuration and secrets](configuration.md) |
+| Bad release | Roll back to the last known-good, compatible image | No. Yes if compatibility is unclear | [Deploy and rollback](deploy-and-rollback.md#roll-back) |
+| Bad release, after the rollback | Merge a pull request that reverts the commit | No, if it meets the bug fix conditions. Yes if unproven | [Step 4 of Backend 5xx](incident-response.md#4-fix-review-merge-verify) |
+| Container confirmed stuck: it does not answer, while the database and other dependencies are healthy | Create a deployment identical to the active one, which starts a fresh container | No | "Restart the app" in [Configuration and secrets](configuration.md) |
 | Container out of CPU for a sustained period | Larger power | Yes | [Deploy and rollback](deploy-and-rollback.md), "Capacity" |
 | Database instance stopped or failing status checks | Start or reboot the instance; if it does not recover, rebuild from a snapshot | Yes | Below, then [Database, backups and restore](database-backup-restore.md) |
 | Data deleted or damaged | Restore | Yes | [Database, backups and restore](database-backup-restore.md) |

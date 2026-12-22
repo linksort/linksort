@@ -41,13 +41,18 @@ steps you can always run, changes that need approval, and how to verify.
      revision, and CI has passed. The Engineer merges and the Operator
      verifies the release. This includes a latency problem that is a bug in
      our code.
-   - **Roll back** a bad release, or **restart the app** when its container is
-     stuck, as the runbooks describe.
+   - **Roll back** a bad release to an image that is known to have worked and
+     is compatible with today's data and settings. The revert pull request
+     that follows is a bug fix and has to meet the conditions above.
+   - **Restart the app**, with a deployment identical to the active one, when
+     its container is confirmed stuck: it does not answer, while the database
+     and the other services it depends on are healthy.
 
    **Still ask first** for anything riskier: the database (adding a node,
    starting, rebooting, resizing or restoring it), capacity, settings and
-   secrets, DNS and certificates, and a fix for an issue you could not
-   reproduce. When unsure whether an action is risky, ask.
+   secrets, DNS and certificates, and a fix or revert for an issue you could
+   not reproduce or prove fixed. When the compatibility of an image or the
+   risk of an action is unclear, ask.
 2. **This repository is public.** Never commit or paste secret values,
    connection strings, access keys, the AWS account ID, IP addresses, bucket
    names, origin hostnames, raw logs or user data. Look identifiers up with
@@ -65,8 +70,10 @@ steps you can always run, changes that need approval, and how to verify.
    starting another. See the deploy runbook.
 6. **Never point tests at production.** `go test` drops the database named
    `test`, which is also the name of the production database.
-7. **Prefer the paved road.** Deploy through CircleCI, not by hand. Use the
-   manual commands only when CI is unavailable and the owner agrees.
+7. **Prefer the paved road.** Ship new builds through CircleCI, not by hand.
+   Build and deploy one manually only when CI is unavailable and the owner
+   agrees. This does not apply to the rollback and restart that rule 1
+   authorizes, which reuse an existing image.
 8. **Leave a trail.** After any change, record what you ran, the version
    before and after, and how you verified it, wherever the task was assigned.
 
