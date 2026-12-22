@@ -1,0 +1,47 @@
+{
+  "code": 200,
+  "status": 20000,
+  "data": {
+    "title": "Man lands in ICU after eating bear meat salad riddled with sinister worms",
+    "description": "In a bear vs. human vs. worms matchup, the worms have a sinister edge.",
+    "url": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+    "content": "Usually, the worms don't infect humans. In their intended lifecycle, the worms circulate between rodents and various predators, including bears, mountain lions, horses, boars, alligators, coyotes, foxes, raccoons, cougars, moose, and even walruses.\n\n## Winning worms\n\nThen, the worms move on to their second phase. The larvae go systemic, moving throughout the body via blood vessels and the lymphatic system. They eventually nestle into oxygenated tissue, including the heart, areas around the eyes, and striated muscles, such as the diaphragm—which plays an important role in breathing.\n\n- [Trichinella](https://en.wikipedia.org/wiki/Trichinella) is a **parasitic** roundworm.\n- Cooking meat to 165°F kills it.\n\n<script>alert(1)</script>\n[a link](javascript:alert(1))\n",
+    "publishedTime": "2026-12-08T23:27:28+00:00",
+    "metadata": {
+      "lang": "en",
+      "description": "In a bear vs. human vs. worms matchup, the worms have a sinister edge.",
+      "og:type": "article",
+      "og:site_name": "Ars Technica",
+      "og:title": "Man lands in ICU after eating bear meat salad riddled with sinister worms",
+      "og:description": "In a bear vs. human vs. worms matchup, the worms have a sinister edge.",
+      "og:url": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+      "og:image": "https://cdn.arstechnica.net/wp-content/uploads/2026/12/GettyImages-601067166-1152x648.jpg",
+      "article:published_time": [
+        "2026-12-08T23:27:28+00:00",
+        "2026-12-08T23:27:28+00:00"
+      ],
+      "twitter:image": "https://cdn.arstechnica.net/wp-content/uploads/2026/12/GettyImages-601067166-1152x648.jpg"
+    },
+    "external": {
+      "icon": {
+        "https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-60x60.png": {
+          "sizes": "32x32"
+        },
+        "https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-300x300.png": {
+          "sizes": "192x192"
+        }
+      },
+      "apple-touch-icon": {
+        "https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-300x300.png": {}
+      }
+    },
+    "usage": {
+      "tokens": 546
+    }
+  },
+  "meta": {
+    "usage": {
+      "tokens": 546
+    }
+  }
+}

@@ -52,8 +52,8 @@ func (l *Link) CreateLink(
 	var user *model.User
 
 	// We use a new context here so that this operation isn't cancelled if the
-	// request is cancelled.
-	err = l.Transactor.DoInTransaction(context.Background(), func(sessCtx context.Context) error {
+	// request is cancelled. It keeps the request's logger.
+	err = l.Transactor.DoInTransaction(log.Detach(ctx), func(sessCtx context.Context) error {
 		innerOp := errors.Opf("%s.innerTxn", op)
 
 		user, err = l.UserStore.GetUserByEmail(sessCtx, u.Email)
@@ -62,20 +62,19 @@ func (l *Link) CreateLink(
 		}
 
 		link, err = l.Store.CreateLink(sessCtx, &model.Link{
-			UserID:       u.ID,
-			CreatedAt:    time.Now(),
-			UpdatedAt:    time.Now(),
-			URL:          dat.URL,
-			Image:        dat.Image,
-			Favicon:      dat.Favicon,
-			Title:        dat.Title,
-			Site:         dat.Site,
-			Description:  dat.Description,
-			Corpus:       dat.Corpus,
-			TagDetails:   model.ParseTagDetails(dat.Tags),
-			TagPaths:     model.ParseTagDetailsToPathList(dat.Tags),
-			IsArticle:    dat.IsArticle,
-			IsSummarized: !dat.IsArticle,
+			UserID:      u.ID,
+			CreatedAt:   time.Now(),
+			UpdatedAt:   time.Now(),
+			URL:         dat.URL,
+			Image:       dat.Image,
+			Favicon:     dat.Favicon,
+			Title:       dat.Title,
+			Site:        dat.Site,
+			Description: dat.Description,
+			Corpus:      dat.Corpus,
+			TagDetails:  model.ParseTagDetails(dat.Tags),
+			TagPaths:    model.ParseTagDetailsToPathList(dat.Tags),
+			IsArticle:   dat.IsArticle,
 		})
 		if err != nil {
 			return errors.E(innerOp, err)
@@ -96,21 +95,56 @@ func (l *Link) CreateLink(
 	}
 
 	linkID, linkURL := link.ID, link.URL
+	saved := model.LinkDetails{
+		Title:       link.Title,
+		Description: link.Description,
+		Image:       link.Image,
+		Favicon:     link.Favicon,
+		Site:        link.Site,
+	}
+	// The response does not wait for what follows, which logs with the
+	// request's ID.
+	bg := log.Background(ctx)
 	go func() {
-		res, err := l.Analyzer.GatherCorpus(context.Background(), linkURL)
+		rlog := log.FromContext(bg)
+
+		res, err := l.Analyzer.GatherCorpus(bg, linkURL)
 		if err != nil {
-			log.Printf("async corpus gathering failed for link %s: %v", linkID, err)
+			rlog.Printf("async corpus gathering failed for link %s: %v", linkID, err)
 			return
 		}
 
 		if res.Corpus != "" {
-			if err := l.Store.UpdateLinkCorpus(context.Background(), linkID, res.Corpus, res.IsArticle); err != nil {
-				log.Printf("async corpus update failed for link %s: %v", linkID, err)
+			if err := l.Store.UpdateLinkCorpus(bg, linkID, res.Corpus, res.IsArticle); err != nil {
+				rlog.Printf("async corpus update failed for link %s: %v", linkID, err)
+			}
+		}
+
+		// The save could not read the page (that is why a provider was
+		// asked), so its title is often a bot wall's or just the domain.
+		if res.FromProvider {
+			fresh := model.LinkDetails{
+				Title:       res.Title,
+				Description: res.Description,
+				Image:       res.Image,
+				Favicon:     res.Favicon,
+				Site:        res.Site,
+			}
+			if err := l.Store.RefreshLinkDetails(bg, linkID, saved, fresh); err != nil {
+				rlog.Printf("async details update failed for link %s: %v", linkID, err)
 			}
 		}
 	}()
 
+	setSummaryStatus(link)
 	return link, user, nil
+}
+
+// Web and iOS request a summary when isSummarized is false. Derive that
+// signal from the current corpus, not a stored flag: older links can be
+// marked "summarized" even though the old article or word gate skipped them.
+func setSummaryStatus(link *model.Link) {
+	link.IsSummarized = link.Summary != "" || !analyze.SummaryEligible(link.Corpus)
 }
 
 func (l *Link) GetLink(ctx context.Context, u *model.User, id string) (*model.Link, error) {
@@ -125,6 +159,7 @@ func (l *Link) GetLink(ctx context.Context, u *model.User, id string) (*model.Li
 		return nil, errors.E(op, errors.Str("no permission"), http.StatusNotFound)
 	}
 
+	setSummaryStatus(link)
 	return link, nil
 }
 
@@ -292,25 +327,26 @@ func (l *Link) SummarizeLink(ctx context.Context, u *model.User, id string) (*mo
 	}
 
 	if link.IsSummarized {
-		// Link already has a summary.
 		return link, nil
 	}
 
-	link.IsSummarized = true
+	log.FromContext(ctx).Printf("generating link summary (isArticle=%t, corpusBytes=%d)", link.IsArticle, len(link.Corpus))
+	done := log.Step(ctx, "summary model call")
+	summary, err := l.Analyzer.Summarize(ctx, link.Corpus)
+	done(err)
 
-	if link.IsArticle && link.Corpus != "" {
-		link.Summary, err = l.Analyzer.Summarize(ctx, link.Corpus)
-		if err != nil {
-			return nil, errors.E(op, err)
-		}
+	if err != nil {
+		return nil, errors.E(op, err)
+	}
+	if strings.TrimSpace(summary) == "" {
+		return nil, errors.E(op, errors.Str("empty summary from analyzer"))
 	}
 
-	updatedLink, err := l.Store.UpdateLink(ctx, link)
-	if err != nil {
+	if err := l.Store.SaveLinkSummary(ctx, link, summary); err != nil {
 		return nil, errors.E(op, errors.Str("failed to update link with summary"), err)
 	}
 
-	return updatedLink, nil
+	return l.GetLink(ctx, u, id)
 }
 
 // CreateHighlight appends a highlight to the link. The whole link document is

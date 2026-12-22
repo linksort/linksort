@@ -2,6 +2,8 @@
 coverage.txt
 
 # Common build locations
+ios/
+ext/
 tmp
 build
 splash/public

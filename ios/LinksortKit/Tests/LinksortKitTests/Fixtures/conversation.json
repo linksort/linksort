@@ -1,0 +1,7 @@
+{"conversation":{"id":"c1","userId":"u1","createdAt":"2024-09-04T18:21:07Z","updatedAt":"2024-09-04T18:21:07Z","length":4,"messages":[
+{"id":"m1","sequenceNumber":0,"createdAt":"2024-09-04T18:21:07Z","role":"user","text":"Organize my links","isToolUse":false,"pageContext":{"route":"/","query":{"folder":"root"}}},
+{"id":"m2","sequenceNumber":1,"createdAt":"2024-09-04T18:21:08Z","role":"assistant","text":"Sure, let me look.","isToolUse":false},
+{"id":"m3","sequenceNumber":2,"createdAt":"2024-09-04T18:21:09Z","role":"assistant","isToolUse":true,"toolUse":[{"id":"t1","name":"get_links","type":"request","request":{"text":"{}"}}]},
+{"id":"m4","sequenceNumber":3,"createdAt":"2024-09-04T18:21:10Z","role":"user","isToolUse":true,"toolUse":[{"id":"t1","name":"get_links","type":"response","response":{"status":"success","text":"[]"}}]},
+{"id":"m5","sequenceNumber":4,"createdAt":"2024-09-04T18:21:11Z","role":"assistant","text":"Done!","isToolUse":false}
+]}}

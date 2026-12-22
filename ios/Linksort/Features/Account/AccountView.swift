@@ -1,0 +1,269 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import LinksortKit
+
+/// `Account.jsx`: Profile · API Access · Import from Pocket · Download Your Data · Danger.
+struct AccountView: View {
+    @Environment(AppState.self) private var app
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                ProfileSection()
+                LSDivider()
+                APIAccessSection()
+                LSDivider()
+                ImportPocketSection()
+                LSDivider()
+                DownloadDataSection()
+                LSDivider()
+                DangerSection()
+            }
+            .padding(24)
+            .padding(.bottom, 16)
+            .frame(maxWidth: Theme.Layout.contentMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.white)
+        .accessibilityIdentifier("account")
+    }
+}
+
+private struct SectionHeading: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.lsHeadingMd).foregroundStyle(Theme.Colors.gray800).accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct ProfileSection: View {
+    @Environment(Store.self) private var store
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var email = ""
+    @State private var loaded = false
+    @State private var isSubmitting = false
+    @State private var error: APIError?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeading(text: "Profile")
+            FormField(label: "First name", error: error?.field("firstName")) {
+                LSTextField(placeholder: "", text: $firstName, isInvalid: error?.field("firstName") != nil, contentType: .givenName, autocapitalization: .words)
+            }
+            FormField(label: "Last name", error: error?.field("lastName")) {
+                LSTextField(placeholder: "", text: $lastName, isInvalid: error?.field("lastName") != nil, contentType: .familyName, autocapitalization: .words)
+            }
+            FormField(label: "Email address", error: error.flatMap { e in e.field("email") ?? (e.fieldErrors.isEmpty ? e.message : nil) }, helper: "We'll never share your email.") {
+                LSTextField(placeholder: "", text: $email, isInvalid: error?.field("email") != nil, keyboard: .emailAddress, contentType: .emailAddress, autocapitalization: .never)
+            }
+            Button {
+                submit()
+            } label: {
+                if isSubmitting { ProgressView().tint(.white) } else { Text("Update") }
+            }
+            .buttonStyle(.ls(.brand))
+            .disabled(isSubmitting)
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .onAppear {
+            guard !loaded, let u = store.user else { return }
+            firstName = u.firstName
+            lastName = u.lastName
+            email = u.email
+            loaded = true
+        }
+    }
+
+    private func submit() {
+        isSubmitting = true
+        error = nil
+        Task {
+            do {
+                try await store.updateUser(UpdateUserRequest(email: email.trimmingCharacters(in: .whitespaces), firstName: firstName.trimmingCharacters(in: .whitespaces), lastName: lastName.trimmingCharacters(in: .whitespaces)))
+            } catch let e as APIError {
+                error = e
+                store.toasts.error("Whoops. That didn't work.")
+            } catch {
+                self.error = .unknown(error.localizedDescription)
+                store.toasts.error("Whoops. That didn't work.")
+            }
+            isSubmitting = false
+        }
+    }
+}
+
+private struct APIAccessSection: View {
+    @Environment(Store.self) private var store
+    @State private var isShowing = false
+
+    private var token: String { store.user?.token ?? "" }
+    private var masked: String {
+        guard token.count > 4 else { return token }
+        return String(repeating: "*", count: token.count - 4) + token.suffix(4)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeading(text: "API Access")
+            Text("Use this API key to access Linksort programatically.").font(.lsBody).foregroundStyle(Theme.Colors.gray800)
+            Text(isShowing ? token : masked)
+                .font(.lsMonoSm)
+                .foregroundStyle(Theme.Colors.gray800)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 12)
+                .frame(height: Theme.Layout.buttonHeight)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.Colors.gray200, lineWidth: 1))
+                .textSelection(.enabled)
+                .accessibilityLabel(isShowing ? "API key \(token)" : "API key hidden")
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                Button(isShowing ? "Hide Key" : "Show Key") { isShowing.toggle() }
+                    .buttonStyle(.ls(.solid))
+                Button {
+                    UIPasteboard.general.string = token
+                    store.toasts.success("Copied API key to clipboard")
+                } label: { LSLabel(title: "Copy", systemImage: "doc.on.doc") }
+                    .buttonStyle(.ls(.solid))
+                SwiftUI.Link(destination: LinksortConfig.docsURL) {
+                    LSLabel(title: "API Docs", systemImage: "arrow.right", trailing: true)
+                }
+                .buttonStyle(.ls(.solid))
+            }
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+    }
+}
+
+private struct ImportPocketSection: View {
+    @Environment(Store.self) private var store
+    @State private var isPicking = false
+    @State private var isUploading = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeading(text: "Import from Pocket")
+            Text("Upload the CSV you exported from Pocket to import your links to Linksort.").font(.lsBody).foregroundStyle(Theme.Colors.gray800)
+            Button {
+                isPicking = true
+            } label: {
+                if isUploading { ProgressView() } else { Text("Upload CSV") }
+            }
+            .buttonStyle(.ls(.solid))
+            .disabled(isUploading)
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .fileImporter(isPresented: $isPicking, allowedContentTypes: [.commaSeparatedText, .plainText, .data], allowsMultipleSelection: false) { result in
+            guard case let .success(urls) = result, let url = urls.first else { return }
+            upload(url)
+        }
+    }
+
+    private func upload(_ url: URL) {
+        isUploading = true
+        Task {
+            defer { isUploading = false }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                let imported = try await store.api.importPocket(csv: data, filename: url.lastPathComponent)
+                store.toasts.show("Import complete", description: imported == 1 ? "1 link imported." : "\(imported) links imported.")
+                store.invalidateAllLinks()
+                _ = try? await store.refreshUser()
+            } catch {
+                store.toasts.error("Import failed", description: (error as? APIError)?.message ?? error.localizedDescription)
+            }
+        }
+    }
+}
+
+private struct DownloadDataSection: View {
+    @Environment(Store.self) private var store
+    @State private var isDownloading = false
+    @State private var fileURL: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeading(text: "Download Your Data")
+            Text("This will download a ZIP file containing all of your data in JSON format.").font(.lsBody).foregroundStyle(Theme.Colors.gray800)
+            Button {
+                download()
+            } label: {
+                if isDownloading { ProgressView() } else { Text("Download Data") }
+            }
+            .buttonStyle(.ls(.solid))
+            .disabled(isDownloading)
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .sheet(isPresented: Binding(get: { fileURL != nil }, set: { if !$0 { fileURL = nil } })) {
+            if let fileURL {
+                ShareSheet(items: [fileURL])
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private func download() {
+        isDownloading = true
+        Task {
+            defer { isDownloading = false }
+            do {
+                let data = try await store.api.downloadUserData()
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("linksort-data.zip")
+                try data.write(to: url, options: .atomic)
+                fileURL = url
+            } catch {
+                store.toasts.error(error)
+            }
+        }
+    }
+}
+
+private struct DangerSection: View {
+    @Environment(AppState.self) private var app
+    @Environment(Store.self) private var store
+    @State private var confirming = false
+    @State private var isDeleting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeading(text: "Danger")
+            Text("This will instantly delete your account and all of your data. Please be careful.").font(.lsBody).foregroundStyle(Theme.Colors.gray800)
+            Button {
+                confirming = true
+            } label: {
+                if isDeleting { ProgressView().tint(.white) } else { Text("Delete account") }
+            }
+            .buttonStyle(.ls(.red))
+            .disabled(isDeleting)
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .alert("Are you sure you want to delete your account?", isPresented: $confirming) {
+            Button("Yes, Delete", role: .destructive) {
+                isDeleting = true
+                Task {
+                    do { try await app.deleteAccount() } catch { store.toasts.error(error) }
+                    isDeleting = false
+                }
+            }
+            Button("No, Cancel", role: .cancel) {}
+        } message: {
+            Text("This action cannot be reversed and it will not be possible to recover your data.")
+        }
+    }
+}
+
+/// UIActivityViewController wrapper (share sheet / save to Files).
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}

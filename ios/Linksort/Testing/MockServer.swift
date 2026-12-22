@@ -1,0 +1,254 @@
+import Foundation
+import LinksortKit
+
+/// A tiny in-process fake of the Linksort API used when the app is launched with
+/// `-UITestMock` (see `LinksortUITests`). It serves canned JSON through a
+/// `URLProtocol`, so the whole UI can be exercised without network access.
+///
+/// Mock data: links `l1` ("Mock First Link", favorite, with an article, a note
+/// and one highlight — so it shows up in Notes & highlights) and `l2` (in
+/// folder "Long Reads"). Highlight endpoints mutate the in-memory list.
+final class MockServer: URLProtocol {
+    nonisolated(unsafe) private static var signedIn = false
+    /// `-MockLinkReview`: `POST /api/conversations/review` returns 201 once and
+    /// the review turn streams a reply ending in a choices block.
+    nonisolated(unsafe) private static var pendingLinkReview = ProcessInfo.processInfo.arguments.contains("-MockLinkReview")
+    nonisolated(unsafe) private static var links: [[String: Any]] = initialLinks
+    private static let lock = NSLock()
+
+    static func makeSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockServer.self]
+        return URLSession(configuration: config)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let (status, body) = MockServer.respond(to: MockServer.materializingBody(request))
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+
+    /// URLSession hands URLProtocol a body *stream* for POST/PATCH; read it into `httpBody`.
+    private static func materializingBody(_ request: URLRequest) -> URLRequest {
+        guard request.httpBody == nil, let stream = request.httpBodyStream else { return request }
+        var req = request
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let size = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let n = stream.read(buffer, maxLength: size)
+            if n <= 0 { break }
+            data.append(buffer, count: n)
+        }
+        req.httpBody = data
+        return req
+    }
+
+    // MARK: - Routing
+
+    private static func respond(to request: URLRequest) -> (Int, Data) {
+        lock.lock(); defer { lock.unlock() }
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        switch (method, path) {
+        case ("POST", "/api/users/sessions"):
+            if body?["password"] as? String == "wrongpass" {
+                return (400, json(["message": "Invalid credentials given."]))
+            }
+            signedIn = true
+            return (201, json(["user": user]))
+        case ("DELETE", "/api/users/sessions"):
+            signedIn = false
+            return (204, Data())
+        case ("GET", "/api/users"):
+            return (200, json(["user": user]))
+        case ("PATCH", "/api/users"):
+            return (200, json(["user": user]))
+        case ("GET", "/api/links"):
+            let q = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+            var result = links.map(listProjection)
+            if q["favorite"] == "1" { result = result.filter { $0["isFavorite"] as? Bool == true } }
+            if q["annotated"] == "1" { result = result.filter { $0["isAnnotated"] as? Bool == true } }
+            if let f = q["folder"], f != "root", !f.isEmpty { result = result.filter { $0["folderId"] as? String == f } }
+            if let t = q["tag"], !t.isEmpty { result = result.filter { ($0["tagPaths"] as? [String])?.contains(t) == true } }
+            if let u = q["usertag"], !u.isEmpty { result = result.filter { ($0["userTags"] as? [String])?.contains(u) == true } }
+            if let s = q["search"], !s.isEmpty { result = result.filter { ($0["title"] as? String)?.localizedCaseInsensitiveContains(s) == true } }
+            if let p = q["page"], let n = Int(p), n > 0 { result = [] }
+            return (200, json(["links": result]))
+        case ("POST", "/api/links"):
+            return (201, json(["link": links[0], "user": user]))
+        case ("GET", "/api/conversations"):
+            return (200, json(["conversations": []]))
+        case ("POST", "/api/conversations/review"):
+            guard pendingLinkReview else { return (204, Data()) }
+            pendingLinkReview = false
+            return (201, json(["conversation": ["id": "rev", "kind": "link_review", "userId": "u1", "createdAt": now, "updatedAt": now, "length": 0, "messages": []], "newLinkCount": 3]))
+        case ("GET", "/api/conversations/rev"):
+            return (200, json(["conversation": ["id": "rev", "kind": "link_review", "userId": "u1", "createdAt": now, "updatedAt": now, "length": 0, "messages": []]]))
+        case ("PUT", "/api/conversations/rev/converse"):
+            if body?["trigger"] as? String == "link_review" {
+                let stream = """
+                {"textDelta":"Welcome back! Since your last visit you saved **3 links**, all about couches and living-room furniture.\\n\\nWant me to create a \\"Couch Options\\" folder and move those links into it?\\n\\n```choices\\nYes, do it\\nNo thanks\\nShow me the links first\\n```"}
+
+                """
+                return (200, Data(stream.utf8))
+            }
+            let stream = """
+            {"textDelta":"Got it."}
+            {"toolUseDelta":{"id":"t2","name":"create_folder","type":"request"}}
+            {"toolUseDelta":{"id":"t2","name":"create_folder","type":"response","status":"success"}}
+            {"textDelta":"Created **Couch Options** and moved the links. Anything else?"}
+
+            """
+            return (200, Data(stream.utf8))
+        case ("POST", "/api/conversations"):
+            return (201, json(["conversation": ["id": "c1", "userId": "u1", "createdAt": now, "updatedAt": now, "length": 0, "messages": []]]))
+        case ("GET", "/api/conversations/c1"):
+            return (200, json(["conversation": ["id": "c1", "userId": "u1", "createdAt": now, "updatedAt": now, "length": 0, "messages": []]]))
+        case ("PUT", "/api/conversations/c1/converse"):
+            let stream = """
+            {"textDelta":"Sure — let me look at your links."}
+            {"toolUseDelta":{"id":"t1","name":"get_links","type":"request"}}
+            {"toolUseDelta":{"id":"t1","name":"get_links","type":"response","status":"success"}}
+            {"textDelta":"You have **2 links**:\\n\\n- Mock First Link\\n- Mock Second Link"}
+
+            """
+            return (200, Data(stream.utf8))
+        default:
+            return respondToLinkRoutes(method: method, path: path, body: body)
+        }
+    }
+
+    /// `/api/links/{id}[/summarize|/highlights[/{hid}]]`.
+    private static func respondToLinkRoutes(method: String, path: String, body: [String: Any]?) -> (Int, Data) {
+        guard path.hasPrefix("/api/links/") else { return (404, json(["message": "Not found"])) }
+        let parts = path.dropFirst("/api/links/".count).split(separator: "/").map(String.init)
+        guard let id = parts.first, let idx = links.firstIndex(where: { $0["id"] as? String == id }) else {
+            return (404, json(["message": "Not found"]))
+        }
+        switch (method, parts.count, parts.dropFirst().first) {
+        case ("GET", 1, _):
+            return (200, json(["link": links[idx]]))
+        case ("PATCH", 1, _):
+            if let annotation = body?["annotation"] as? String { links[idx]["annotation"] = annotation }
+            if let tags = body?["userTags"] as? [String] { links[idx]["userTags"] = tags }
+            if let fav = body?["isFavorite"] as? Bool { links[idx]["isFavorite"] = fav }
+            if let folder = body?["folderId"] as? String { links[idx]["folderId"] = folder }
+            recomputeAnnotated(idx)
+            return (200, json(["link": links[idx], "user": user]))
+        case ("DELETE", 1, _):
+            links.remove(at: idx)
+            return (200, json(["user": user]))
+        case ("POST", 2, "summarize"):
+            return (200, json(["link": links[idx]]))
+        case ("POST", 2, "highlights"):
+            guard let exact = (body?["exact"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !exact.isEmpty else {
+                return (400, json(["exact": "Select some text to highlight."]))
+            }
+            var hs = links[idx]["highlights"] as? [[String: Any]] ?? []
+            hs.append([
+                "id": "h\(hs.count + 1)-\(Int(Date().timeIntervalSince1970))", "exact": exact,
+                "prefix": body?["prefix"] as? String ?? "", "suffix": body?["suffix"] as? String ?? "",
+                "start": body?["start"] as? Int ?? 0, "end": body?["end"] as? Int ?? 0,
+                "note": body?["note"] as? String ?? "", "createdAt": now, "updatedAt": now,
+            ])
+            links[idx]["highlights"] = hs
+            recomputeAnnotated(idx)
+            return (201, json(["link": links[idx]]))
+        case ("PATCH", 3, "highlights"):
+            var hs = links[idx]["highlights"] as? [[String: Any]] ?? []
+            guard let h = hs.firstIndex(where: { $0["id"] as? String == parts[2] }) else { return (404, json(["message": "highlight not found"])) }
+            if let note = body?["note"] as? String { hs[h]["note"] = note }
+            links[idx]["highlights"] = hs
+            return (200, json(["link": links[idx]]))
+        case ("DELETE", 3, "highlights"):
+            var hs = links[idx]["highlights"] as? [[String: Any]] ?? []
+            guard let h = hs.firstIndex(where: { $0["id"] as? String == parts[2] }) else { return (404, json(["message": "highlight not found"])) }
+            hs.remove(at: h)
+            links[idx]["highlights"] = hs
+            recomputeAnnotated(idx)
+            return (200, json(["link": links[idx]]))
+        default:
+            return (404, json(["message": "Not found"]))
+        }
+    }
+
+    private static func recomputeAnnotated(_ idx: Int) {
+        let note = links[idx]["annotation"] as? String ?? ""
+        let hs = links[idx]["highlights"] as? [[String: Any]] ?? []
+        links[idx]["isAnnotated"] = !note.isEmpty || !hs.isEmpty
+    }
+
+    /// `GET /api/links` leaves the corpus out and only projects
+    /// `highlights.{id,exact,note}`, like the real store.
+    private static func listProjection(_ link: [String: Any]) -> [String: Any] {
+        var l = link
+        l["corpus"] = ""
+        l["highlights"] = (link["highlights"] as? [[String: Any]] ?? []).map { h in
+            ["id": h["id"] ?? "", "exact": h["exact"] ?? "", "note": h["note"] ?? ""]
+        }
+        return l
+    }
+
+    private static func json(_ obj: Any) -> Data {
+        (try? JSONSerialization.data(withJSONObject: obj)) ?? Data()
+    }
+
+    private static let now = "2024-09-04T18:21:07.123Z"
+
+    private static let user: [String: Any] = [
+        "id": "u1", "email": "test@example.com", "firstName": "Test", "lastName": "User",
+        "createdAt": now, "updatedAt": now, "token": "mock-token-1234", "hasSeenWelcomeTour": true,
+        "folderTree": ["id": "root", "name": "root", "children": [["id": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a", "name": "Long Reads", "children": []]]],
+        "tagTree": ["name": "root", "path": "root", "count": 0, "children": [["name": "Technology", "path": "Technology", "count": 2, "children": []]]],
+        "userTags": ["to-read": 1],
+    ]
+
+    /// A corpus comfortably over the 1024-character "has article" threshold.
+    static let corpus: String = {
+        let paragraphs = [
+            "Index cards were the first database. Long before spreadsheets, a librarian could file a thought on a three-by-five card, slide it into a drawer, and find it again a decade later by walking her fingers along the dividers.",
+            "The trick was never the card itself. It was the discipline of writing one idea per card, in your own words, and deciding where it belonged before you let it go. The filing was the thinking.",
+            "Linksort borrows that discipline for the web. Every saved page is a white card with a crisp edge; folders are the dividers along the left; and the assistant on the right is the librarian who files cards for you when asked.",
+            "What a card box could never do was remember the sentence that made you save the page. That is what highlights are for: a stroke of yellow on the passage that mattered, and a note beside it in your own hand.",
+            "Nothing here is decorative. The cards carry the color; the interface stays white, gray, and one blue.",
+            "A box of cards also has a shape of its own. You can see at a glance which dividers are thick with use and which have gone quiet, and that shape tells you something about yourself that no single card could.",
+            "So the rule is simple: save generously, write a line about why, and let the dividers do the rest. The box will keep the shape of your attention long after the pages themselves have changed.",
+        ]
+        return paragraphs.map { "<p>\($0)</p>" }.joined(separator: "\n")
+    }()
+
+    private static let initialLinks: [[String: Any]] = [
+        [
+            "id": "l1", "userId": "u1", "createdAt": now, "updatedAt": now,
+            "url": "https://example.com/first", "title": "Mock First Link", "description": "A description.",
+            "favicon": "", "image": "", "site": "example.com", "isFavorite": true, "folderId": "root",
+            "userTags": ["to-read"], "tagPaths": ["Technology"], "tagDetails": [["name": "Technology", "path": "/Technology", "confidence": 0.9]],
+            "annotation": "Read this before the index-card talk.", "isAnnotated": true,
+            "highlights": [[
+                "id": "h1", "exact": "The filing was the thinking.", "prefix": "deciding where it belonged before you let it go.", "suffix": "Linksort borrows that discipline for the web.",
+                "start": 0, "end": 0, "note": "Nice line.", "createdAt": now, "updatedAt": now,
+            ]],
+            "summary": "<p>Summary</p>", "isSummarized": true, "corpus": corpus, "isArticle": true,
+        ],
+        [
+            "id": "l2", "userId": "u1", "createdAt": now, "updatedAt": now,
+            "url": "https://example.com/second", "title": "Mock Second Link", "description": "",
+            "favicon": "", "image": "", "site": "example.com", "isFavorite": false, "folderId": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a",
+            "userTags": [], "tagPaths": ["Technology"], "tagDetails": [["name": "Technology", "path": "/Technology", "confidence": 0.7]],
+            "annotation": "", "isAnnotated": false, "highlights": [],
+            "summary": "", "isSummarized": true, "corpus": "", "isArticle": false,
+        ],
+    ]
+}

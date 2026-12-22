@@ -1,0 +1,161 @@
+{
+  "url": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+  "html": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "markdown": {
+    "requested": true,
+    "success": true,
+    "data": "Apex parasite\n\n# Man lands in ICU after eating bear meat salad riddled with sinister worms\n\nIn a bear vs. human vs. worms matchup, the worms have a sinister edge.\n\n[Beth Mole](https://arstechnica.com/author/beth/) – Dec 8, 2026 6:27 PM | [105](https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/#comments '105 comments')\n\nClose-up of European brown bear growling in a pine forest. Credit: [Getty | Arterra/Universal Images Group](https://www.gettyimages.com/detail/news-photo/close-up-of-european-brown-bear-growling-in-pine-forest-news-photo/601067166?phrase=brown%20bear%20teeth&adppopup=true)\n\nClose-up of European brown bear growling in a pine forest. Credit: [Getty | Arterra/Universal Images Group](https://www.gettyimages.com/detail/news-photo/close-up-of-european-brown-bear-growling-in-pine-forest-news-photo/601067166?phrase=brown%20bear%20teeth&adppopup=true)\n\nText settings\n\nStory text\n\nSize Small Standard Large Width \\* Standard Wide Links Standard Orange\n\n\\* Subscribers only \n  [Learn more](https://arstechnica.com/store/product/subscriptions/)\n\nMinimize to nav\n\nIn a battle between a bear and a shark, which predator would win? It’s an absurd hypothetical question that has fueled lively [barroom and Internet debates](https://web.archive.org/web/20121218035059/http:/en.allexperts.com/q/Wild-Animals-705/Great-White-Shark-vs.htm) for years. And it’s a clash that will likely never have an undisputed victor, despite [the bear](https://nymag.com/intelligencer/2013/06/america-thinks-bear-could-beat-shark-in-fight.html) having a slight lead in polling. But in a real-life, three-way matchup between a bear, a human, and parasitic worms, there’s a much clearer champion—and it’s not the bear.\n\nIn [a case report](https://www.acpjournals.org/doi/10.7326/aimcc.2026.0554) published recently in The Annals of Internal Medicine: Clinical Cases, a 47-year-old hunter in California came extremely close to losing to the worms. He was saved only by modern medicine and an intensive care unit. The bear’s defeat may have also been due to the worms, unbeknownst to the hunter, making the worms the real winner.\n\nThe man first showed up at a hospital in Northern California with a fever and extensive muscle pain. His airway made crackling sounds when he breathed in, and his arms and legs were swollen. His blood tests strongly pointed to an infection. He told doctors that the week before he had abdominal pain, vomiting, and diarrhea, but those symptoms had cleared up. The gastrointestinal problems came on after he had eaten brown bear meat—which he ate with 20 to 30 camping friends, he told his doctors.\n\nThe man was admitted to the hospital, and his condition began to worsen. His legs cramped and his body kept swelling. He descended into respiratory distress and was admitted to the intensive care unit. Meanwhile, his family brought in some leftover bear meat for testing. As his doctors suspected, it was positive for _Trichinella murrelli,_ a parasitic roundworm that can spread in raw or undercooked meat. The man had used the bear meat to make larb, a traditional meat salad often made with undercooked meat.\n\n[A script link](javascript:alert(1)) that must not survive.\n"
+  },
+  "screenshot": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "images": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "bytes": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "parsed": {
+    "requested": false,
+    "success": null,
+    "data": null,
+    "type": "custom"
+  },
+  "highlights": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "json": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "product": {
+    "requested": false,
+    "success": null,
+    "data": null
+  },
+  "profile": null,
+  "metadata": {
+    "title": "Man lands in ICU after eating bear meat salad riddled with sinister worms",
+    "description": "In a bear vs. human vs. worms matchup, the worms have a sinister edge.",
+    "language": "en",
+    "canonicalUrl": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+    "siteName": "Ars Technica",
+    "image": "https://cdn.arstechnica.net/wp-content/uploads/2026/12/GettyImages-601067166-1152x648.jpg",
+    "favicon": "https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480-60x60.png",
+    "publishedTime": "2026-12-08T23:27:28+00:00",
+    "modifiedTime": "2026-12-08T23:27:28+00:00",
+    "robots": "max-snippet:-1,max-image-preview:large,max-video-preview:-1",
+    "openGraph": {
+      "type": "article",
+      "locale": "en_US",
+      "siteName": "Ars Technica",
+      "title": "Man lands in ICU after eating bear meat salad riddled with sinister worms",
+      "description": "In a bear vs. human vs. worms matchup, the worms have a sinister edge.",
+      "url": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+      "image": "https://cdn.arstechnica.net/wp-content/uploads/2026/12/GettyImages-601067166-1152x648.jpg",
+      "imageWidth": "1152",
+      "imageHeight": "648"
+    },
+    "jsonLd": [
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://arstechnica.com/#/schema/WebSite",
+            "url": "https://arstechnica.com/",
+            "name": "Ars Technica",
+            "description": "Serving the Technologist since 1998. News, reviews, and analysis.",
+            "inLanguage": "en-US",
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": {
+                "@type": "EntryPoint",
+                "urlTemplate": "https://arstechnica.com/search/{search_term_string}/"
+              },
+              "query-input": "required name=search_term_string"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "@id": "https://arstechnica.com/#/schema/Organization",
+              "name": "Ars Technica",
+              "url": "https://arstechnica.com/",
+              "logo": {
+                "@type": "ImageObject",
+                "url": "https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480.png",
+                "contentUrl": "https://cdn.arstechnica.net/wp-content/uploads/2016/10/cropped-ars-logo-512_480.png",
+                "width": 512,
+                "height": 512,
+                "contentSize": "34417"
+              }
+            }
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+            "url": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/",
+            "name": "Man lands in ICU after eating bear meat salad riddled with sinister worms - Ars Technica",
+            "description": "In a bear vs. human vs. worms matchup, the worms have a sinister edge.",
+            "inLanguage": "en-US",
+            "isPartOf": {
+              "@id": "https://arstechnica.com/#/schema/WebSite"
+            },
+            "breadcrumb": {
+              "@type": "BreadcrumbList",
+              "@id": "https://arstechnica.com/#/schema/BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "item": "https://arstechnica.com/",
+                  "name": "Ars Technica"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "item": "https://arstechnica.com/health/",
+                  "name": "Category: Health"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 3,
+                  "name": "Man lands in ICU after eating bear meat salad riddled with sinister worms"
+                }
+              ]
+            },
+            "potentialAction": {
+              "@type": "ReadAction",
+              "target": "https://arstechnica.com/health/2026/12/man-lands-in-icu-after-eating-bear-meat-salad-riddled-with-sinister-worms/"
+            },
+            "datePublished": "2026-12-08T23:27:28+00:00",
+            "dateModified": "2026-12-08T23:27:28+00:00",
+            "author": {
+              "@type": "Person",
+              "@id": "https://arstechnica.com/#/schema/Person/2b91e48b7f9bc75a6e76ea6a13df39c7",
+              "name": "Beth Mole",
+              "description": "Beth is Ars Technica&rsquo;s Senior Health Reporter. Beth has a Ph.D. in microbiology from the University of North Carolina at Chapel Hill and attended the Science Communication program at the University of California, Santa Cruz. Before becoming a science..."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "request_id": "6629dfd7-b2b7-4992-9b79-d6eef6f671c7",
+  "cache_metadata": {
+    "status": "hit",
+    "age_ms": 1518999
+  }
+}

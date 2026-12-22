@@ -216,10 +216,75 @@ func (s *LinkStore) UpdateLinkCorpus(ctx context.Context, id, corpus string, isA
 	}
 
 	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, bson.M{
-		"$set": bson.M{
-			"corpus":    corpus,
-			"isarticle": isArticle,
-		},
+		"$set": bson.M{"corpus": corpus, "isarticle": isArticle},
+	})
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	if res.MatchedCount < 1 {
+		return errors.E(op, errors.Str("no document match"), http.StatusNotFound)
+	}
+
+	return nil
+}
+
+// SaveLinkSummary never replaces the link snapshot from before the model
+// call. If extraction changed the corpus or another summary won the race,
+// leave the current link alone; the caller reads it back in either case.
+func (s *LinkStore) SaveLinkSummary(ctx context.Context, link *model.Link, summary string) error {
+	_, err := s.col.UpdateOne(ctx, bson.M{
+		"_id":     link.Key,
+		"corpus":  link.Corpus,
+		"summary": bson.M{"$in": bson.A{"", nil}},
+	}, bson.M{"$set": bson.M{"summary": summary, "updatedat": time.Now()}})
+	if err != nil {
+		return errors.E(errors.Op("LinkStore.SaveLinkSummary"), err)
+	}
+	return nil
+}
+
+// RefreshLinkDetails replaces a link's details with fresh ones, field by
+// field, only where the stored value is still the one the save wrote
+// (saved) or is empty, so that it never overwrites what the user edited in
+// the meantime. Empty fresh values are ignored. The check and the write are
+// one atomic update.
+func (s *LinkStore) RefreshLinkDetails(ctx context.Context, id string, saved, fresh model.LinkDetails) error {
+	op := errors.Opf("LinkStore.RefreshLinkDetails(%q)", id)
+
+	docID, err := primitive.ObjectIDFromHex(id)
+	if err != nil {
+		return errors.E(op, err, http.StatusNotFound)
+	}
+
+	set := bson.M{}
+	for _, f := range []struct {
+		field        string
+		saved, fresh string
+	}{
+		{"title", saved.Title, fresh.Title},
+		{"description", saved.Description, fresh.Description},
+		{"image", saved.Image, fresh.Image},
+		{"favicon", saved.Favicon, fresh.Favicon},
+		{"site", saved.Site, fresh.Site},
+	} {
+		if f.fresh == "" || f.fresh == f.saved {
+			continue
+		}
+
+		stored := bson.M{"$ifNull": bson.A{"$" + f.field, ""}}
+		set[f.field] = bson.M{"$cond": bson.A{
+			bson.M{"$in": bson.A{stored, bson.A{bson.M{"$literal": f.saved}, ""}}},
+			bson.M{"$literal": f.fresh},
+			"$" + f.field,
+		}}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": docID}, mongo.Pipeline{
+		{{Key: "$set", Value: set}},
 	})
 	if err != nil {
 		return errors.E(op, err)

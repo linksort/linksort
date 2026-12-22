@@ -4,9 +4,25 @@
 
 ![Screenshot](./splash/static/github.jpeg)
 
-Linksort is an open source bookmarking application.
+Linksort is an open source bookmarking application. This repository contains
+the server, web app, native iOS app, browser extension and marketing site. A
+normal clone includes all five components.
 
-## Development
+| Component | Where to start | Local development |
+| --- | --- | --- |
+| Go API and MCP server | [Server entry point](cmd/serve/main.go), [handlers](handler/) | `docker compose up` from the root |
+| React web app | [frontend/src](frontend/src/) | Included in Compose, or `cd frontend && yarn start` |
+| Native app, Share and Safari extensions | [iOS development guide](ios/README.md) | On macOS, `open ios/Linksort.xcodeproj` and select the Linksort scheme |
+| Chrome and Firefox extension | [Extension guide](ext/README.md) | Load `ext/src` unpacked; `cd ext && make zip` to package |
+| Marketing site | [Splash guide](splash/README.md) | Node 20, then `cd splash && yarn && yarn start` |
+
+See [AGENTS.md](AGENTS.md) for testing and commit conventions. The
+[parity checklist](ios/PARITY.md) tracks shared features and intentional
+platform differences. Xcode is not required to work on the web service.
+The [operations guide](docs/ops/README.md) describes the production setup
+and has the runbooks for running it.
+
+## Web service development
 
 Setting up your development environment is easy. Make sure you have [`docker`](https://docs.docker.com/get-docker/) and [`docker-compose`](https://docs.docker.com/compose/install/) installed and run the following command from the root of this repository.
 
@@ -35,12 +51,14 @@ Run [`air`](https://github.com/air-verse/air) to start the backend server. This 
 ```bash
 export PRODUCTION=0
 export ANALYZER_KEY=$(cat /path/to/key)  # Optional
-export DIFFBOT_TOKEN="<YOUR KEY>"
+export DIFFBOT_TOKEN="<YOUR KEY>"  # Optional
 export ANTHROPIC_API_KEY="<YOUR KEY>"
 export FRONTEND_HOSTNAME=localhost
 export FRONTEND_PORT=3000
 air
 ```
+
+Page content is extracted locally by default. To have an extraction API read the pages that local extraction cannot (bot-protected, JavaScript-only, PDFs), set `EXTRACTION_PROVIDER` to `contextdev`, `string`, `jina` or `diffbot`, or a comma-separated list tried in order, with the matching `CONTEXT_DEV_API_KEY`, `STRING_API_KEY`, `JINA_API_KEY` or `DIFFBOT_TOKEN`. `AGENTS.md` ("Page Content Extraction") describes the behaviour; `go run ./cmd/extracteval -list` shows the evaluation harness.
 
 For the AI chat features, the backend needs AWS credentials with Bedrock access. In production it assumes the role in `LOG_PUTTER`; locally, leave `LOG_PUTTER` unset and the server uses the default AWS credential chain instead. Note that the Go SDK cannot read credentials from the browser-based `aws login` flow — if that's what you use, export them as plain environment variables before starting `air`:
 

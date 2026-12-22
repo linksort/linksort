@@ -2,9 +2,112 @@
 
 This file provides guidance to Claude Code and other AI agents when working with code in this repository.
 
+## Commits
+
+Use `<component>: <imperative summary>` for new commits, for example
+`ios: fix share sheet layout`. Use `backend` (Go, API, MCP), `web` (React),
+`ios` (app, Kit and extensions), `ext` (browser extension), `splash`
+(marketing site), `ci` (pipelines), `infra` (Docker and development
+infrastructure), `docs` (shared documentation) or `repo` (repository tooling
+and structure). Keep each commit focused on one logical change. For an
+atomic cross-component change, join scopes with commas, e.g.
+`backend, web: add a filter option`. Keep unrelated fixes separate.
+
 ## Project Overview
 
-Linksort is an open source bookmarking application with AI-powered features. It consists of a Go backend API server and a React frontend, with MongoDB for data storage and AWS Bedrock for AI functionality.
+Linksort is an open source bookmarking application. The Go server at the
+repository root serves the React app (`frontend/`) and API, backed by MongoDB
+and AWS Bedrock. The SwiftUI app and its extensions live in `ios/`; the
+Chrome and Firefox extension (Manifest V3) lives in `ext/`; the Gatsby
+marketing site lives in `splash/`. Paths in this file are root-relative.
+
+## Working across components
+
+- For user-facing changes, assess both clients. Unless the task is scoped to
+  one platform, implement the feature on both where applicable. Read
+  [ios/AGENTS.md](ios/AGENTS.md) before editing iOS. Update
+  [ios/PARITY.md](ios/PARITY.md) for shared behavior and intentional differences.
+- Trace the API from `handler/`, `model/` and `payload/` through
+  `frontend/src/hooks/` and `ios/LinksortKit/Sources/LinksortKit/{API,Models}/`.
+  Keep responses compatible with released iOS versions. Update Swagger via
+  the command below, the iOS mock server and affected tests when the contract changes.
+- Keep `frontend/src/theme/theme.js` and the Kit's `Theme/Theme.swift` aligned.
+  Changes to `frontend/src/utils/highlights.js` must also be checked against
+  the Kit's `Utilities/HighlightScript.swift`.
+- Run the tests for each affected component. For API changes, include affected
+  client suites and load the extension unpacked (see its guide). For iOS, run
+  the Linksort scheme from `ios/` on macOS (see its agent guide). For splash
+  changes, use Node 20 and run `yarn build` in `splash/`. Go and React test
+  commands are below.
+- Read [ext/AGENTS.md](ext/AGENTS.md) before editing the browser extension.
+  It has no build step or tests and talks only to production
+  (`https://linksort.com`). Keep these server contracts compatible with
+  released extension versions, which update on the stores' schedule, not
+  with deployments:
+  - `GET /oauth?redirect_uri=https://linksort.com/oauth` (`handler/oauth/`)
+    redirects a signed-in browser (`session_id` cookie) to
+    `<redirect_uri>?token=<API token>`; otherwise it renders the sign-in form,
+    whose `POST /oauth` does the same redirect. `isValidRedirectURI` only
+    accepts `https://linksort.com…` and `linksort://oauth-callback` (iOS). The
+    extension watches `webNavigation` commits on `linksort.com` for a URL
+    containing `?token=`, so keep the query parameter name and the host.
+  - `POST /api/links` with `Authorization: Bearer <token>` and
+    `{title, url, favicon}`. 201 means saved; a 400 whose `url` or `message`
+    is `This link has already been saved.` also counts as success, so keep
+    that string; 401 and 403 make the user sign in again.
+  - CORS for `chrome-extension://`, `moz-extension://` and
+    `safari-web-extension://` origins with the `Authorization` header
+    (`middleware.IsExtensionOrigin`, `wrap` in `handler/handler.go`).
+  - The token is the user's API token (`model.User.Token`, shown under API
+    Access on the Account page). Changing the password
+    (`controller.User.ChangePassword`) rotates it and signs out every extension.
+- `ios/SafariExtension/Resources/` started as a copy of the same web extension
+  but is a separate MV2 build: it signs in with `POST /api/users/sessions`
+  and shares the app's Keychain token through native messaging (`token.js`).
+  Its icons, fonts and `hushed-face.svg` are identical to `ext/src/`. When you
+  change the popup or options page, check whether the Safari copy needs the
+  same change; the two are not generated from each other.
+- This repository is public. Never commit signing material, account details,
+  local Xcode settings or screenshots containing private data. Use synthetic
+  fixtures. Do not push or release without approval,
+  except for the bug fixes described under "Operations".
+
+CircleCI checks the full available change range in `.circleci/web-scope.sh`.
+Only iOS, the extension and known documentation paths bypass the web
+pipeline. Published Markdown in `splash/content/`, generated API code, mixed
+changes and unknown ranges still run it. The web pipeline does not validate
+iOS or the extension.
+
+## Operations
+
+Production runs on Amazon Lightsail in `us-east-1`: container service
+`ls-prod` behind the distribution `ls-cdn`, MongoDB on the instance `mongo`,
+daily backups to object storage, and DNS for `linksort.com`. A merge to
+`main` that touches server or web code deploys to production through
+CircleCI.
+
+Read [docs/ops/README.md](docs/ops/README.md) before any operational task.
+It holds the topology, the rules for working on production, and runbooks
+for health checks, deploys and rollbacks, configuration and secrets,
+database backups and restores, DNS and certificates, incidents,
+CloudWatch Logs and its saved queries, and debugging. Each runbook is also
+packaged as a thin agent skill in `.agents/skills/<name>/SKILL.md` that
+points back at it.
+
+For a production bug, follow the matching flow in
+[docs/ops/runbooks/incident-response.md](docs/ops/runbooks/incident-response.md):
+backend 5xx, backend high latency or frontend bug.
+
+In short: the read-only checks listed there are fine at any time; never
+call an operation that returns credentials; anything that changes
+production needs the owner's approval for that action, except the ones rule 1
+of that guide authorizes in advance: merging a bug fix that was reproduced,
+shown to work, given GREEN by the Reviewer and passed by CI, rolling back a bad
+release to a known-good, compatible image, and restarting a confirmed stuck app
+(tell the owner each time); never print
+deployment JSON, secrets, raw logs or account identifiers, and never commit
+them; report security findings to the owner privately. Keep those files
+current when infrastructure changes.
 
 ## Key Architecture Components
 
@@ -45,6 +148,8 @@ export PRODUCTION=0
 export ANALYZER_KEY=$(cat /path/to/key)  # Optional
 export DIFFBOT_TOKEN="<YOUR KEY>"  # Optional
 export IFRAMELY_KEY="<YOUR KEY>"  # Optional
+export EXTRACTION_PROVIDER=contextdev  # Optional; see "Page Content Extraction"
+export CONTEXT_DEV_API_KEY="<YOUR KEY>"  # Optional
 export LOG_PUTTER="<AWS IAM ROLE ARN>"  # Optional; leave unset locally to use the default AWS credential chain (see README "AI Chat Features")
 export FRONTEND_HOSTNAME=localhost
 export FRONTEND_PORT=3000
@@ -119,11 +224,32 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 - `DB_CONNECTION` - MongoDB connection string
 - `ANALYZER_KEY` - Google Cloud Platform key for content classification
 - `DIFFBOT_TOKEN` - Diffbot API key for enhanced content extraction
-- `IFRAMELY_KEY` - iFramely API key for enhanced content extraction (used in place of Diffbot in extract)
+- `IFRAMELY_KEY` - iFramely API key for enhanced content extraction (used in place of Diffbot in extract). Without it iFramely is not called.
+- `EXTRACTION_PROVIDER` - Optional, comma-separated, in order: `contextdev`, `string`, `jina`, `diffbot`, or `none`. See "Page Content Extraction" below. Unset keeps the behaviour from before it existed.
+- `CONTEXT_DEV_API_KEY`, `STRING_API_KEY`, `JINA_API_KEY` - Keys for those providers. Optional: all three answer without a key at low, trial-only rate limits.
+- `EXTRACTION_TIMEOUT` - Go duration bounding each provider call (default `30s`).
 - `MAILGUN_KEY` - Email service for password resets
 - `APP_SECRET` - Application secret for CSRF tokens
 - `FRONTEND_HOSTNAME` and `FRONTEND_PORT` - Frontend proxy configuration for development
 - `LOG_PUTTER` - AWS IAM role ARN used to access AWS APIs (CloudWatch Logs, Bedrock), called "LOG_PUTTER" for historical reasons. Optional: when unset, the server falls back to the default AWS credential chain, which is the easiest setup for local development.
+
+## Page Content Extraction
+
+A save (`analyze.Client.Do`) always extracts locally: the server fetches the page (10 MiB cap, 10 s timeout), reads metadata with go-htmlinfo, extracts the main content with go-readability and sanitizes it to the corpus whitelist (`analyze/corpus.go`: `h2`-`h6`, `p`, `a[href]` with http/https/mailto, `strong`, `em`, `i`, `code`, `pre`, lists, `blockquote`; at most 500,000 bytes). Non-HTML bodies (PDFs, images) and error pages give no corpus; on an error page the client's title and description win. iFramely is asked in parallel only if `IFRAMELY_KEY` is set.
+
+After the link is saved, `GatherCorpus` runs in the background (`controller/link.go`) and may replace the corpus:
+
+- `EXTRACTION_PROVIDER` unset: Diffbot for every link if `DIFFBOT_TOKEN` is set, otherwise nothing (no network call).
+- `EXTRACTION_PROVIDER=contextdev,string` (for example): the page is extracted locally again; the providers are asked, in order, only if the local result failed, had status >= 400, was not HTML (a PDF), had under 500 characters of text (a JavaScript shell), or looked like a bot wall. YouTube and Twitter/X links are never sent (oEmbed describes them). The first provider with more text than the local pass wins, and its title, description, image, favicon and site replace the saved ones field by field, only where the stored value is still what the save wrote or is empty (`LinkStore.RefreshLinkDetails`), so user edits are never overwritten; if all fail, the link keeps the saved corpus and the reasons are logged. When the local result is fine and the page says it is an article (`og:type`), the corpus is stored again with `isArticle` for metadata only.
+- `EXTRACTION_PROVIDER=none`: local only.
+
+Every provider's output goes through the same whitelist (Markdown via blackfriday first), so reader view, summaries, search and MCP see the same HTML fragment format as before. Keys are sent only in headers and never logged; Diffbot and iFramely take theirs in the query string, which is redacted from logged errors.
+
+Summary eligibility comes from the saved corpus, not `isArticle`. The controller derives `isSummarized` for full links: false tells web and iOS to request a summary on open, and true means a summary already exists or the content is ineligible. Old stored flags are ignored. `analyze.SummaryEligible` requires at least 2,000 normalized plain-text characters, less than 25% link text and, below 3,000 characters, no known paywall or login prompt. The same rule applies after background extraction. Reading a link does not itself call the model; only a summary request does.
+
+Providers: Context.dev (`analyze/contextdev.go`; fetches, renders, unblocks, reads PDFs, returns Markdown and metadata; its privacy policy allows it to train on request content), String (`analyze/usestring.go`; fetches and unblocks, returns raw HTML that our own parser reads; PDFs are fetched again as Markdown), Jina Reader (`analyze/jina.go`), Diffbot (`analyze/diffbot.go`).
+
+`go run ./cmd/extracteval -out /tmp/eval` runs a fixed list of real URLs through the local path and every provider that can run with the keys present, and writes per-URL results, corpora and a summary (`-list` shows what can run; `-extractors` and `-only` narrow it; `EVAL_STRING=1` opts in to String's 50-a-day keyless allowance).
 
 ## Data Flow
 
