@@ -50,70 +50,28 @@ func TestApplyReadabilityKeepsPostMadeOfList(t *testing.T) {
 	}
 }
 
-// A page of paragraphs next to an article element that is not its content.
-// The article holds a long list, so on its own it yields more text than the
-// paragraphs do.
-func sidePage(around string) string {
-	open, shut := "<"+around+">", "</"+around+">"
+const (
+	noteParagraph = "<p>The note itself is a plain paragraph, long enough to be scored as text by the library.</p>"
+	otherItem     = "<li>Another story from elsewhere on the site, which nobody saved this page to read.</li>"
+)
 
-	return `<html><head><title>A note</title></head><body><div id="content">` +
-		strings.Repeat("<p>The note itself is a few plain paragraphs, each long enough to be scored as text.</p>", 12) +
-		`</div>` + open + `<article><h2>Elsewhere</h2><ul>` +
-		strings.Repeat("<li>Another story from elsewhere on the site, which nobody saved this page to read.</li>", 60) +
-		`</ul></article>` + shut + `</body></html>`
-}
+// sidePage is a page with a note and, next to it, an article
+// holding a long list. The list yields more text than the note. The format
+// says where the article sits, with %s standing for the article.
+func sidePage(format string) string {
+	article := `<article><h2>Elsewhere</h2><ul>` + strings.Repeat(otherItem, 60) + `</ul></article>`
 
-func TestApplyReadabilityLeavesArticleInSidebarAlone(t *testing.T) {
-	for _, around := range []string{"aside", "nav", "footer"} {
-		t.Run(around, func(t *testing.T) {
-			text := PlainText(applyReadability(sidePage(around)))
-
-			if !strings.Contains(text, "The note itself") {
-				t.Errorf("content lacks the note: %.80q", text)
-			}
-
-			if strings.Contains(text, "Another story") {
-				t.Errorf("content includes the %s: %.80q", around, text)
-			}
-		})
-	}
-}
-
-// Outside a sidebar, the only article element wins when it yields more text.
-// The long list is taken for the content here, which is the limit of the
-// rule: nothing in the markup says the list is not what the page is about.
-func TestApplyReadabilityTakesLongerSoleArticle(t *testing.T) {
-	text := PlainText(applyReadability(sidePage("div")))
-
-	if !strings.Contains(text, "Another story") {
-		t.Errorf("content lacks the article: %.80q", text)
-	}
-}
-
-func TestApplyReadabilityKeepsBodyOverShortArticle(t *testing.T) {
-	page := `<html><head><title>A note</title></head><body><div id="content">` +
-		strings.Repeat("<p>The note itself is a few plain paragraphs, each long enough to be scored as text.</p>", 60) +
-		`</div><div><article><h3>Read next</h3><p>A two-line teaser for another post, cut off after a sentence or so…</p></article></div></body></html>`
-
-	text := PlainText(applyReadability(page))
-
-	if !strings.Contains(text, "The note itself") {
-		t.Errorf("content lacks the note: %.80q", text)
-	}
-
-	if strings.Contains(text, "teaser for another post") {
-		t.Errorf("content includes the teaser: %.80q", text)
-	}
-}
-
-func TestApplyReadabilityIgnoresArticlesWhenThereAreSeveral(t *testing.T) {
-	page := `<html><head><title>A note</title></head><body><div id="content">` +
-		strings.Repeat("<p>The note itself is a few plain paragraphs, each long enough to be scored as text.</p>", 12) +
-		`</div>` +
-		strings.Repeat(`<article><ul>`+
-			strings.Repeat("<li>Another story from elsewhere on the site, which nobody saved this page to read.</li>", 30)+
-			`</ul></article>`, 2) +
+	return `<html><head><title>A note</title></head><body>` +
+		strings.Replace(format, "%s", article, 1) +
 		`</body></html>`
+}
+
+func note(paragraphs int) string {
+	return `<div id="content">` + strings.Repeat(noteParagraph, paragraphs) + `</div>`
+}
+
+func assertNoteOnly(t *testing.T, page string) {
+	t.Helper()
 
 	text := PlainText(applyReadability(page))
 
@@ -122,6 +80,62 @@ func TestApplyReadabilityIgnoresArticlesWhenThereAreSeveral(t *testing.T) {
 	}
 
 	if strings.Contains(text, "Another story") {
-		t.Errorf("content includes an article: %.80q", text)
+		t.Errorf("content includes the article: %.80q", text)
 	}
+}
+
+// One paragraph is too little text to keep, so these pages reach the second
+// pass. Each places its only article where a page does not put its content.
+func TestApplyReadabilityLeavesArticleThatIsNotContent(t *testing.T) {
+	for name, format := range map[string]string{
+		"aside":               note(1) + `<aside>%s</aside>`,
+		"nav":                 note(1) + `<nav>%s</nav>`,
+		"footer":              note(1) + `<footer>%s</footer>`,
+		"complementary role":  note(1) + `<div role="complementary">%s</div>`,
+		"navigation role":     note(1) + `<div role="navigation">%s</div>`,
+		"contentinfo role":    note(1) + `<div role="contentinfo">%s</div>`,
+		"template":            note(1) + `<template>%s</template>`,
+		"hidden":              note(1) + `<div hidden>%s</div>`,
+		"aria-hidden":         note(1) + `<div aria-hidden="true">%s</div>`,
+		"display none":        note(1) + `<div style="display:none">%s</div>`,
+		"display none spaced": note(1) + `<div style="color: red; display: none">%s</div>`,
+		"outside main":        `<main>` + note(1) + `</main>%s`,
+		"outside main role":   `<div role="main">` + note(1) + `</div><div>%s</div>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertNoteOnly(t, sidePage(format))
+		})
+	}
+}
+
+// Text long enough to keep is never replaced, whatever sits beside it.
+func TestApplyReadabilityKeepsSubstantialBody(t *testing.T) {
+	assertNoteOnly(t, sidePage(note(8)+`<div>%s</div>`))
+	assertNoteOnly(t, sidePage(`<main>`+note(8)+`<div>%s</div></main>`))
+}
+
+// With too little text elsewhere and nothing in the markup against it, the
+// page's only article is read. This is the list post in miniature. It is also
+// the limit of the rule: an unmarked article that is not the content wins
+// over a body shorter than minLocalTextLength.
+func TestApplyReadabilityTakesSoleArticleOverShortText(t *testing.T) {
+	for name, format := range map[string]string{
+		"no main region": note(1) + `<div>%s</div>`,
+		"inside main":    `<main>` + note(1) + `<div>%s</div></main>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := PlainText(applyReadability(sidePage(format)))
+
+			if !strings.Contains(text, "Another story") {
+				t.Errorf("content lacks the article: %.80q", text)
+			}
+		})
+	}
+}
+
+func TestApplyReadabilityIgnoresArticlesWhenThereAreSeveral(t *testing.T) {
+	list := `<article><ul>` + strings.Repeat(otherItem, 30) + `</ul></article>`
+	page := `<html><head><title>A note</title></head><body>` + note(1) + list + list + `</body></html>`
+
+	assertNoteOnly(t, page)
 }
