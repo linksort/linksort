@@ -30,6 +30,16 @@ func ConfigureGlobalLogger(ctx context.Context, isProd bool, cwlogsClient *cloud
 	_logger = zerolog.New(resolveWriter(ctx, isProd, cwlogsClient)).With().Timestamp().Logger()
 }
 
+// WriteTo makes the global logger write to w, without timestamps, and returns
+// the function that puts the previous logger back. Tests use it to read what
+// was logged; handlers log to the logger that was global when they were made.
+func WriteTo(w io.Writer) (restore func()) {
+	saved := _logger
+	_logger = zerolog.New(w)
+
+	return func() { _logger = saved }
+}
+
 func CleanUp() {
 	if _sink != nil {
 		_sink.flush()
@@ -81,9 +91,10 @@ func FromRequest(r *http.Request) Printer {
 	return hlog.FromRequest(r)
 }
 
-// FromContext returns a Printer from the given context.
+// FromContext returns a Printer from the given context. A context that does
+// not belong to a request gets the global logger.
 func FromContext(ctx context.Context) Printer {
-	return zerolog.Ctx(ctx)
+	return fromContext(ctx)
 }
 
 // UpdateContext adds a key-value pair to the logger's context.
