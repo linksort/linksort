@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react-hooks';
 import { QueryClient, QueryClientProvider } from 'react-query';
-import { useConverse } from '../chat';
+import { useChat, useConverse } from '../chat';
+import apiFetch from '../../utils/apiFetch';
 
 // Mock apiFetch and csrfStore
 jest.mock('../../utils/apiFetch', () => ({
@@ -312,5 +313,59 @@ describe('useConverse trigger requests', () => {
       result.current.resetUpgradeRequired();
     });
     expect(result.current.upgradeRequired).toBe(false);
+  });
+});
+
+describe('useChat 402 draft preservation', () => {
+  let queryClient;
+  let wrapper;
+
+  beforeEach(() => {
+    const plusUser = {
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+    };
+    window.__SERVER_DATA__ = { user: plusUser };
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Infinity },
+        mutations: { retry: false },
+      },
+    });
+    queryClient.setQueryData('user', plusUser);
+
+    wrapper = ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        {children}
+      </QueryClientProvider>
+    );
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    window.__SERVER_DATA__ = {};
+  });
+
+  it('saves unsentDraft when creating a conversation returns 402', async () => {
+    const upgradeError = new Error('Upgrade to Linksort Plus');
+    upgradeError.status = 402;
+    upgradeError.code = 'upgrade_required';
+
+    apiFetch.mockImplementation((url, options) => {
+      if (url === '/api/conversations' && options?.method === 'POST') {
+        return Promise.reject(upgradeError);
+      }
+      return new Promise(() => {});
+    });
+
+    const { result } = renderHook(() => useChat(), { wrapper });
+
+    await act(async () => {
+      await result.current.handleSendMessage('Summarize my saved articles');
+    });
+
+    expect(result.current.upgradeRequired).toBe(true);
+    expect(result.current.unsentDraft).toBe('Summarize my saved articles');
   });
 });

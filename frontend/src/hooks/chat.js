@@ -459,6 +459,7 @@ export function useChat() {
         if (!conversationId) {
           const conversation = await handleCreateConversation()
           if (!conversation) {
+            setUnsentDraft(message)
             return null
           }
           conversationId = conversation.id
