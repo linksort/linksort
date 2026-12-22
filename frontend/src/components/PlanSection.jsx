@@ -21,6 +21,7 @@ import { useOpenBillingPortal, useStartCheckout } from "../hooks/billing";
 import {
   formatBillingDate,
   formatPrice,
+  hasFeature,
   isBillingEnabled,
   PLUS_PLAN_NAME,
 } from "../utils/billing";
@@ -81,6 +82,10 @@ export default function PlanSection({
   const isCanceling = isActive && Boolean(billing.cancelAtPeriodEnd);
   const isPastDue = status === "past_due";
   const isConfirmedPlus = isGrandfathered || isActive;
+  const hasAiAccess =
+    hasFeature(user, "assistant") ||
+    hasFeature(user, "autoTags") ||
+    hasFeature(user, "summaries");
   const canManage =
     billing.canManage !== undefined
       ? Boolean(billing.canManage)
@@ -296,8 +301,9 @@ export default function PlanSection({
               )}
             </Wrap>
             <Text fontSize="sm" color="gray.700">
-              Your last payment didn't go through. Update your payment method to
-              keep AI features active.
+              {hasAiAccess
+                ? "Your last payment didn't go through. Update your payment method to keep AI features active."
+                : "Your last payment didn't go through. Update your payment method to restore AI features."}
             </Text>
             {canManage && (
               <Box>

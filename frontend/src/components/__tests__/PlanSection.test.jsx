@@ -164,9 +164,10 @@ describe("PlanSection", () => {
     expect(screen.getByText(/Cancels on February 15, 2027/)).toBeInTheDocument();
   });
 
-  it("renders past due status with Manage subscription button", () => {
+  it("renders past due status with keep copy when AI features are still active", () => {
     const user = makeUser({
-      plan: "free",
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
       billing: {
         enabled: true,
         status: "past_due",
@@ -179,7 +180,32 @@ describe("PlanSection", () => {
     renderPlan(user);
 
     expect(screen.getByText("Past due")).toBeInTheDocument();
-    expect(screen.getByText(/last payment didn't go through/i)).toBeInTheDocument();
+    expect(screen.getByText(/keep AI features active/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Manage subscription" })
+    ).toBeInTheDocument();
+  });
+
+  it("renders past due status with restore copy when AI features are off (unpaid or paused)", () => {
+    const user = makeUser({
+      plan: "free",
+      features: { assistant: false, autoTags: false, summaries: false },
+      billing: {
+        enabled: true,
+        status: "past_due",
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        price: { unitAmount: 500, currency: "usd", interval: "month" },
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText("Past due")).toBeInTheDocument();
+    expect(screen.getByText(/restore AI features/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/keep AI features active/i)
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Manage subscription" })
     ).toBeInTheDocument();
