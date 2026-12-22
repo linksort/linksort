@@ -16,6 +16,8 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(user.tagTree.children[0].children[0].path, "Food & Drink/Cooking & Recipes")
         XCTAssertEqual(user.userTags["to-read"], 7)
         XCTAssertEqual(user.sortedUserTags, ["recipes", "to-read"])
+        XCTAssertEqual(user.plan, "plus")
+        XCTAssertEqual(user.features, .all)
 
         // Fractional seconds with 3 and 9 digits both parse.
         let cal = Calendar(identifier: .gregorian)
@@ -24,6 +26,29 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(comps.minute, 21)
         comps = cal.dateComponents(in: TimeZone(identifier: "UTC")!, from: user.updatedAt)
         XCTAssertEqual(comps.second, 7)
+    }
+
+    func testDecodeUserPlanAndFeatures() throws {
+        let freeJSON = #"{"user":{"id":"u2","email":"free@example.com","plan":"free","features":{"assistant":false,"autoTags":false,"summaries":false}}}"#.data(using: .utf8)!
+        let freeUser = try APIClient.decoder.decode(UserEnvelope.self, from: freeJSON).user
+        XCTAssertEqual(freeUser.plan, "free")
+        XCTAssertEqual(freeUser.features, .none)
+        XCTAssertFalse(freeUser.features.assistant)
+        XCTAssertFalse(freeUser.features.autoTags)
+        XCTAssertFalse(freeUser.features.summaries)
+
+        // A present features object defaults omitted keys to false.
+        let partialJSON = #"{"user":{"id":"u3","email":"p@example.com","plan":"free","features":{"summaries":true}}}"#.data(using: .utf8)!
+        let partialUser = try APIClient.decoder.decode(UserEnvelope.self, from: partialJSON).user
+        XCTAssertFalse(partialUser.features.assistant)
+        XCTAssertFalse(partialUser.features.autoTags)
+        XCTAssertTrue(partialUser.features.summaries)
+
+        // Absent features object (older server / billing off) allows all features.
+        let legacyJSON = #"{"user":{"id":"u4","email":"old@example.com"}}"#.data(using: .utf8)!
+        let legacyUser = try APIClient.decoder.decode(UserEnvelope.self, from: legacyJSON).user
+        XCTAssertEqual(legacyUser.plan, "plus")
+        XCTAssertEqual(legacyUser.features, .all)
     }
 
     func testDecodeLinkAndUser() throws {

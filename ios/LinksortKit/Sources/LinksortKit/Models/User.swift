@@ -1,5 +1,34 @@
 import Foundation
 
+/// Feature entitlements returned on `User.features`. When `features` is omitted
+/// by an older server, `User` defaults to `.all`; when the object is present,
+/// any missing key defaults to `false`.
+public struct UserFeatures: Codable, Equatable, Sendable {
+    public var assistant: Bool
+    public var autoTags: Bool
+    public var summaries: Bool
+
+    public static let all = UserFeatures(assistant: true, autoTags: true, summaries: true)
+    public static let none = UserFeatures(assistant: false, autoTags: false, summaries: false)
+
+    public init(assistant: Bool = true, autoTags: Bool = true, summaries: Bool = true) {
+        self.assistant = assistant
+        self.autoTags = autoTags
+        self.summaries = summaries
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case assistant, autoTags, summaries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        assistant = try c.decodeIfPresent(Bool.self, forKey: .assistant) ?? false
+        autoTags = try c.decodeIfPresent(Bool.self, forKey: .autoTags) ?? false
+        summaries = try c.decodeIfPresent(Bool.self, forKey: .summaries) ?? false
+    }
+}
+
 /// The authenticated Linksort user. Returned by most mutations so that the
 /// client can refresh the folder tree, auto-tag tree and personal tag counts.
 public struct User: Codable, Equatable, Sendable, Identifiable {
@@ -18,6 +47,10 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     public var userTags: [String: Int]
     /// Server-managed timestamp of the last automatic link review (zero/nil if never).
     public var lastLinkReviewAt: Date?
+    /// Plan identifier (`"free"` or `"plus"`). Defaults to `"plus"` for older servers.
+    public var plan: String
+    /// Feature entitlements. Defaults to `.all` when omitted by older servers.
+    public var features: UserFeatures
 
     public init(
         id: String,
@@ -31,7 +64,9 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         folderTree: Folder = .root,
         tagTree: TagNode = .root,
         userTags: [String: Int] = [:],
-        lastLinkReviewAt: Date? = nil
+        lastLinkReviewAt: Date? = nil,
+        plan: String = "plus",
+        features: UserFeatures = .all
     ) {
         self.id = id
         self.email = email
@@ -45,11 +80,14 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         self.tagTree = tagTree
         self.userTags = userTags
         self.lastLinkReviewAt = lastLinkReviewAt
+        self.plan = plan
+        self.features = features
     }
 
     enum CodingKeys: String, CodingKey {
         case id, email, firstName, lastName, createdAt, updatedAt, token
         case hasSeenWelcomeTour, folderTree, tagTree, userTags, lastLinkReviewAt
+        case plan, features
     }
 
     public init(from decoder: Decoder) throws {
@@ -71,6 +109,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         } else {
             lastLinkReviewAt = nil
         }
+        plan = try c.decodeIfPresent(String.self, forKey: .plan) ?? "plus"
+        features = try c.decodeIfPresent(UserFeatures.self, forKey: .features) ?? .all
     }
 
     /// Personal tags sorted alphabetically for stable display.

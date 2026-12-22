@@ -69,7 +69,7 @@ struct LinkDetailView: View {
                     annotation = l.annotation
                     loadedAnnotation = true
                 }
-                if !l.isSummarized, !requestedSummary {
+                if !l.isSummarized, !requestedSummary, store.features.summaries {
                     requestedSummary = true
                     isGeneratingSummary = true
                     await store.summarize(linkId: linkId)

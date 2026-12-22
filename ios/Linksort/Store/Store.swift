@@ -48,6 +48,7 @@ final class Store {
 
     var folderTree: Folder { user?.folderTree ?? .root }
     var tagTree: TagNode { user?.tagTree ?? .root }
+    var features: UserFeatures { user?.features ?? .all }
 
     func folderName(_ id: String, fallback: String = "All") -> String {
         folderTree.resolveName(for: id, fallback: fallback)
@@ -285,11 +286,14 @@ final class Store {
 
     /// `useGenerateSummary`.
     func summarize(linkId: String) async {
+        guard features.summaries else { return }
         do {
             let link = try await api.summarizeLink(id: linkId)
             linkDetails[linkId] = link
             replaceInLists(link)
             if !link.summary.isEmpty { toasts.success("Summary generated") }
+        } catch let e as APIError where e.isUpgradeRequired {
+            return
         } catch {
             if var l = linkDetails[linkId] {
                 l.isSummarized = true

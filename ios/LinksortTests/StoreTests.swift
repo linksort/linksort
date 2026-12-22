@@ -179,4 +179,43 @@ final class StoreTests: XCTestCase {
         try await store.deleteFolder(folder)
         XCTAssertEqual(store.toasts.toasts.last?.title, "Folder \"Reads\" deleted")
     }
+
+    func testSummarizeSkippedWhenFeatureDisabled() async throws {
+        let store = makeStore()
+        var freeUser = userJSON
+        freeUser["plan"] = "free"
+        freeUser["features"] = ["assistant": false, "autoTags": false, "summaries": false]
+        var summarizeCalled = false
+        FakeProtocol.handler = { [self] req in
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/users"):
+                return (200, json(["user": freeUser]))
+            case ("POST", "/api/links/a/summarize"):
+                summarizeCalled = true
+                return (200, json(["link": linkJSON("a")]))
+            default:
+                return (404, Data())
+            }
+        }
+        try await store.refreshUser()
+        XCTAssertFalse(store.features.summaries)
+        await store.summarize(linkId: "a")
+        XCTAssertFalse(summarizeCalled)
+        XCTAssertTrue(store.toasts.toasts.isEmpty)
+    }
+
+    func testSummarizeUpgradeRequired402IsSilent() async {
+        let store = makeStore()
+        var summarizeCalled = false
+        FakeProtocol.handler = { [self] req in
+            if req.httpMethod == "POST", req.url!.path == "/api/links/a/summarize" {
+                summarizeCalled = true
+                return (402, json(["code": "upgrade_required", "feature": "summaries", "message": "Upgrade to Linksort Plus to use AI summaries."]))
+            }
+            return (404, Data())
+        }
+        await store.summarize(linkId: "a")
+        XCTAssertTrue(summarizeCalled)
+        XCTAssertTrue(store.toasts.toasts.isEmpty)
+    }
 }

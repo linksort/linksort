@@ -89,6 +89,10 @@ final class AppState {
         }
         self.router = Router()
         self.chat = ChatModel(api: api, toasts: toasts)
+        let storeRef = self.store
+        self.chat.isAssistantEnabled = { [weak storeRef] in
+            storeRef?.features.assistant ?? true
+        }
         api.setUnauthorizedHandler { [weak self] in
             Task { @MainActor in self?.handleUnauthorized() }
         }
@@ -129,7 +133,9 @@ final class AppState {
             if case .offline = session { await bootstrap() }
             return
         }
-        _ = try? await store.refreshUser()
+        if let u = try? await store.refreshUser(), u.features.assistant {
+            chat.clearAssistantRestriction()
+        }
     }
 
     // MARK: - Auth

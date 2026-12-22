@@ -10,6 +10,8 @@ public enum APIError: Error, Equatable, Sendable {
     case server(status: Int, fields: [String: String])
     /// 401 — the token is invalid. The client should sign the user out.
     case unauthorized
+    /// 402 with `code == "upgrade_required"` — the feature isn't included in the user's plan.
+    case upgradeRequired(feature: String?, message: String)
     /// Transport-level failure (offline, DNS, timeout...).
     case network(String)
     /// The response could not be decoded.
@@ -20,10 +22,12 @@ public enum APIError: Error, Equatable, Sendable {
     case unknown(String)
 
     public static let duplicateLinkMessage = "This link has already been saved."
+    public static let upgradeRequiredCode = "upgrade_required"
 
     public var status: Int? {
         if case let .server(status, _) = self { return status }
         if case .unauthorized = self { return 401 }
+        if case .upgradeRequired = self { return 402 }
         return nil
     }
 
@@ -47,6 +51,8 @@ public enum APIError: Error, Equatable, Sendable {
             return "Request failed (\(status))."
         case .unauthorized:
             return "Unauthorized"
+        case .upgradeRequired:
+            return "This feature isn't included in your plan."
         case let .network(desc):
             return desc.isEmpty ? "The network connection was lost." : desc
         case let .decoding(desc):
@@ -56,6 +62,12 @@ public enum APIError: Error, Equatable, Sendable {
         case let .unknown(desc):
             return desc
         }
+    }
+
+    /// True when this is a 402 `upgrade_required` response.
+    public var isUpgradeRequired: Bool {
+        if case .upgradeRequired = self { return true }
+        return false
     }
 
     /// True when this is the "already saved" duplicate-link error.
@@ -79,6 +91,9 @@ public enum APIError: Error, Equatable, Sendable {
             }
         } else if let text = String(data: data, encoding: .utf8), !text.isEmpty {
             fields["message"] = text
+        }
+        if status == 402, fields["code"] == APIError.upgradeRequiredCode {
+            return .upgradeRequired(feature: fields["feature"], message: fields["message"] ?? "")
         }
         if fields.isEmpty {
             fields["message"] = HTTPURLResponse.localizedString(forStatusCode: status).capitalized

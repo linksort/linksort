@@ -141,6 +141,49 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    func testUpgradeRequired402Mapping() async {
+        MockURLProtocol.handler = { _ in
+            .init(
+                status: 402,
+                body: #"{"code":"upgrade_required","feature":"assistant","message":"Upgrade to Linksort Plus to use the AI assistant."}"#.data(using: .utf8)!
+            )
+        }
+        let client = makeClient()
+        let unauthorizedCalled = Locked(false)
+        client.setUnauthorizedHandler { unauthorizedCalled.set(true) }
+        do {
+            _ = try await client.createConversation()
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .upgradeRequired(feature: "assistant", message: "Upgrade to Linksort Plus to use the AI assistant."))
+            XCTAssertEqual(error.status, 402)
+            XCTAssertTrue(error.isUpgradeRequired)
+            XCTAssertEqual(error.message, "This feature isn't included in your plan.")
+        } catch {
+            XCTFail("wrong error type \(error)")
+        }
+        XCTAssertFalse(unauthorizedCalled.get())
+    }
+
+    func testConverseSurfacesUpgradeRequired402() async {
+        MockURLProtocol.handler = { _ in
+            .init(
+                status: 402,
+                body: #"{"code":"upgrade_required","feature":"assistant","message":"Upgrade to Linksort Plus to use the AI assistant."}"#.data(using: .utf8)!
+            )
+        }
+        let client = makeClient()
+        do {
+            for try await _ in client.converse(conversationId: "c1", ConverseRequest(message: "hi")) {}
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 402)
+            XCTAssertTrue(error.isUpgradeRequired)
+        } catch {
+            XCTFail("wrong error type \(error)")
+        }
+    }
+
     func testImportPocketIsMultipart() async throws {
         MockURLProtocol.handler = { _ in .init(status: 200, body: #"{"imported":12}"#.data(using: .utf8)!) }
         let client = makeClient()

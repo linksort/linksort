@@ -18,11 +18,11 @@ final class ChatModelTests: XCTestCase {
         override func stopLoading() {}
     }
 
-    private func makeChat() -> ChatModel {
+    private func makeChat(toasts: ToastCenter = ToastCenter()) -> ChatModel {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeProtocol.self]
         let api = APIClient(baseURL: URL(string: "https://linksort.test")!, session: URLSession(configuration: config), tokenProvider: InMemoryKeychain(token: "t"))
-        return ChatModel(api: api, toasts: ToastCenter())
+        return ChatModel(api: api, toasts: toasts)
     }
 
     private func json(_ obj: Any) -> Data { try! JSONSerialization.data(withJSONObject: obj) }
@@ -169,5 +169,84 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(chat.activeConversationId, "c1")
         XCTAssertEqual(chat.streamingStatus, .idle)
         XCTAssertTrue(chat.messages.isEmpty)
+    }
+
+    func testAssistantDisabledSkipsCreationAndLinkReviewButReadsExisting() async {
+        let toasts = ToastCenter()
+        let chat = makeChat(toasts: toasts)
+        chat.isAssistantEnabled = { false }
+        let stamp = "2024-09-04T18:21:07Z"
+        var postCalls: [String] = []
+        FakeProtocol.handler = { [self] req in
+            if req.httpMethod == "POST" { postCalls.append(req.url!.path) }
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/conversations"):
+                return (200, json(["conversations": [["id": "old", "createdAt": stamp, "updatedAt": stamp, "length": 1, "messages": []]]]))
+            case ("GET", "/api/conversations/old"):
+                return (200, json(["conversation": ["id": "old", "createdAt": stamp, "updatedAt": stamp, "length": 1, "messages": [["id": "m", "role": "user", "text": "hi", "createdAt": stamp, "sequenceNumber": 0, "isToolUse": false]]]]))
+            default:
+                return (404, Data())
+            }
+        }
+        await chat.load()
+        XCTAssertEqual(chat.activeConversationId, "old")
+        XCTAssertEqual(chat.messages.count, 1)
+
+        let created = await chat.createConversation()
+        XCTAssertNil(created)
+        await chat.startLinkReviewIfDue(pageContext: PageContext(route: "/"))
+        XCTAssertTrue(postCalls.isEmpty)
+        XCTAssertTrue(toasts.toasts.isEmpty)
+    }
+
+    func testAssistantDisabledWithNoConversationsDoesNotCreateOne() async {
+        let chat = makeChat()
+        chat.isAssistantEnabled = { false }
+        var createdConversation = false
+        FakeProtocol.handler = { [self] req in
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/conversations"):
+                return (200, json(["conversations": []]))
+            case ("POST", "/api/conversations"):
+                createdConversation = true
+                return (402, json(["code": "upgrade_required", "feature": "assistant", "message": "Upgrade to Linksort Plus."]))
+            default:
+                return (404, Data())
+            }
+        }
+        await chat.load()
+        XCTAssertFalse(createdConversation)
+        XCTAssertNil(chat.activeConversationId)
+        XCTAssertEqual(chat.conversationsStatus, .loaded)
+        XCTAssertEqual(chat.activeStatus, .idle)
+    }
+
+    func testConverse402PreservesDraftAndPostsNoToast() async throws {
+        let toasts = ToastCenter()
+        let chat = makeChat(toasts: toasts)
+        let stamp = "2024-09-04T18:21:07Z"
+        FakeProtocol.handler = { [self] req in
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/conversations"):
+                return (200, json(["conversations": [["id": "c1", "createdAt": stamp, "updatedAt": stamp, "length": 0, "messages": []]]]))
+            case ("GET", "/api/conversations/c1"):
+                return (200, json(["conversation": ["id": "c1", "createdAt": stamp, "updatedAt": stamp, "length": 0, "messages": []]]))
+            case ("PUT", "/api/conversations/c1/converse"):
+                return (402, json(["code": "upgrade_required", "feature": "assistant", "message": "Upgrade to Linksort Plus to use the AI assistant."]))
+            default:
+                return (404, Data())
+            }
+        }
+        await chat.load()
+        chat.draft = "Summarize my links"
+        chat.send("Summarize my links", pageContext: PageContext(route: "/"))
+        for _ in 0..<100 where !chat.isAssistantRestricted || !chat.messages.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(chat.isAssistantRestricted)
+        XCTAssertEqual(chat.draft, "Summarize my links")
+        XCTAssertEqual(chat.streamingStatus, .idle)
+        XCTAssertTrue(chat.messages.isEmpty)
+        XCTAssertTrue(toasts.toasts.isEmpty)
     }
 }
