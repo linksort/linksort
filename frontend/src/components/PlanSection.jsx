@@ -69,6 +69,10 @@ export default function PlanSection({
   const isCanceling = isActive && Boolean(billing.cancelAtPeriodEnd);
   const isPastDue = status === "past_due";
   const isConfirmedPlus = isGrandfathered || isActive;
+  const canManage =
+    billing.canManage !== undefined
+      ? Boolean(billing.canManage)
+      : !isGrandfathered && (isActive || isPastDue);
 
   useEffect(() => {
     setDismissedNotice(false);
@@ -227,7 +231,7 @@ export default function PlanSection({
           px={5}
           py={4}
         >
-          <VStack align="left" spacing={2}>
+          <VStack align="left" spacing={canManage ? 3 : 2}>
             <Wrap spacing={2} align="center">
               <WrapItem>
                 <Text fontWeight="semibold" color="gray.900">
@@ -239,10 +243,21 @@ export default function PlanSection({
               </WrapItem>
             </Wrap>
             <Text fontSize="sm" color="gray.700">
-              You signed up early, so {PLUS_PLAN_NAME} is free for you — always.
-              You have full access to the AI assistant, automatic link reviews,
-              auto tags, and AI summaries.
+              {canManage
+                ? `You signed up early, so ${PLUS_PLAN_NAME} is free for you — always. You still have a paid subscription on file that you can cancel at any time.`
+                : `You signed up early, so ${PLUS_PLAN_NAME} is free for you — always. You have full access to the AI assistant, automatic link reviews, auto tags, and AI summaries.`}
             </Text>
+            {canManage && (
+              <Box>
+                <Button
+                  size="sm"
+                  onClick={() => portalMutation.mutate()}
+                  isLoading={portalMutation.isLoading}
+                >
+                  Manage subscription
+                </Button>
+              </Box>
+            )}
           </VStack>
         </Box>
       );
@@ -280,16 +295,18 @@ export default function PlanSection({
               Your last payment didn't go through. Update your payment method to
               keep AI features active.
             </Text>
-            <Box>
-              <Button
-                size="sm"
-                colorScheme="brand"
-                onClick={() => portalMutation.mutate()}
-                isLoading={portalMutation.isLoading}
-              >
-                Manage subscription
-              </Button>
-            </Box>
+            {canManage && (
+              <Box>
+                <Button
+                  size="sm"
+                  colorScheme="brand"
+                  onClick={() => portalMutation.mutate()}
+                  isLoading={portalMutation.isLoading}
+                >
+                  Manage subscription
+                </Button>
+              </Box>
+            )}
           </VStack>
         </Box>
       );
@@ -344,15 +361,17 @@ export default function PlanSection({
               </Text>
             )}
 
-            <Box>
-              <Button
-                size="sm"
-                onClick={() => portalMutation.mutate()}
-                isLoading={portalMutation.isLoading}
-              >
-                Manage subscription
-              </Button>
-            </Box>
+            {canManage && (
+              <Box>
+                <Button
+                  size="sm"
+                  onClick={() => portalMutation.mutate()}
+                  isLoading={portalMutation.isLoading}
+                >
+                  Manage subscription
+                </Button>
+              </Box>
+            )}
           </VStack>
         </Box>
       );

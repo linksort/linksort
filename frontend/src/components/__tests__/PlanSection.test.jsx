@@ -208,6 +208,40 @@ describe("PlanSection", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows Manage subscription for a grandfathered user with billing.canManage", async () => {
+    apiFetch.mockResolvedValueOnce({ url: "https://billing.stripe.test/portal_gf" });
+    const user = makeUser({
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      billing: {
+        enabled: true,
+        status: "grandfathered",
+        canManage: true,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        price: null,
+      },
+    });
+
+    renderPlan(user);
+
+    expect(screen.getByText("Free for early members")).toBeInTheDocument();
+    expect(screen.getByText(/paid subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/cancel/i)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Manage subscription" })
+    );
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith("/api/billing/portal", {
+        method: "POST",
+        body: {},
+      });
+    });
+    expect(redirectSpy).toHaveBeenCalledWith("https://billing.stripe.test/portal_gf");
+  });
+
   it("handles ?billing=canceled return state", () => {
     renderPlan(makeUser(), "/account?billing=canceled");
 
