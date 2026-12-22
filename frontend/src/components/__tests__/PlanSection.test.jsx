@@ -111,6 +111,14 @@ describe("PlanSection", () => {
     });
     expect(redirectSpy).toHaveBeenCalledWith("https://checkout.stripe.test/session_1");
     expect(upgradeButton).toBeDisabled();
+
+    // Back from the payment page, restored from the back/forward cache.
+    const restored = new Event("pageshow");
+    restored.persisted = true;
+    act(() => {
+      window.dispatchEvent(restored);
+    });
+    expect(upgradeButton).not.toBeDisabled();
   });
 
   it("renders Plus active with renewal date and opens portal on Manage subscription", async () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { useToast } from "@chakra-ui/react";
 
@@ -16,6 +16,18 @@ function useBillingRedirectMutation(endpoint, errorTitle) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [isRedirecting, setIsRedirecting] = useState(false);
+
+  // Going Back from the payment page can restore this page from the browser's
+  // back/forward cache with its state intact, so the button would stay busy.
+  useEffect(() => {
+    const handlePageShow = (event) => {
+      if (event.persisted) {
+        setIsRedirecting(false);
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
 
   const mutation = useMutation(
     () =>
