@@ -4,10 +4,10 @@
 or undoing a bad release.
 
 **Needs:** GitHub access, AWS CLI, `jq`. Verification is read-only. A merge
-to `main`, a manual deployment and a rollback all **change production** and
-need the owner's approval. The only exception is the standing one for backend
-5xx and frontend bug fixes in rule 1 of [the operations guide](../README.md);
-it does not cover latency mitigations.
+to `main`, a manual deployment and a rollback all **change production**. Rule 1
+of [the operations guide](../README.md) says which of them are authorized in
+advance (proven bug fixes and rollbacks of a bad release) and which need the
+owner's approval.
 
 ## How a release happens
 

@@ -18,10 +18,11 @@ Three rules for all of them:
 - **Tell the owner as soon as you confirm that users are affected:** what is
   failing, since when, and what you are checking next. Do not wait for the
   cause.
-- **Ask the owner before changing production.** That covers rollbacks,
-  restarts, settings, capacity, merges and every latency mitigation. The one
-  standing exception is a backend 5xx or frontend bug fix that follows
-  [step 4](#4-fix-review-merge-verify) below.
+- **Act on ordinary problems, then tell the owner.** Merging a proven bug fix,
+  rolling back a bad release and restarting a stuck app do not wait for
+  approval. Tell the owner about every production change you make. Ask first
+  for risky actions, such as anything on the database, capacity or settings
+  ([rule 1](../README.md#rules-for-agents)).
 - **Keep user data out of chats and pull requests.** Share counts, routes and
   times, not log lines, request IDs or user IDs
   ([privacy rules](cloudwatch-logs.md#privacy)).
@@ -108,23 +109,26 @@ If the failures began with a release, compare it with the one before:
 
 If possible, turn what the trace shows into a failing test, with made-up
 data. [Debugging](debugging.md#2-reproduce-it-locally) has the setup and the
-commands. If you cannot reproduce it, say so and record what you tried.
+commands. If you cannot reproduce it, say so and record what you tried. The
+fix then needs the owner's approval before it is merged.
 
 ### 4. Fix, review, merge, verify
 
 1. The Engineer develops the fix and opens a pull request
-   ([Debugging](debugging.md#3-develop-the-fix), steps 3 to 5).
+   ([Debugging](debugging.md#3-develop-the-fix), steps 3 to 5). It shows how
+   the issue was reproduced and that the fix works: the same test or steps
+   fail before it and pass after it.
 2. The Engineer asks the Reviewer, who did not write it, to review it.
 3. When the Reviewer gives GREEN and CI has passed, the Engineer merges that
    exact revision, after going through
    [Before merging](deploy-and-rollback.md#before-merging). A new commit needs
-   a new GREEN.
-4. The Engineer asks the Operator to confirm that the fix is deployed and the error has
-   stopped ([Verify a release](deploy-and-rollback.md#verify-a-release)).
+   a new GREEN. Tell the owner; do not wait for an answer.
+4. The Engineer asks the Operator to confirm that the fix is deployed and the
+   error has stopped ([Verify a release](deploy-and-rollback.md#verify-a-release)).
 
-If users are failing right now and the cause is a new release, propose a
-[rollback](deploy-and-rollback.md#roll-back) to the owner while the fix is
-being made.
+If users are failing right now and the cause is a new release, the Operator
+[rolls it back](deploy-and-rollback.md#roll-back) while the fix is being made,
+and tells the owner.
 
 ## Backend high latency
 
@@ -205,12 +209,20 @@ cannot say which step was slow. Then compare:
 
 Say when the source is an inference and not something the trace shows.
 
-### 4. Propose a mitigation
+### 4. Tell the owner, then act or ask
 
-If it is ongoing, write the owner a short proposal: the impact, the likely
-source and how sure you are, the change you suggest, and its risk. **Wait for
-the owner's answer before acting**, including before merging a code change. If
-it has stopped, report what you found and leave production alone.
+High latency usually comes from a dependency, and often there is little to do
+but wait. Tell the owner the impact, the likely source and how sure you are.
+Then:
+
+- **A dependency is slow:** report it and keep watching.
+- **A bug in our code:** follow
+  [step 4 of Backend 5xx](#4-fix-review-merge-verify).
+- **The database or server is overloaded:** this may need a risky action, such
+  as adding a MongoDB node. Write a short proposal with the change and its
+  risk, and **wait for the owner's approval**.
+
+If it has stopped, report what you found and leave production alone.
 
 ## Frontend bug
 

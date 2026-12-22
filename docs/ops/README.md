@@ -21,25 +21,33 @@ steps you can always run, changes that need approval, and how to verify.
 
 ## Rules for agents
 
-1. **Read with care, change only with approval.** The read-only checks in
+1. **Read with care, change only as authorized.** The read-only checks in
    these runbooks and public HTTP GETs are fine at any time. Other
    read-only calls are fine too, except any that return credentials, keys
    or passwords (instance access details, key pair downloads, bucket access
    keys): never call those. Every command marked **Changes production**
-   needs the owner's approval for that specific action, each time. A merge
-   to `main` is a production deploy and needs the same approval, with the
-   one exception below. Downloading a backup archive needs approval as well;
+   needs the owner's approval for that specific action, each time, unless it
+   is listed below as authorized in advance. A merge to `main` is a
+   production deploy and follows the same rule. Downloading a backup archive needs approval as well;
    it holds every user's data.
 
-   **Standing exception for bug fixes.** The owner has authorized in advance
-   the fixes made under two flows in [Incident
-   response](runbooks/incident-response.md): backend 5xx and frontend bug.
-   The Engineer opens the pull request and, once the Reviewer, who did not
-   write it, has given GREEN on that exact revision and CI has passed, merges
-   that revision. The Operator then verifies the release. A new commit needs
-   a new GREEN. Everything else keeps the rule above. In particular, a
-   latency mitigation always needs the owner's explicit approval before any
-   action, even when it is a code fix.
+   **Authorized in advance.** In response to an operational issue, do these
+   without waiting for the owner, and tell the owner each time what you
+   changed and why:
+
+   - **Merge a bug fix** once the issue has been reproduced, the fix has been
+     shown to work (the same test or steps fail before it and pass after it),
+     the Reviewer, who did not write it, has given GREEN on that exact
+     revision, and CI has passed. The Engineer merges and the Operator
+     verifies the release. This includes a latency problem that is a bug in
+     our code.
+   - **Roll back** a bad release, or **restart the app** when its container is
+     stuck, as the runbooks describe.
+
+   **Still ask first** for anything riskier: the database (adding a node,
+   starting, rebooting, resizing or restoring it), capacity, settings and
+   secrets, DNS and certificates, and a fix for an issue you could not
+   reproduce. When unsure whether an action is risky, ask.
 2. **This repository is public.** Never commit or paste secret values,
    connection strings, access keys, the AWS account ID, IP addresses, bucket
    names, origin hostnames, raw logs or user data. Look identifiers up with

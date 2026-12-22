@@ -70,8 +70,7 @@ marketing site lives in `splash/`. Paths in this file are root-relative.
 - This repository is public. Never commit signing material, account details,
   local Xcode settings or screenshots containing private data. Use synthetic
   fixtures. Do not push or release without approval,
-  except for the backend 5xx and frontend bug fixes described under
-  "Operations".
+  except for the bug fixes described under "Operations".
 
 CircleCI checks the full available change range in `.circleci/web-scope.sh`.
 Only iOS, the extension and known documentation paths bypass the web
@@ -101,10 +100,10 @@ backend 5xx, backend high latency or frontend bug.
 
 In short: the read-only checks listed there are fine at any time; never
 call an operation that returns credentials; anything that changes
-production needs the owner's approval for that action, except that the
-Engineer may merge a backend 5xx or frontend bug fix at the exact revision the
-Reviewer gave GREEN, once CI has passed (a latency mitigation always needs the
-owner's explicit approval first); never print
+production needs the owner's approval for that action, except the ones rule 1
+of that guide authorizes in advance: merging a bug fix that was reproduced,
+shown to work, given GREEN by the Reviewer and passed by CI, rolling back a bad
+release, and restarting a stuck app (tell the owner each time); never print
 deployment JSON, secrets, raw logs or account identifiers, and never commit
 them; report security findings to the owner privately. Keep those files
 current when infrastructure changes.
