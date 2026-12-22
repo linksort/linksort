@@ -15,7 +15,7 @@ full_bin = "./tmp/main"
 # Watch these filename extensions.
 include_ext = ["go", "tpl", "tmpl", "html"]
 # Ignore these filename extensions or directories.
-exclude_dir = ["tmp", "vendor", ".git", "frontend", "splash", "build", "assets"]
+exclude_dir = ["tmp", "vendor", ".git", "frontend", "splash", "ios", "ext", "build", "assets"]
 # Watch these directories if you specified.
 include_dir = []
 # Exclude files.

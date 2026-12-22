@@ -9,12 +9,14 @@
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/@fontsource/inter@4.1.0/latin.css"
     />
+    {{if not .NoAnalytics}}
     <script
       async
       defer
       data-domain="linksort.com"
       src="https://plausible.io/js/plausible.js"
     ></script>
+    {{end}}
     <style>
       html {
         font-size: 10px;

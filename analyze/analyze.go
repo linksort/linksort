@@ -162,7 +162,11 @@ func (c *Client) Close() error {
 func (c *Client) GatherCorpus(ctx context.Context, url string) (*Response, error) {
 	if !c.providersSet {
 		if c.diffbotToken != "" {
-			return c.diffbot(ctx, url)
+			done := log.Step(ctx, "content provider diffbot")
+			res, err := c.diffbot(ctx, url)
+			done(err)
+
+			return res, err
 		}
 
 		return &Response{URL: url, Original: url}, nil
@@ -185,7 +189,10 @@ func (c *Client) GatherCorpus(ctx context.Context, url string) (*Response, error
 
 	var errs []error
 	for _, p := range c.providers {
+		done := log.Step(ctx, "content provider "+p.Name())
 		page, err := p.Extract(ctx, url)
+		done(err)
+
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -269,8 +276,8 @@ func needsProvider(pageURL, rawhtml string, status int, contentType string) (*Pa
 		return nil, fmt.Sprintf("status %d", status)
 	}
 	if !isHTMLContentType(contentType) {
-		mt, _, _ := mime.ParseMediaType(contentType)
-		return nil, fmt.Sprintf("not a web page (%s)", getNonZeroString(mt, contentType))
+		// The reason is logged, so it does not quote the page's header.
+		return nil, "not a web page"
 	}
 
 	page, err := PageFromHTML(pageURL, rawhtml)
@@ -324,8 +331,8 @@ func (c *Client) Summarize(ctx context.Context, text string) (string, error) {
 func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 	rlog := log.FromContext(ctx)
 	// We use a new context here because we don't want to cancel the request if the
-	// context is cancelled.
-	nctx := context.Background()
+	// context is cancelled. It keeps the request's logger.
+	nctx := log.Detach(ctx)
 
 	urlobj, err := url.Parse(req.URL)
 	if err != nil {
@@ -349,9 +356,14 @@ func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 	ld = mergeRequest(req, urlobj, ld)
 
 	if !req.SkipClassify {
+		done := log.Step(nctx, "classification")
 		ld, err = c.classifer.Classify(nctx, ld)
 		if err != nil && !errors.Is(err, errTooFewTokens) {
+			done(err)
 			rlog.Printf("failed to classify text: %v", err)
+		} else {
+			// Too little text to classify is an answer, not a failure.
+			done(nil)
 		}
 	}
 
@@ -392,7 +404,15 @@ func (c *Client) extract(ctx context.Context, rlog log.Printer, inputURL *url.UR
 			iframelyErr = errNoIframelyResult
 			return
 		}
+
+		done := log.Step(ctx, "iframely")
 		iframelyRes, iframelyErr = c.iframely(ctx, inputURL.String())
+		if errors.Is(iframelyErr, errNoIframelyResult) {
+			// iFramely answered that it has nothing for this page.
+			done(nil)
+		} else {
+			done(iframelyErr)
+		}
 	}()
 
 	wg.Wait()
@@ -431,7 +451,10 @@ func (c *Client) simpleExtract(ctx context.Context, inputURL string) (*Response,
 		return nil, fmt.Errorf("failed to do http request: %w", err)
 	}
 
+	done := log.Step(ctx, "page parsing")
 	page, err := PageFromHTML(inputURL, rawhtml)
+	done(err)
+
 	if err != nil {
 		return nil, err
 	}
@@ -552,7 +575,10 @@ func (c *Client) handleTwitter(ctx context.Context, link, original string, ld *R
 	return ld, nil
 }
 
-func (c *Client) doSimpleHTTPJSONRequest(ctx context.Context, url string) (map[string]interface{}, error) {
+func (c *Client) doSimpleHTTPJSONRequest(ctx context.Context, url string) (_ map[string]interface{}, err error) {
+	done := log.Step(ctx, "oembed lookup")
+	defer func() { done(err) }()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create http request: %w", err)
@@ -581,8 +607,12 @@ func (c *Client) doSimpleHTTPJSONRequest(ctx context.Context, url string) (map[s
 }
 
 // doSimpleHTTPHTMLRequest fetches a page and returns at most maxPageBytes of
-// its body, with its status code and content type.
-func (c *Client) doSimpleHTTPHTMLRequest(ctx context.Context, url string) (string, int, string, error) {
+// its body, with its status code and content type. The "page fetch" step
+// that it logs ends when the body has been read.
+func (c *Client) doSimpleHTTPHTMLRequest(ctx context.Context, url string) (_ string, _ int, _ string, err error) {
+	done := log.Step(ctx, "page fetch")
+	defer func() { done(err) }()
+
 	httpreq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", 0, "", fmt.Errorf("failed to create request: %w", err)

@@ -1,0 +1,35 @@
+# Xcode
+*.xcuserstate
+xcuserdata/
+*.xcuserdatad/
+*.xcodeproj/xcshareddata/xcodecloud/
+*.xcarchive/
+*.xcresult/
+DerivedData/
+build/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# macOS
+.DS_Store
+
+# Don't commit tokens or secrets
+*.pem
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.provisionprofile
+.env.*
+Config.plist
+
+# Generated artifacts
+screenshots/

@@ -64,8 +64,8 @@ func (l *Link) CreateLink(
 	var user *model.User
 
 	// We use a new context here so that this operation isn't cancelled if the
-	// request is cancelled.
-	err = l.Transactor.DoInTransaction(context.Background(), func(sessCtx context.Context) error {
+	// request is cancelled. It keeps the request's logger.
+	err = l.Transactor.DoInTransaction(log.Detach(ctx), func(sessCtx context.Context) error {
 		innerOp := errors.Opf("%s.innerTxn", op)
 
 		user, err = l.UserStore.GetUserByEmail(sessCtx, u.Email)
@@ -114,16 +114,21 @@ func (l *Link) CreateLink(
 		Favicon:     link.Favicon,
 		Site:        link.Site,
 	}
+	// The response does not wait for what follows, which logs with the
+	// request's ID.
+	bg := log.Background(ctx)
 	go func() {
-		res, err := l.Analyzer.GatherCorpus(context.Background(), linkURL)
+		rlog := log.FromContext(bg)
+
+		res, err := l.Analyzer.GatherCorpus(bg, linkURL)
 		if err != nil {
-			log.Printf("async corpus gathering failed for link %s: %v", linkID, err)
+			rlog.Printf("async corpus gathering failed for link %s: %v", linkID, err)
 			return
 		}
 
 		if res.Corpus != "" {
-			if err := l.Store.UpdateLinkCorpus(context.Background(), linkID, res.Corpus, res.IsArticle); err != nil {
-				log.Printf("async corpus update failed for link %s: %v", linkID, err)
+			if err := l.Store.UpdateLinkCorpus(bg, linkID, res.Corpus, res.IsArticle); err != nil {
+				rlog.Printf("async corpus update failed for link %s: %v", linkID, err)
 			}
 		}
 
@@ -137,8 +142,8 @@ func (l *Link) CreateLink(
 				Favicon:     res.Favicon,
 				Site:        res.Site,
 			}
-			if err := l.Store.RefreshLinkDetails(context.Background(), linkID, saved, fresh); err != nil {
-				log.Printf("async details update failed for link %s: %v", linkID, err)
+			if err := l.Store.RefreshLinkDetails(bg, linkID, saved, fresh); err != nil {
+				rlog.Printf("async details update failed for link %s: %v", linkID, err)
 			}
 		}
 	}()
@@ -344,7 +349,10 @@ func (l *Link) SummarizeLink(ctx context.Context, u *model.User, id string) (*mo
 	}
 
 	log.FromContext(ctx).Printf("generating link summary (isArticle=%t, corpusBytes=%d)", link.IsArticle, len(link.Corpus))
+	done := log.Step(ctx, "summary model call")
 	summary, err := l.Analyzer.Summarize(ctx, link.Corpus)
+	done(err)
+
 	if err != nil {
 		return nil, errors.E(op, err)
 	}
