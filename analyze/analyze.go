@@ -724,16 +724,23 @@ func getOpenGraphImageURL(images []*opengraph.Image) string {
 	return ""
 }
 
+// Places an article element can sit without being what the page is about:
+// sidebars, navigation, the footer, and anything the page does not show.
+const notContentSelector = `aside, nav, footer, template, [hidden], [aria-hidden="true"], ` +
+	`[role="complementary"], [role="navigation"], [role="contentinfo"], ` +
+	`[style*="display:none"], [style*="display: none"]`
+
+const mainRegionSelector = `main, [role="main"]`
+
 // applyReadability returns the main content of a page as HTML, or "" when
 // the page is too small to have any.
 //
-// A page whose only article element sits outside its sidebars, navigation
-// and footer has said where its content is. That element is extracted on
-// its own as well, and its result is kept when it holds more text than the
-// one from the whole page. This matters for short posts made of lists: the
-// library scores paragraphs only, so the post can lose to a teaser or the
-// footer, and when those score the same the library picks among them in
-// map order, which differs from one run to the next.
+// When the whole page yields too little text to keep, and the page marks
+// one article as its content, that article is extracted on its own as well
+// and its result is kept if it holds more text. This matters for short
+// posts made of lists: the library scores paragraphs only, so the post can
+// lose to a teaser or the footer, and when those score the same the library
+// picks among them in map order, which differs from one run to the next.
 func applyReadability(body string) string {
 	if len(body) < 4096 {
 		return ""
@@ -754,8 +761,8 @@ func applyReadability(body string) string {
 
 	content := readableContent(cleanedHtml)
 
-	article := d.Find("article")
-	if article.Length() != 1 || article.Closest("aside, nav, footer").Length() > 0 {
+	article := soleArticle(d)
+	if article == nil || TextLength(content) >= minLocalTextLength {
 		return content
 	}
 
@@ -769,6 +776,23 @@ func applyReadability(body string) string {
 	}
 
 	return content
+}
+
+// soleArticle returns the page's only article element when the markup
+// presents it as the content: shown, outside the sidebars, navigation and
+// footer, and inside the main region if the page has one. It returns nil
+// otherwise.
+func soleArticle(d *goquery.Document) *goquery.Selection {
+	article := d.Find("article")
+	if article.Length() != 1 || article.Closest(notContentSelector).Length() > 0 {
+		return nil
+	}
+
+	if d.Find(mainRegionSelector).Length() > 0 && article.Closest(mainRegionSelector).Length() == 0 {
+		return nil
+	}
+
+	return article
 }
 
 // readableContent runs Readability over an HTML document or fragment and
