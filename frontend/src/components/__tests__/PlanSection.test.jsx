@@ -98,9 +98,10 @@ describe("PlanSection", () => {
     expect(screen.getByText("Free")).toBeInTheDocument();
     expect(screen.getByText("$7/month")).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
-    );
+    const upgradeButton = screen.getByRole("button", {
+      name: `Upgrade to ${PLUS_PLAN_NAME}`,
+    });
+    fireEvent.click(upgradeButton);
 
     await waitFor(() => {
       expect(apiFetch).toHaveBeenCalledWith("/api/billing/checkout", {
@@ -109,6 +110,7 @@ describe("PlanSection", () => {
       });
     });
     expect(redirectSpy).toHaveBeenCalledWith("https://checkout.stripe.test/session_1");
+    expect(upgradeButton).toBeDisabled();
   });
 
   it("renders Plus active with renewal date and opens portal on Manage subscription", async () => {
@@ -271,7 +273,7 @@ describe("PlanSection", () => {
   it("handles ?billing=canceled return state", () => {
     renderPlan(makeUser(), "/account?billing=canceled");
 
-    expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+    expect(screen.getByRole("status")).toHaveTextContent(
       /Checkout was canceled/i
     );
   });
@@ -297,7 +299,7 @@ describe("PlanSection", () => {
 
       renderPlan(makeUser(), "/account?billing=success");
 
-      expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+      expect(screen.getByRole("status")).toHaveTextContent(
         /Confirming your Linksort Plus subscription/i
       );
       expect(
@@ -347,7 +349,7 @@ describe("PlanSection", () => {
           await Promise.resolve();
         });
       }
-      expect(screen.getByTestId("billing-return-notice")).toHaveTextContent(
+      expect(screen.getByRole("status")).toHaveTextContent(
         /Confirming your Linksort Plus subscription/i
       );
       expect(

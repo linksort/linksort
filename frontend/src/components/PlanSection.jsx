@@ -153,6 +153,7 @@ export default function PlanSection({
           borderRadius="lg"
           px={4}
           py={3}
+          role="status"
           data-testid="billing-return-notice"
         >
           <Text fontSize="sm" color="gray.800">
@@ -179,6 +180,7 @@ export default function PlanSection({
           borderRadius="lg"
           px={4}
           py={3}
+          role="status"
           data-testid="billing-return-notice"
         >
           {isConfirmedPlus ? (

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { useToast } from "@chakra-ui/react";
 
@@ -11,31 +12,32 @@ export const billingNavigation = {
   },
 };
 
-export function useStartCheckout() {
+function useBillingRedirectMutation(endpoint, errorTitle) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
-  return useMutation(
+  const mutation = useMutation(
     () =>
-      apiFetch("/api/billing/checkout", {
+      apiFetch(endpoint, {
         method: "POST",
         body: {},
       }),
     {
       onSuccess: (data) => {
         if (data?.url) {
+          setIsRedirecting(true);
           billingNavigation.redirect(data.url);
         }
       },
       onError: (error) => {
+        setIsRedirecting(false);
         if (error?.status === 409) {
           queryClient.invalidateQueries("user");
         }
         toast({
           title:
-            error?.status === 409
-              ? "Your plan status changed"
-              : "Could not start checkout",
+            error?.status === 409 ? "Your plan status changed" : errorTitle,
           description: error?.message || "Please try again in a moment.",
           status: error?.status === 409 ? "info" : "error",
           duration: 6000,
@@ -44,39 +46,23 @@ export function useStartCheckout() {
       },
     }
   );
+
+  return {
+    ...mutation,
+    isLoading: mutation.isLoading || isRedirecting,
+  };
+}
+
+export function useStartCheckout() {
+  return useBillingRedirectMutation(
+    "/api/billing/checkout",
+    "Could not start checkout"
+  );
 }
 
 export function useOpenBillingPortal() {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-
-  return useMutation(
-    () =>
-      apiFetch("/api/billing/portal", {
-        method: "POST",
-        body: {},
-      }),
-    {
-      onSuccess: (data) => {
-        if (data?.url) {
-          billingNavigation.redirect(data.url);
-        }
-      },
-      onError: (error) => {
-        if (error?.status === 409) {
-          queryClient.invalidateQueries("user");
-        }
-        toast({
-          title:
-            error?.status === 409
-              ? "Your plan status changed"
-              : "Could not open billing portal",
-          description: error?.message || "Please try again in a moment.",
-          status: error?.status === 409 ? "info" : "error",
-          duration: 6000,
-          isClosable: true,
-        });
-      },
-    }
+  return useBillingRedirectMutation(
+    "/api/billing/portal",
+    "Could not open billing portal"
   );
 }
