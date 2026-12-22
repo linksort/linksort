@@ -21,6 +21,8 @@ step. The ones that matter most:
 
 - Read-only checks are fine. Anything marked "Changes production", and any
   merge to `main`, needs the owner's approval for that action, each time.
+  The one exception: a production bug fix may be merged once the Reviewer
+  has cleared that revision and CI is green.
 - Never print deployment JSON, secrets, raw logs or user data, and never
   call an operation that returns credentials.
 - The repository is public. Report security findings to the owner
@@ -30,13 +32,14 @@ step. The ones that matter most:
 
 Paths below are relative to the repository root.
 
-Follow the standard debugging order:
+Start with the matching flow in `docs/ops/runbooks/incident-response.md`
+(backend 5xx, backend high latency or frontend bug) to find the impact and the
+trace. Then:
 
-1. Read logs in CloudWatch (`docs/ops/runbooks/cloudwatch-logs.md`).
-2. Reproduce locally.
-3. Develop the fix.
-4. Test end to end.
-5. Cut a pull request.
+1. Reproduce locally.
+2. Develop the fix.
+3. Test end to end.
+4. Open a pull request and ask the Reviewer to review it.
 
 Read and follow `docs/ops/runbooks/debugging.md` as the single source of
 truth for each step, and read `docs/ops/topology.md` and

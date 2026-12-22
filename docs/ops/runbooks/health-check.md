@@ -81,10 +81,10 @@ gh api repos/linksort/linksort/commits/main/status \
 
 | Check | Healthy | If not |
 | --- | --- | --- |
-| 1 | 200, 401, 401 | [Incident response](incident-response.md) |
+| 1 | 200, 401, 401 | [Site down](site-down.md) |
 | 2 | `RUNNING`, current `ACTIVE`, next `null` | `next` present means a deploy is in flight: wait. `FAILED` latest deployment: see [Deploy and rollback](deploy-and-rollback.md) |
 | 3 | Image label equals the newest commit on `main` whose pipeline was not skipped | Pushes that only touch excluded paths, and `[skip ci]` pushes, do not deploy, so a difference can be correct. Check with `git log` which commits since the deployed one changed server or web code |
-| 4 | `running`, add-on `Enabled`, 0 failed checks | [Incident response](incident-response.md), database section |
+| 4 | `running`, add-on `Enabled`, 0 failed checks | [Site down](site-down.md) |
 | 5 | Newest archive and snapshot are less than 26 hours old; archive size close to the previous day's | [Database, backups and restore](database-backup-restore.md) |
 | 6 | `ISSUED`, renewal `SUCCESS` | [DNS, TLS and email](dns-tls-email.md) |
 | 7 | `Deployed`, enabled | Same |

@@ -1,10 +1,10 @@
 ---
 name: linksort-incident-response
 description: >-
-  Triage and mitigate a Linksort production outage, slowdown, error spike,
-  failed health check, or suspected security incident. Use when linksort.com
-  is down, returning 5xx errors, slow, failing API or AI requests, or
-  showing signs of unauthorized changes.
+  Handle a Linksort production problem: backend 5xx errors, backend high
+  latency, a frontend bug, an outage, or a suspected security incident. Use
+  when linksort.com is down, returning 5xx errors, slow, misbehaving, failing
+  API or AI requests, or showing signs of unauthorized changes.
 ---
 
 # Linksort incident response
@@ -21,6 +21,8 @@ step. The ones that matter most:
 
 - Read-only checks are fine. Anything marked "Changes production", and any
   merge to `main`, needs the owner's approval for that action, each time.
+  The one exception: a production bug fix may be merged once the Reviewer
+  has cleared that revision and CI is green.
 - Never print deployment JSON, secrets, raw logs or user data, and never
   call an operation that returns credentials.
 - The repository is public. Report security findings to the owner
@@ -32,12 +34,12 @@ Paths below are relative to the repository root.
 
 1. Read and follow `docs/ops/runbooks/incident-response.md` as the single
    source of truth.
-2. Start with the saved CloudWatch Logs queries ("High-severity first look"
-   in `docs/ops/runbooks/cloudwatch-logs.md`). They show when the problem
-   started, how big it is and whether anything is still being served.
+2. Pick the flow that matches: backend 5xx, backend high latency or frontend
+   bug. When the site does not answer at all, follow
+   `docs/ops/runbooks/site-down.md`.
 3. Read `docs/ops/topology.md` for production architecture context and
    `docs/ops/README.md` for access requirements and known gaps.
-4. When the cause is in the code, continue with
+4. For the coding steps (reproduce, fix, pull request), use
    `docs/ops/runbooks/debugging.md`.
 
 ## Report when done

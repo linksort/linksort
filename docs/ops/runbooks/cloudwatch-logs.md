@@ -23,7 +23,7 @@ queries, streams, retention or the log group without the owner's approval.
 - **Not in CloudWatch:** the "put logs" and "cleared log buffer"
   housekeeping lines, failures to ship logs, and panic stack traces. Those
   go only to the container output, which
-  [Incident response](incident-response.md) shows how to read.
+  [Site down](site-down.md#container-output) shows how to read.
 
 Every CloudWatch record is one JSON object. There are two kinds:
 
@@ -77,8 +77,8 @@ saved URLs or email addresses.
 - When you must read records, select only the fields you need (`display` or
   `fields`), never `@message`, and never `IP`, `UserAgent` or the full `URL`
   unless that field is the question.
-- Three queries below print `message` text, cut to a fixed length: one
-  request, alarm lines and application lines outside requests. Run them for
+- `lsq_trace` and two queries below (alarm lines, application lines outside
+  requests) print `message` text, cut to a fixed length. Run them for
   the request or window you are investigating, not across the board.
 - What a query prints stays in your shell and your private notes. Never
   paste records, messages, request IDs or user IDs into a pull request,
@@ -86,15 +86,21 @@ saved URLs or email addresses.
   14:05 and 14:20 UTC, all from `controller.CreateLink`, release
   `0123abcd`."
 
-## Run a saved query by name
+## Query helpers
 
-Paste these two functions into your shell. `lsq` looks the saved query up
-by name each time, so it follows edits made in the console. `lsq_run` takes
-any query text. Both take an optional start and end in any form GNU `date
--d` accepts and default to the last three hours. They print a table on
-standard output, and the row count and scan size on standard error. They
-return non-zero when the name is unknown, a call fails or the query has not
-finished in three minutes.
+Load these three functions into your shell from the repository root:
+
+```bash
+source <(sed -n '/^# lsq_run /,/^```$/{/^```$/!p;}' docs/ops/runbooks/cloudwatch-logs.md)
+```
+
+`lsq` looks the saved query up by name each time, so it follows edits made in
+the console. `lsq_run` takes any query text. `lsq_trace` prints every event of
+one request with its timing. All take an optional start and end in any form
+GNU `date -d` accepts and default to the last three hours (seven days for
+`lsq_trace`). They print a table on standard output, and the row count and scan
+size on standard error. They return non-zero when the name is unknown, a call
+fails or the query has not finished in three minutes.
 
 ```bash
 # lsq_run '<query text>' [start] [end]   (GNU date strings, default last 3 hours)
@@ -116,7 +122,7 @@ lsq_run() {
       *) echo "query ended as $st" >&2; return 1 ;;
     esac
   done
-  jq -r '[.results[] | map(select(.field != "@ptr") | {key: .field, value})
+  jq -r '[.results[] | map(select(.field != "@ptr") | {key: .field, value: (.value | gsub("\\s*\n\\s*"; " "))})
       | from_entries] as $rows
     | (reduce ($rows[] | keys_unsorted[]) as $f ([];
         if index([$f]) then . else . + [$f] end)) as $h
@@ -137,6 +143,27 @@ lsq() {
   q=$(jq -r --arg n "$1" '.queryDefinitions[] | select(.name == $n) | .queryString' <<<"$defs")
   [ -n "$q" ] || { echo "no saved query named '$1'" >&2; return 1; }
   lsq_run "$q" "${2:-3 hours ago}" "${3:-now}"
+}
+
+# lsq_trace <RequestID> [start] [end]   (default last 7 days)
+# Every event of one request: ms since the request began, ms since the previous
+# event, then the event. The last row with a status is the end of the request.
+lsq_trace() {
+  [[ $1 =~ ^[a-z0-9]{20}$ ]] || { echo "not a request ID: '$1'" >&2; return 1; }
+  lsq_run "filter RequestID = \"$1\"
+| sort @timestamp asc, Status asc
+| display @timestamp, coalesce(Duration, \"-\") as ms, coalesce(Status, \"-\") as status,
+    coalesce(message, concat(Method, \" request ended\")) as event" "${2:-7 days ago}" "${3:-now}" |
+    awk 'NR == 1 { next }
+      { split($2, c, ":"); t[NR] = (c[1] * 3600 + c[2] * 60 + c[3]) * 1000
+        if (NR > 2 && t[NR] < t[2]) t[NR] += 86400000
+        if ($3 != "-") start = t[NR] - $3
+        status[NR] = $4; $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); event[NR] = substr($0, 1, 200) }
+      END { if (NR < 2) exit
+        if (start == "") { start = t[2]; print "no end record: offsets count from the first event" }
+        printf "%8s %8s  %-6s  %s\n", "at_ms", "gap_ms", "status", "event"
+        for (i = 2; i <= NR; i++) {
+          printf "%8d %8d  %-6s  %s\n", t[i] - start, t[i] - (i > 2 ? t[i-1] : start), status[i], event[i] } }'
 }
 ```
 
@@ -196,47 +223,25 @@ Caveats:
 - The status queries match `Status` against a pattern such as `/5\d{2}/`,
   which works because every status has three digits.
 
-## High-severity first look
+## What normal looks like
 
-Run the three status queries and the two main duration queries over a
-window that starts well before the problem, so you can see what normal
-looked like:
+From the week before 2026-12-21:
 
-```bash
-for q in "5xx by 5min" "4xx by 5min" "2xx by 5min"; do
-  echo "== $q"; lsq "$q" "3 hours ago"
-done
-for q in "Average GET Duration by Hour" "Average Write Duration by Hour"; do
-  echo "== $q"; lsq "$q" "24 hours ago"
-done
-```
-
-Read them like this, using the week before 2026-12-21 as the baseline:
-
-- **`5xx by 5min`.** Normally empty: there were about 120 server errors in
-  90 days. Any bin with more than one or two is an incident. Go to "Errors
-  and panics" below.
-- **`2xx by 5min`.** Every five-minute bin had rows, with a median of about
-  6 and bursts into the hundreds. Missing bins mean a quiet spell, nothing
-  served or nothing logged; the newest bin can also be late by a few
-  seconds. Check the service with the [health check](health-check.md); if
-  the container is up and answering, the log sink may be failing, so read
-  the container log.
-- **`4xx by 5min`.** Bursty: mostly 404s from scanners, sometimes over a
-  thousand in five minutes. A burst alone is not an incident. A rise in 401
-  or 403 with users reporting sign-outs is; split it with "Client errors by
-  status" below.
-- **Durations.** Hourly GET means were usually under 15 ms. Write means
-  swing from a few milliseconds to several seconds because of assistant
-  chats. Confirm with the percentile query below before calling it slow.
-  The distribution stops waiting when the server sends nothing for 30
-  seconds, so an ordinary request over 30,000 ms most likely reached the
-  user as a 504 even if the record says 200. A streamed assistant reply can
-  run longer and still succeed.
+- **`5xx by 5min`** is normally empty: about 120 server errors in 90 days,
+  many of them bots. More than one or two in a bin is an incident.
+- **`2xx by 5min`** has rows in every bin, with a median of about 6. Missing
+  bins mean nothing was served or nothing was logged.
+- **`4xx by 5min`** is bursty, mostly 404s from scanners. A burst alone is not
+  an incident. A rise in 401 or 403 with users reporting sign-outs is.
+- **Durations** by route are in
+  [Incident response](incident-response.md#backend-high-latency).
 
 ## Drilling down
 
-Each query below was run on 2026-12-21. Set the window to the incident.
+The queries for failing requests, slow requests, customer impact and
+single-request traces are in [Incident response](incident-response.md). These
+cover other questions. Each was run on 2026-12-21. Set the window to the
+incident.
 
 **Errors and panics.** Requests that ended in 5xx, counted by the operation
 at the head of the last application message and by release.
@@ -261,37 +266,6 @@ Read the `op` and `has_message` columns together:
 | `(none)` | 1 | A message without a `package.Function:` operation in front: a recovered panic, an error from the front-end handler, or another line logged last. Read one of these requests, and look at the route with "Status by route", to tell which |
 | `(none)` | 0 | Nothing was logged for the request besides the access record |
 
-Then list the failing requests for one operation, newest first, to pick
-one to read:
-
-```bash
-lsq_run 'filter ispresent(RequestID)
-| stats max(Status) as status, latest(message) as last_message,
-    min(@timestamp) as t by RequestID
-| filter status >= 500 and last_message like /^handler\.CreateLink:/
-| display t, RequestID, status
-| sort t desc
-| limit 20' "24 hours ago"
-```
-
-For the `(none)` rows with a message, replace the second condition with
-`ispresent(last_message) and last_message not like /^[A-Za-z]+\.[A-Za-z]+:/`.
-
-**One request.** Everything logged for a `RequestID` from that list, from
-Sentry (the `RequestID=<id>` at the start of the error text) or from an
-`X-Request-Id` header. Read the application lines, the rows with a
-`message`: the last of them is the error chain or the panic value. The row
-with a `Status` is the access record and has no message; when both carry
-the same timestamp it can come last. Read, do not copy out.
-
-```bash
-RID='0123456789abcdefghij'
-[[ $RID =~ ^[a-z0-9]{20}$ ]] &&
-  lsq_run "filter RequestID = \"$RID\"
-| fields @timestamp, level, Method, Status, Duration, substr(message, 0, 160) as message
-| sort @timestamp asc" "7 days ago"
-```
-
 Lines logged at `error` or `fatal`, which come from `log.Alarm` and
 `log.Fatal` outside a request (start-up, shutdown):
 
@@ -308,17 +282,6 @@ lsq_run 'filter level in ["error", "fatal", "panic"]
 lsq_run 'filter ispresent(Status)
 | stats count() as n, pct(Duration, 50) as p50, pct(Duration, 95) as p95,
     max(Duration) as max by bin(5m)' "3 hours ago"
-```
-
-**Slowest requests**, with the first two segments of the path only. For a
-web app page such as `/links/<id>` the second segment is an ID:
-
-```bash
-lsq_run 'filter ispresent(Duration)
-| parse URL /^(?<route>\/[^\/?]*\/?[^\/?]*)/
-| sort Duration desc
-| display @timestamp, Method, Status, Duration, RequestID, route
-| limit 20' "24 hours ago"
 ```
 
 **Status by route.** Which part of the API is failing. IDs are cut off with
@@ -398,7 +361,7 @@ aws logs tail linksort-main --region us-east-1 --since 10m --format short |
 
 For the last few minutes before CloudWatch has them, or when CloudWatch
 itself is unavailable, use the container log commands in
-[Incident response](incident-response.md).
+[Site down](site-down.md#container-output).
 
 ## Changes that need approval
 
