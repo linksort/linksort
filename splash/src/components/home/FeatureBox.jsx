@@ -88,7 +88,7 @@ export default function FeatureBox() {
             demoHeight={{ base: "16rem", md: "20rem" }}
             colSpan={2}
             title="Graph view"
-            text="Explore relationships among your links and their topics with network graph view."
+            text="Explore relationships among your links and their topics with network graph view. Topics come from auto tags, so the graph fills in with Plus."
             chips={["Web", "iPhone", "iPad"]}
           />
           <FeatureTile
@@ -113,7 +113,7 @@ export default function FeatureBox() {
           <FeatureTile
             demo={<FoldersDemo />}
             title="Folders"
-            text="Sometimes you just need a good old folder. Make them yourself, or let the assistant propose them."
+            text="Sometimes you just need a good old folder. Make them yourself, or with Plus, let the assistant propose them."
             chips={["Manual", "Assistant"]}
           />
           {/* Row three at lg: open an article, read it, get the summary, jot a note. */}
