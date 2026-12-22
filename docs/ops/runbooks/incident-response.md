@@ -143,12 +143,17 @@ by design:
 lsq_run 'filter Duration > 1000
     and not (Method = "PUT" and URL like /^\/api\/conversations\//)
 | parse URL /^(?<route>\/[^\/?]{0,30}(\/[^\/?]{0,30})?)/
+| parse URL /^\/api\/links\/[^\/?]+(?<link_action>\/[a-z]+)/
 | stats count() as slow, count_distinct(UserID) as customers,
     max(Duration) as max_ms, min(@timestamp) as first_seen,
-    max(@timestamp) as last_seen by Method, route
+    max(@timestamp) as last_seen
+    by Method, route, coalesce(link_action, "-") as action
 | sort customers desc, slow desc
 | limit 20' "24 hours ago"
 ```
+
+`action` separates saving a link (`POST /api/links`, `-`) from summarizing one
+(`/summarize`), which waits for a model.
 
 The request IDs, slowest first:
 
@@ -178,7 +183,8 @@ Normal values, from the 30 days before 2026-12-22, in milliseconds:
 | --- | --- | --- | --- |
 | `GET /api/links` | 3 | 14 | Database only |
 | `GET /api/conversations` | 2 | 7 | Database only |
-| `POST /api/links` | 560 | 2,700 | Saving fetches the page being saved |
+| `POST /api/links` | 580 | 2,100 | Saving fetches the page being saved |
+| `POST /api/links/<id>/summarize` | 2,600 | 4,100 | Waits for the summary model |
 | `PUT /api/conversations/...` | 3,600 | 10,800 | Streams an assistant reply |
 
 The distribution gives up when the server sends nothing for 30 seconds, so a
@@ -199,7 +205,27 @@ time went: between the previous line and the one it is printed on. Several
 operations can run in that interval, so read the code between the two events
 before naming one as the cause.
 
-Many requests log nothing until they end, so the trace is a single line and
+Saving or summarizing a link logs a line as each step finishes, such as
+`page fetch took 850 ms (ok)`. The step began that long before its line, and
+steps can overlap, so compare the durations rather than adding them up. Ignore
+rows marked `[background]` and rows after `request ended`: the response did not
+wait for them ([step lines](cloudwatch-logs.md#how-the-server-logs)).
+
+To see which step is usually slow, across all requests:
+
+```bash
+lsq_run 'filter ispresent(Step) and !ispresent(Background)
+| stats count() as n, sum(Outcome != "ok") as not_ok,
+    pct(StepDuration, 50) as p50, pct(StepDuration, 95) as p95,
+    max(StepDuration) as max_ms by Step
+| sort p95 desc' "7 days ago"
+```
+
+`database <command>` steps are logged only from 100 ms, so their percentiles
+describe slow commands, not all of them.
+
+Other requests log nothing until they end unless a database command was slow,
+and neither did saves before 2026-12-22. The trace is then a single line and
 cannot say which step was slow. Then compare:
 
 - **One route is slow:** read its handler for calls that leave the process.

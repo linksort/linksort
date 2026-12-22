@@ -25,12 +25,28 @@ queries, streams, retention or the log group without the owner's approval.
   go only to the container output, which
   [Site down](site-down.md#container-output) shows how to read.
 
-Every CloudWatch record is one JSON object. There are two kinds:
+Every CloudWatch record is one JSON object. There are three kinds:
 
 | Kind | Fields | Level |
 | --- | --- | --- |
 | Request record, one per request | `Duration` (milliseconds), `IP`, `Method`, `RequestID`, `Size`, `Status`, `URL`, `UserAgent`, `level`, `time`; `UserID` when the request was authenticated; `MCPTool` for MCP tool calls | `info` |
 | Application line | `message`, `level`, `time`; `RequestID` and `UserID` when it was logged during a request | `debug` |
+| Step line, one per finished step, since release `edfc6b1` (2026-12-22 UTC) | `Step`, `StepDuration` (milliseconds), `Outcome` (`ok`, `error`, `timeout` or `canceled`), `message`, `level`, `time`; `RequestID` and `UserID` as above; `Background` when the response did not wait for it | `info` |
+
+The steps (`log/step.go`) are the slow parts of saving and summarizing a
+link: `page fetch`, `page parsing`, `iframely`, `classification`,
+`oembed lookup`, `content provider <name>`, `database transaction` and
+`summary model call`. Any request can also log `database <command>
+<collection>`, but only for a command that took 100 ms or more. A step line
+never says what went wrong or which address was called.
+
+- **Steps overlap.** `page fetch` and `iframely` run at the same time, and
+  `database transaction` contains the database commands inside it. Do not add
+  the durations up.
+- **`Background: true`** marks work that goes on after a link is saved, such as
+  gathering its text. The user does not wait for it. Its lines can come before
+  or after the request record, so leave them out when you ask why a response
+  was slow.
 
 How problems appear:
 
@@ -59,9 +75,8 @@ How problems appear:
 So to find errors, start from requests with `Status >= 500` and read the
 application lines with the same `RequestID`; filtering on `level` alone
 misses them. A request can log other lines before its error, so the error
-is in its last application line (a record with a `message`), not the
-first. The access record (the one with a `Status`) carries no message.
-Every response carries the ID in its
+is in its last line with a `message`, not the first. The access record (the
+one with a `Status`) carries no message. Every response carries the ID in its
 `X-Request-Id` header, which is how a user report or a local reproduction
 connects to a record.
 
@@ -147,19 +162,21 @@ lsq() {
 
 # lsq_trace <RequestID> [start] [end]   (default last 7 days)
 # Every event of one request: ms since the request began, ms since the previous
-# event, then the event. The last row with a status is the end of the request.
+# event, then the event. The row with a status is the end of the request. Rows
+# after it, and rows marked [background], are work the response did not wait for.
 lsq_trace() (
   set -o pipefail  # a failed query must not look like an empty trace
   [[ $1 =~ ^[a-z0-9]{20}$ ]] || { echo "not a request ID: '$1'" >&2; return 1; }
   lsq_run "filter RequestID = \"$1\"
 | sort @timestamp asc, Status asc
 | display @timestamp, coalesce(Duration, \"-\") as ms, coalesce(Status, \"-\") as status,
-    coalesce(message, concat(Method, \" request ended\")) as event" "${2:-7 days ago}" "${3:-now}" |
+    coalesce(Background, \"-\") as bg, coalesce(message, concat(Method, \" request ended\")) as event" "${2:-7 days ago}" "${3:-now}" |
     awk 'NR == 1 { next }
       { split($2, c, ":"); t[NR] = (c[1] * 3600 + c[2] * 60 + c[3]) * 1000
         if (NR > 2 && t[NR] < t[2]) t[NR] += 86400000
         if ($3 != "-") start = t[NR] - $3
-        status[NR] = $4; $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); event[NR] = substr($0, 1, 200) }
+        status[NR] = $4; bg = ($5 == "-" ? "" : "[background] ")
+        $1 = $2 = $3 = $4 = $5 = ""; sub(/^ +/, ""); event[NR] = bg substr($0, 1, 200) }
       END { if (NR < 2) exit
         if (start == "") { start = t[2]; print "no end record: offsets count from the first event" }
         printf "%8s %8s  %-6s  %s\n", "at_ms", "gap_ms", "status", "event"
@@ -339,8 +356,9 @@ lsq_run 'filter !ispresent(Status)
 | stats count() as n by level, ispresent(RequestID) as in_request' "7 days ago"
 ```
 
-Then read the ones outside requests (start-up, background link processing),
-which is where index migrations and extraction failures show up:
+Then read the ones outside requests (start-up), which is where index
+migrations show up. Before release `edfc6b1`, failures while gathering a saved
+link's text were logged here too; they now carry the request's ID:
 
 ```bash
 lsq_run 'filter !ispresent(Status) and !ispresent(RequestID)
