@@ -3,24 +3,12 @@ import { format, isValid, parseISO } from "date-fns";
 // Single source of truth for the paid plan display name.
 export const PLUS_PLAN_NAME = "Linksort Plus";
 
-const ZERO_DECIMAL_CURRENCIES = new Set([
-  "bif",
-  "clp",
-  "djf",
-  "gnf",
-  "jpy",
-  "kmf",
-  "krw",
-  "mga",
-  "pyg",
-  "rwf",
-  "ugx",
-  "vnd",
-  "vuv",
-  "xaf",
-  "xof",
-  "xpf",
-]);
+// Stripe's API uses 2-decimal minor units for most currencies, 0 for zero-decimal
+// currencies, and 3 for three-decimal currencies (BHD, JOD, KWD, OMR, TND).
+// A few currencies that Intl/CLDR reports as 0-decimal are still represented as
+// two-decimal values in Stripe charges and prices for backwards compatibility:
+// https://docs.stripe.com/currencies#special-cases
+const STRIPE_TWO_DECIMAL_OVERRIDES = new Set(["isk", "ugx", "huf"]);
 
 /**
  * Checks whether the user has access to a feature flag.
@@ -43,7 +31,7 @@ export function isUpgradeRequiredError(error) {
 }
 
 /**
- * Formats a Stripe-style price object `{ unitAmount, currency, interval }`.
+ * Formats a Stripe-style price object `{ unitAmount, currency, interval, intervalCount }`.
  * Never hard-codes a price; returns null when price data is absent.
  */
 export function formatPrice(price) {
@@ -52,25 +40,39 @@ export function formatPrice(price) {
   }
 
   const currency = String(price.currency).toUpperCase();
-  const isZeroDecimal = ZERO_DECIMAL_CURRENCIES.has(
-    String(price.currency).toLowerCase()
-  );
-  const majorAmount = isZeroDecimal ? price.unitAmount : price.unitAmount / 100;
-  const hasFraction = !isZeroDecimal && price.unitAmount % 100 !== 0;
 
   let formatted;
   try {
+    const baseFormatter = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    });
+    const resolvedDigits =
+      baseFormatter.resolvedOptions().maximumFractionDigits;
+    const minorUnitDigits = STRIPE_TWO_DECIMAL_OVERRIDES.has(
+      currency.toLowerCase()
+    )
+      ? 2
+      : resolvedDigits;
+    const divisor = 10 ** minorUnitDigits;
+    const majorAmount = price.unitAmount / divisor;
+    const hasFraction = minorUnitDigits > 0 && price.unitAmount % divisor !== 0;
+    const fractionDigits = hasFraction ? minorUnitDigits : 0;
+
     formatted = new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
-      minimumFractionDigits: hasFraction ? 2 : 0,
-      maximumFractionDigits: hasFraction ? 2 : 0,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
     }).format(majorAmount);
   } catch (e) {
-    formatted = `${majorAmount} ${currency}`;
+    formatted = `${price.unitAmount / 100} ${currency}`;
   }
 
   if (price.interval) {
+    if (typeof price.intervalCount === "number" && price.intervalCount > 1) {
+      return `${formatted} every ${price.intervalCount} ${price.interval}s`;
+    }
     return `${formatted}/${price.interval}`;
   }
   return formatted;

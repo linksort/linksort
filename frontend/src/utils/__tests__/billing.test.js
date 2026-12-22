@@ -75,10 +75,46 @@ describe("billing utils", () => {
       ).toBe("$48/year");
     });
 
-    it("handles zero-decimal currencies", () => {
+    it("handles intervalCount greater than 1", () => {
+      expect(
+        formatPrice({
+          unitAmount: 1500,
+          currency: "usd",
+          interval: "month",
+          intervalCount: 3,
+        })
+      ).toBe("$15 every 3 months");
+      expect(
+        formatPrice({
+          unitAmount: 500,
+          currency: "usd",
+          interval: "month",
+          intervalCount: 1,
+        })
+      ).toBe("$5/month");
+    });
+
+    it("handles zero-decimal, special-case, and three-decimal Stripe currencies", () => {
       expect(
         formatPrice({ unitAmount: 500, currency: "jpy", interval: "month" })
       ).toBe("¥500/month");
+      // Stripe special cases: two-decimal in the API despite 0-decimal in ISO/CLDR
+      expect(
+        formatPrice({ unitAmount: 500, currency: "ugx", interval: "month" })
+      ).toMatch(/^UGX\s5\/month$/);
+      expect(
+        formatPrice({ unitAmount: 500, currency: "isk", interval: "month" })
+      ).toMatch(/^ISK\s5\/month$/);
+      expect(
+        formatPrice({ unitAmount: 1045, currency: "huf", interval: "month" })
+      ).toMatch(/^HUF\s10\.45\/month$/);
+      // Three-decimal currencies
+      expect(
+        formatPrice({ unitAmount: 5000, currency: "kwd", interval: "month" })
+      ).toMatch(/^KWD\s5\/month$/);
+      expect(
+        formatPrice({ unitAmount: 5120, currency: "kwd", interval: "month" })
+      ).toMatch(/^KWD\s5\.120\/month$/);
     });
 
     it("returns null when price is missing or incomplete", () => {
