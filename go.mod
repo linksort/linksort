@@ -18,7 +18,7 @@ require (
 	github.com/icrowley/fake v0.0.0-20180203215853-4178557ae428
 	github.com/leodido/go-urn v1.2.1 // indirect
 	github.com/mailgun/mailgun-go/v3 v3.6.4
-	github.com/microcosm-cc/bluemonday v1.0.15
+	github.com/microcosm-cc/bluemonday v1.0.16
 	github.com/rs/zerolog v1.21.0
 	github.com/steinfletcher/apitest v1.5.5
 	github.com/steinfletcher/apitest-jsonpath v1.6.0
