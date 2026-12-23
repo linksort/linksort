@@ -13,6 +13,7 @@
       src="https://plausible.io/js/plausible.js"
     ></script>
     {{end}}
+    <meta name="color-scheme" content="light dark">
     <style>
       @font-face {
         font-family: "Inter";
@@ -302,6 +303,40 @@
 
       main {
         padding: 0 2.4rem;
+      }
+
+      /* Values from the web app's dark theme, frontend/src/theme/theme.js. */
+      @media (prefers-color-scheme: dark) {
+        body {
+          background-color: #161616;
+          color: #e6e6e6;
+        }
+
+        header svg path {
+          fill: #8fb3ff;
+        }
+
+        label input {
+          background-color: #161616;
+          border-color: #7a7a7a;
+          color: #e6e6e6;
+        }
+
+        label input:hover {
+          border-color: #a3a3a3;
+        }
+
+        label input:focus {
+          border-color: #e6e6e6;
+        }
+
+        .footer-text {
+          color: #b0b0b0;
+        }
+
+        .error {
+          color: #f2919f;
+        }
       }
     </style>
   </head>
