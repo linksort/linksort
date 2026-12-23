@@ -1,6 +1,6 @@
 import React from "react"
 import { graphql } from "gatsby"
-import GatsbyImage from "gatsby-image"
+import { GatsbyImage } from "gatsby-plugin-image"
 import { Box, Text, Heading, Container, Image, Button } from "@chakra-ui/react"
 import { Global } from "@emotion/react"
 
@@ -19,23 +19,17 @@ export const query = graphql`
       childImageSharp {
         # Specify the image processing specifications right in the query.
         # Makes it trivial to update as your page's design changes.
-        fluid(maxWidth: 1100) {
-          ...GatsbyImageSharpFluid
-        }
+        gatsbyImageData(width: 1100, placeholder: BLURRED, formats: [AUTO])
       }
     }
     iphoneDetail: file(relativePath: { eq: "devices/iphone-detail.png" }) {
       childImageSharp {
-        fluid(maxWidth: 600) {
-          ...GatsbyImageSharpFluid
-        }
+        gatsbyImageData(width: 600, placeholder: BLURRED, formats: [AUTO])
       }
     }
     iphoneCondensed: file(relativePath: { eq: "devices/iphone-condensed.png" }) {
       childImageSharp {
-        fluid(maxWidth: 600) {
-          ...GatsbyImageSharpFluid
-        }
+        gatsbyImageData(width: 600, placeholder: BLURRED, formats: [AUTO])
       }
     }
   }
@@ -104,7 +98,9 @@ export default function Index({ data, location }) {
           </Button>
           <Image
             as={GatsbyImage}
-            fluid={data.hero.childImageSharp.fluid}
+            image={data.hero.childImageSharp.gatsbyImageData}
+            alt=""
+            loading="eager"
             boxShadow="lg"
             borderRadius={10}
             maxWidth="60rem"
@@ -120,8 +116,8 @@ export default function Index({ data, location }) {
         <AssistantDemo />
         <MobileSection
           images={{
-            iphoneDetail: data.iphoneDetail.childImageSharp.fluid,
-            iphoneCondensed: data.iphoneCondensed.childImageSharp.fluid,
+            iphoneDetail: data.iphoneDetail.childImageSharp.gatsbyImageData,
+            iphoneCondensed: data.iphoneCondensed.childImageSharp.gatsbyImageData,
           }}
         />
         <McpSection />
