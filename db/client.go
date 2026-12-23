@@ -19,14 +19,22 @@ import (
 // field/weight spec changes.
 const LinkTextIndexName = "links_text"
 
+// LinkSearchIndexName is the name of the index from which a search reads what
+// it ranks by title, site and URL. See LinkStore.getSearchRows.
+const LinkSearchIndexName = "links_search_meta"
+
 // LinkTextIndexWeights is the field set and relative weights of the links
 // text index. MongoDB allows one text index per collection, so every
 // searchable field lives here. Fields the user wrote themselves (title,
 // note, highlight notes) outrank the extracted article body so a word in a
 // note surfaces its link before an incidental mention deep in a corpus.
 // Changing this map causes SetupIndexes to drop and rebuild the index at
-// startup. A separate effort is researching search quality; keep this
-// minimal until then.
+// startup.
+//
+// Text search is one part of a search. LinkStore.searchLinks puts links whose
+// title, site or URL match every word first, using the links_search_meta
+// index and rankLinks, and adds what this index finds after them. The weights
+// only order the links found here; tuning them did not improve results.
 var LinkTextIndexWeights = map[string]int32{
 	"title":            10,
 	"annotation":       6,
@@ -118,6 +126,24 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 		},
 		{
 			Keys: bson.D{primitive.E{Key: "isannotated", Value: 1}},
+		},
+		{
+			// Every search reads the title, site and URL of all of the
+			// user's links. This holds those and the common filters, so
+			// that it does not have to load the links and their article
+			// text.
+			Keys: bson.D{
+				primitive.E{Key: "userid", Value: 1},
+				primitive.E{Key: "createdat", Value: -1},
+				primitive.E{Key: "_id", Value: 1},
+				primitive.E{Key: "folderid", Value: 1},
+				primitive.E{Key: "isfavorite", Value: 1},
+				primitive.E{Key: "isannotated", Value: 1},
+				primitive.E{Key: "title", Value: 1},
+				primitive.E{Key: "site", Value: 1},
+				primitive.E{Key: "url", Value: 1},
+			},
+			Options: options.Index().SetName(LinkSearchIndexName),
 		},
 	})
 	if err != nil {
