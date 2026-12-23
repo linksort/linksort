@@ -345,6 +345,13 @@ export default function McpSection() {
                   </Flex>
                 </Flex>
               ))}
+              <Text fontSize="xs" color="gray.600">
+                Writing a new summary with{" "}
+                <Box as="span" fontFamily="mono" color="gray.800">
+                  summarize_link
+                </Box>{" "}
+                needs Linksort Plus.
+              </Text>
             </Stack>
           </Box>
         </Flex>

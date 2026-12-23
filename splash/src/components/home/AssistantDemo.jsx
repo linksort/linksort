@@ -199,9 +199,12 @@ export default function AssistantDemo() {
               When you return, Linksort's AI assistant looks at what you saved,
               notices what belongs together, and offers to file your links.
             </Text>
-            <Text fontSize={{ base: "md", md: "lg" }} color="gray.700" mb={6}>
+            <Text fontSize={{ base: "md", md: "lg" }} color="gray.700" mb={4}>
               Ask it anything else, too: summarize a long read, compare two
               articles, find that recipe from last month, or clean up a folder.
+            </Text>
+            <Text fontSize="sm" color="gray.600" mb={6}>
+              The assistant is part of Linksort Plus.
             </Text>
             <Button
               variant="link"
