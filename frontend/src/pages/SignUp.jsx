@@ -1,5 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useFormik } from "formik";
 import {
   Heading,
@@ -14,8 +14,10 @@ import {
 import FloatingPill from "../components/FloatingPill";
 import { suppressMutationErrors } from "../utils/mutations";
 import { useSignUp } from "../hooks/auth";
+import { getPlanSearch } from "../utils/billing";
 
 export default function SignUp() {
+  const search = getPlanSearch(useLocation().search);
   const mutation = useSignUp();
   const formik = useFormik({
     initialValues: {
@@ -83,7 +85,7 @@ export default function SignUp() {
         <FormErrorMessage>
           {mutation.error?.message || mutation.error?.email}
         </FormErrorMessage>
-        <FormHelperText>We'll never share your email.</FormHelperText>
+        <FormHelperText>We'll never sell your email.</FormHelperText>
       </FormControl>
 
       <FormControl
@@ -116,7 +118,12 @@ export default function SignUp() {
         Submit
       </Button>
 
-      <Button as={Link} variant="ghost" w="100%" to="/sign-in">
+      <Button
+        as={Link}
+        variant="ghost"
+        w="100%"
+        to={{ pathname: "/sign-in", search }}
+      >
         Already have an account? Sign in.
       </Button>
     </FloatingPill>

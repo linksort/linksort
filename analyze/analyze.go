@@ -45,6 +45,9 @@ type Request struct {
 	Image       string
 	Description string
 	Corpus      string
+	// SkipClassify skips automatic tagging, for users whose plan does not
+	// include it.
+	SkipClassify bool
 }
 
 type Response struct {
@@ -352,14 +355,16 @@ func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 
 	ld = mergeRequest(req, urlobj, ld)
 
-	done := log.Step(nctx, "classification")
-	ld, err = c.classifer.Classify(nctx, ld)
-	if err != nil && !errors.Is(err, errTooFewTokens) {
-		done(err)
-		rlog.Printf("failed to classify text: %v", err)
-	} else {
-		// Too little text to classify is an answer, not a failure.
-		done(nil)
+	if !req.SkipClassify {
+		done := log.Step(nctx, "classification")
+		ld, err = c.classifer.Classify(nctx, ld)
+		if err != nil && !errors.Is(err, errTooFewTokens) {
+			done(err)
+			rlog.Printf("failed to classify text: %v", err)
+		} else {
+			// Too little text to classify is an answer, not a failure.
+			done(nil)
+		}
 	}
 
 	// Use Twitter's and YouTube's oembed APIs which don't provide much info but which

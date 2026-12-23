@@ -1,5 +1,7 @@
 import React from "react"
 import { Phone } from "./Devices"
+import CheckGlyph from "./CheckGlyph"
+import { FADE } from "./fade"
 import {
   Box,
   Flex,
@@ -13,20 +15,6 @@ import {
 } from "@chakra-ui/react"
 
 const APP_STORE_URL = "https://apps.apple.com/app/id1595209987"
-
-function CheckGlyph(props) {
-  return (
-    <Box as="svg" viewBox="0 0 24 24" w="4" h="4" fill="none" flexShrink={0} {...props}>
-      <path
-        d="M5 12.5l4.5 4.5L19 7.5"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Box>
-  )
-}
 
 const POINTS = [
   "Share any link from any app.",
@@ -44,12 +32,12 @@ export default function MobileSection({ images }) {
       overflow="hidden"
       color="white"
     >
-      {/* The hero's fade, angled the same way, so the page closes in the color it opened with. */}
+      {/* The hero's fade, angled the same way, so the page returns to the color it opened with. */}
       <Box
         aria-hidden="true"
         position="absolute"
         inset="-12% -10%"
-        background="linear-gradient(160deg, rgb(10, 82, 255), #e2aeee)"
+        background={FADE}
         transform="rotate(-3deg)"
         zIndex={-1}
       />

@@ -1,5 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useFormik } from "formik";
 import {
   Heading,
@@ -13,8 +13,10 @@ import {
 import FloatingPill from "../components/FloatingPill";
 import { suppressMutationErrors } from "../utils/mutations";
 import { useSignIn } from "../hooks/auth";
+import { getPlanSearch } from "../utils/billing";
 
 export default function SignIn() {
+  const search = getPlanSearch(useLocation().search);
   const mutation = useSignIn();
   const formik = useFormik({
     initialValues: {
@@ -74,7 +76,13 @@ export default function SignIn() {
         Submit
       </Button>
 
-      <Button as={Link} variant="ghost" to="/sign-up" mb={2} w="100%">
+      <Button
+        as={Link}
+        variant="ghost"
+        to={{ pathname: "/sign-up", search }}
+        mb={2}
+        w="100%"
+      >
         Don't have an account? Sign up.
       </Button>
 

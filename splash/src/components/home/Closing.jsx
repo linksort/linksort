@@ -3,12 +3,11 @@ import {
   Box,
   Flex,
   Text,
-  Heading,
   Container,
-  Button,
   Link,
   SimpleGrid,
 } from "@chakra-ui/react"
+import Pricing from "./Pricing"
 
 function LockGlyph(props) {
   return (
@@ -61,68 +60,41 @@ function Promise({ glyph, title, children }) {
 
 export default function Closing() {
   return (
-    <Box as="section" id="get-started" position="relative" zIndex={1}>
-      <Container maxWidth="7xl" px={6} pt={{ base: 16, md: 24 }}>
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} mb={{ base: 10, md: 14 }}>
-          <Promise glyph={<LockGlyph />} title="Private by construction">
-            We store the links you choose to save and nothing else. Data is
-            encrypted at rest, never shared, and there are no tracking cookies,
-            which is why there's no cookie banner.
-          </Promise>
-          <Promise glyph={<CodeGlyph />} title="Open source">
-            The server, the web app, and the iOS app are all on{" "}
-            <Link
-              href="https://github.com/linksort/linksort"
-              isExternal
-              color="brand.500"
-              fontWeight="semibold"
-              textDecoration="underline"
-              textUnderlineOffset="3px"
-              textDecorationColor="brand.200"
-              _hover={{ textDecorationColor: "brand.500" }}
-            >
-              GitHub
-            </Link>
-            . Read the code, run it yourself, or send a pull request.
-          </Promise>
-        </SimpleGrid>
+    <>
+      <Box as="section" id="promises" position="relative" zIndex={1} bg="brand.25">
+        <Container maxWidth="7xl" px={6} py={{ base: 16, md: 24 }}>
+          <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
+            <Promise glyph={<LockGlyph />} title="Private by construction">
+              We store the links you choose to save and nothing else. Data is
+              encrypted at rest, never sold, and there are no tracking cookies,
+              which is why there's no cookie banner.
+            </Promise>
+            <Promise glyph={<CodeGlyph />} title="Open source">
+              The server, the web app, and the iOS app are all on{" "}
+              <Link
+                href="https://github.com/linksort/linksort"
+                isExternal
+                color="brand.500"
+                fontWeight="semibold"
+                textDecoration="underline"
+                textUnderlineOffset="3px"
+                textDecorationColor="brand.200"
+                _hover={{ textDecorationColor: "brand.500" }}
+              >
+                GitHub
+              </Link>
+              . Read the code, run it yourself, or send a pull request.
+            </Promise>
+          </SimpleGrid>
+        </Container>
+      </Box>
 
-        <Flex
-          direction="column"
-          align="center"
-          textAlign="center"
-          background="brand.500"
-          color="white"
-          borderRadius="xl"
-          px={{ base: 6, md: 12 }}
-          py={{ base: 12, md: 16 }}
-        >
-          <Heading
-            as="h2"
-            fontSize={{ base: "2xl", md: "4xl" }}
-            letterSpacing="-0.02em"
-            mb={3}
-          >
-            Get started. It's free.
-          </Heading>
-          <Text maxW="34rem" fontSize={{ base: "md", md: "lg" }} color="whiteAlpha.900" mb={8}>
-            Linksort is actively developed, with new features coming out at a
-            rapid clip. If you sign up now, it will always be free for you.
-          </Text>
-          <Button
-            as="a"
-            href="/sign-up"
-            size="lg"
-            px={10}
-            bg="white"
-            color="brand.600"
-            _hover={{ bg: "brand.50" }}
-            _active={{ bg: "brand.100" }}
-          >
-            Sign up
-          </Button>
-        </Flex>
-      </Container>
-    </Box>
+      {/* No bottom padding: the footer's margin closes this section. */}
+      <Box as="section" id="get-started" position="relative" zIndex={1}>
+        <Container maxWidth="7xl" px={6} pt={{ base: 16, md: 24 }}>
+          <Pricing />
+        </Container>
+      </Box>
+    </>
   )
 }

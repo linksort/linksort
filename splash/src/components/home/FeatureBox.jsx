@@ -72,12 +72,16 @@ export default function FeatureBox() {
   return (
     <Box as="section" id="features" position="relative" zIndex={1}>
       <Container maxWidth="7xl" px={6} py={{ base: 16, md: 24 }}>
-        <Box maxW="40rem" mb={{ base: 8, md: 10 }}>
+        <Box maxW="48rem" mx="auto" textAlign="center" mb={{ base: 8, md: 10 }}>
           <Heading as="h2" fontSize={{ base: "2xl", md: "4xl" }} letterSpacing="-0.02em" color="gray.900" mb={3}>
-            All the features you expect. And more.
+            All the features you expect.{" "}
+            <Text as="span" whiteSpace="nowrap">
+              And more.
+            </Text>
           </Heading>
           <Text fontSize={{ base: "md", md: "lg" }} color="gray.700">
-            All of the tools you'd expect to help you find things easily and keep things tidy.
+            All of the tools you'd expect to help you find things easily and keep things tidy. The ones marked Plus
+            are part of the paid plan; the rest are free.
           </Text>
         </Box>
 
@@ -87,7 +91,7 @@ export default function FeatureBox() {
             demoHeight={{ base: "16rem", md: "20rem" }}
             colSpan={2}
             title="Graph view"
-            text="Explore relationships among your links and their topics with network graph view."
+            text="Explore relationships among your links and their topics with network graph view. Topics come from auto tags, so the graph fills in with Plus."
             chips={["Web", "iPhone", "iPad"]}
           />
           <FeatureTile
@@ -95,7 +99,7 @@ export default function FeatureBox() {
             demoHeight={{ base: "16rem", md: "20rem" }}
             title="Auto tags"
             text="We magically* organize your links into categories for you—okay, we don't have magic, just the next best thing, machine learning."
-            chips={["Automatic"]}
+            chips={["Automatic", "Plus"]}
           />
           <FeatureTile
             demo={<SearchDemo />}
@@ -112,7 +116,7 @@ export default function FeatureBox() {
           <FeatureTile
             demo={<FoldersDemo />}
             title="Folders"
-            text="Sometimes you just need a good old folder. Make them yourself, or let the assistant propose them."
+            text="Sometimes you just need a good old folder. Make them yourself, or with Plus, let the assistant propose them."
             chips={["Manual", "Assistant"]}
           />
           {/* Row three at lg: open an article, read it, get the summary, jot a note. */}
@@ -129,7 +133,7 @@ export default function FeatureBox() {
             demoHeight="20rem"
             title="AI summaries"
             text="Open a saved article and a short summary is generated."
-            chips={["Web", "iOS", "Automatic"]}
+            chips={["Web", "iOS", "Automatic", "Plus"]}
           />
           <FeatureTile
             demo={<NotesDemo />}

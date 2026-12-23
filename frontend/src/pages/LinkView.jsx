@@ -21,6 +21,7 @@ import {
 import { ArrowBackIcon, EditIcon, ExternalLinkIcon } from "@chakra-ui/icons";
 
 import { useLink, useLinkOperations } from "../hooks/links";
+import { useUser } from "../hooks/auth";
 import { useHighlights } from "../hooks/highlights";
 import { useDebounce, useScrollDirection, useMatchMedia } from "../hooks/utils";
 import { useLocalStorage } from "../hooks/localStorage";
@@ -33,11 +34,18 @@ import InlineTagEditor from "../components/InlineTagEditor";
 import NotebookPanel from "../components/NotebookPanel";
 import SelectionToolbar from "../components/SelectionToolbar";
 import HighlightPopover from "../components/HighlightPopover";
+import UpgradePrompt from "../components/UpgradePrompt";
 import { DotDotDotVert, HighlighterIcon } from "../components/CustomIcons";
 import { HEADER_HEIGHT, HEADER_HEIGHT_MOBILE } from "../theme/theme";
 import { useFilters } from "../hooks/filters";
 import { useChatContext } from "../hooks/chat";
 import { isoDateToAtTimeOnDate, isoDateToShortDate } from "../utils/time";
+import {
+  hasFeature,
+  isBillingEnabled,
+  isUpgradeRequiredError,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
 import {
   applyHighlights,
   describeSelection,
@@ -95,8 +103,14 @@ export default function LinkView() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const { handleSaveAnnotation, isSavingAnnotation, handleGenerateSummary, isGeneratingSummary } =
-    useLinkOperations(link);
+  const user = useUser();
+  const {
+    handleSaveAnnotation,
+    isSavingAnnotation,
+    handleGenerateSummary,
+    isGeneratingSummary,
+    summaryError,
+  } = useLinkOperations(link);
   const { createHighlight, updateHighlightNote, removeHighlight, isCreating } = useHighlights(linkId);
   const [annotation, setAnnotation] = useState("");
   const debouncedAnnotation = useDebounce(annotation, 1000);
@@ -161,6 +175,8 @@ export default function LinkView() {
     HEADER_HEIGHT,
   ];
   const hasSummary = link.isSummarized;
+  const summaryUpgradeRequired = isUpgradeRequiredError(summaryError);
+  const canSummarize = hasFeature(user, "summaries") && !summaryUpgradeRequired;
   const highlights = useMemo(() => link.highlights || [], [link.highlights]);
   const hasCorpus = (link.corpus || "").length > 1024;
   const hasDescription = (link.description || "").length > 0;
@@ -200,10 +216,10 @@ export default function LinkView() {
   const popoverHighlight = popover ? highlights.find((h) => h.id === popover.id) : null;
 
   useEffect(() => {
-    if (isFetched && !isError && !isGeneratingSummary && !hasSummary) {
+    if (isFetched && !isError && !isGeneratingSummary && !hasSummary && canSummarize) {
       handleGenerateSummary();
     }
-  }, [isFetched, isError, hasSummary, isGeneratingSummary, handleGenerateSummary]);
+  }, [isFetched, isError, hasSummary, isGeneratingSummary, canSummarize, handleGenerateSummary]);
 
   // Handle initial retrieval of annotation...
   useEffect(() => {
@@ -740,7 +756,7 @@ export default function LinkView() {
               ))}
             </Wrap>
 
-            {/* Summary: the assistant's take, shown only when it exists or is on its way. */}
+            {/* Summary: the assistant's take, shown when it exists, is on its way, or gated. */}
             {(hasSummary && link.summary && link.summary.length > 0) || isGeneratingSummary ? (
               <Box
                 bg="gray.50"
@@ -772,6 +788,11 @@ export default function LinkView() {
                   </Text>
                 )}
               </Box>
+            ) : !canSummarize && (isBillingEnabled(user) || summaryUpgradeRequired) ? (
+              <UpgradePrompt
+                title="Summary"
+                description={`Get an AI summary for every saved link with ${PLUS_PLAN_NAME}.`}
+              />
             ) : null}
 
             {/* The article itself. */}

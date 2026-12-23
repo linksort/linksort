@@ -107,6 +107,25 @@ func TestDoLogsItsSteps(t *testing.T) {
 	}
 }
 
+// A save whose plan does not include automatic tags never calls the
+// classifier, so there is no step to time.
+func TestDoLogsNoClassificationStepWhenSkipped(t *testing.T) {
+	rec := new(logtest.Recorder)
+	c := pageClient(t, http.StatusOK, "text/html; charset=utf-8", articleHTML("A private title"))
+
+	if _, err := c.Do(rec.Context("req-1"), &Request{URL: "https://example.com/a", SkipClassify: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertStep(t, rec, "page fetch", "ok")
+
+	for _, l := range rec.Steps(t) {
+		if l.Str("Step") == "classification" {
+			t.Errorf("logged a classification step for a save that skipped it:\n%s", rec)
+		}
+	}
+}
+
 func TestDoLogsHowAFailedFetchEnded(t *testing.T) {
 	tests := []struct {
 		Name          string

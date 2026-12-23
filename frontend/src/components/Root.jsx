@@ -78,70 +78,55 @@ export default function App() {
                 <Switch>
                   <AuthRoute
                     isAuthRequired={false}
-                    redirectTo="/"
                     path="/sign-in"
                     component={SignIn}
                   />
                   <AuthRoute
                     isAuthRequired={false}
-                    redirectTo="/"
                     path="/sign-up"
                     component={SignUp}
                   />
                   <AuthRoute
                     isAuthRequired={false}
-                    redirectTo="/"
                     path="/forgot-password"
                     component={ForgotPassword}
                   />
                   <AuthRoute
                     isAuthRequired={false}
-                    redirectTo="/"
                     path="/forgot-password-sent-email"
                     component={ForgotPasswordSentEmail}
                   />
                   <AuthRoute
                     isAuthRequired={false}
-                    redirectTo="/"
                     path="/change-password"
                     component={ChangePassword}
                   />
                   <AuthRoute
                     isAuthRequired={true}
-                    redirectTo="/sign-in"
                     path="/links/:linkId/update"
                     component={LinkUpdate}
                   />
                   <AuthRoute
                     isAuthRequired={true}
-                    redirectTo="/sign-in"
                     path="/links/:linkId"
                     component={LinkView}
                   />
                   <AuthRoute
                     isAuthRequired={true}
-                    redirectTo="/sign-in"
                     path="/graph"
                     component={Graph}
                   />
                   <AuthRoute
                     isAuthRequired={true}
-                    redirectTo="/sign-in"
                     path="/extensions"
                     component={Extensions}
                   />
                   <AuthRoute
                     isAuthRequired={true}
-                    redirectTo="/sign-in"
                     path="/account"
                     component={Account}
                   />
-                  <AuthRoute
-                    isAuthRequired={true}
-                    redirectTo="/sign-in"
-                    path="/"
-                    component={Home}
-                  />
+                  <AuthRoute isAuthRequired={true} path="/" component={Home} />
                 </Switch>
               </BrowserRouter>
             </ViewSettingProvider>

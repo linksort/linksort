@@ -1,0 +1,160 @@
+import {
+  formatBillingDate,
+  formatPrice,
+  getSignedInPath,
+  hasFeature,
+  isBillingEnabled,
+  isUpgradeRequiredError,
+  PLUS_PLAN_NAME,
+} from "../billing";
+
+describe("billing utils", () => {
+  it("exposes a single plan display name constant", () => {
+    expect(PLUS_PLAN_NAME).toBe("Linksort Plus");
+  });
+
+  describe("getSignedInPath", () => {
+    const user = { billing: { enabled: true } };
+
+    it("continues to checkout only when the paid plan was picked", () => {
+      expect(getSignedInPath(user, "?plan=plus")).toBe(
+        "/account?billing=start"
+      );
+      expect(getSignedInPath(user, "")).toBe("/");
+      expect(getSignedInPath(user, "?plan=free")).toBe("/");
+    });
+
+    it("goes home when billing is off", () => {
+      expect(
+        getSignedInPath({ billing: { enabled: false } }, "?plan=plus")
+      ).toBe("/");
+    });
+  });
+
+  describe("hasFeature", () => {
+    it("returns the boolean value from user.features", () => {
+      const freeUser = {
+        plan: "free",
+        features: { assistant: false, autoTags: false, summaries: false },
+      };
+      const plusUser = {
+        plan: "plus",
+        features: { assistant: true, autoTags: true, summaries: true },
+      };
+
+      expect(hasFeature(freeUser, "assistant")).toBe(false);
+      expect(hasFeature(freeUser, "autoTags")).toBe(false);
+      expect(hasFeature(freeUser, "summaries")).toBe(false);
+      expect(hasFeature(plusUser, "assistant")).toBe(true);
+      expect(hasFeature(plusUser, "autoTags")).toBe(true);
+      expect(hasFeature(plusUser, "summaries")).toBe(true);
+    });
+
+    it("defaults to true when user.features is absent", () => {
+      expect(hasFeature(null, "assistant")).toBe(true);
+      expect(hasFeature({ id: "u1" }, "summaries")).toBe(true);
+    });
+  });
+
+  describe("isBillingEnabled", () => {
+    it("returns true only when user.billing.enabled is truthy", () => {
+      expect(isBillingEnabled({ billing: { enabled: true } })).toBe(true);
+      expect(isBillingEnabled({ billing: { enabled: false } })).toBe(false);
+      expect(isBillingEnabled({})).toBe(false);
+      expect(isBillingEnabled(null)).toBe(false);
+    });
+  });
+
+  describe("isUpgradeRequiredError", () => {
+    it("matches HTTP 402 or upgrade_required code", () => {
+      expect(isUpgradeRequiredError({ status: 402 })).toBe(true);
+      expect(isUpgradeRequiredError({ code: "upgrade_required" })).toBe(true);
+      expect(
+        isUpgradeRequiredError({
+          status: 402,
+          code: "upgrade_required",
+          feature: "assistant",
+        })
+      ).toBe(true);
+      expect(isUpgradeRequiredError({ status: 500, message: "Oops" })).toBe(false);
+      expect(isUpgradeRequiredError(null)).toBe(false);
+    });
+  });
+
+  describe("formatPrice", () => {
+    it("formats standard currencies without trailing .00", () => {
+      expect(
+        formatPrice({ unitAmount: 500, currency: "usd", interval: "month" })
+      ).toBe("$5/month");
+      expect(
+        formatPrice({ unitAmount: 550, currency: "usd", interval: "month" })
+      ).toBe("$5.50/month");
+      expect(
+        formatPrice({ unitAmount: 4800, currency: "usd", interval: "year" })
+      ).toBe("$48/year");
+    });
+
+    it("handles intervalCount greater than 1", () => {
+      expect(
+        formatPrice({
+          unitAmount: 1500,
+          currency: "usd",
+          interval: "month",
+          intervalCount: 3,
+        })
+      ).toBe("$15 every 3 months");
+      expect(
+        formatPrice({
+          unitAmount: 500,
+          currency: "usd",
+          interval: "month",
+          intervalCount: 1,
+        })
+      ).toBe("$5/month");
+    });
+
+    it("handles zero-decimal, special-case, and three-decimal Stripe currencies", () => {
+      expect(
+        formatPrice({ unitAmount: 500, currency: "jpy", interval: "month" })
+      ).toBe("¥500/month");
+      // Stripe special cases: sent as two-decimal amounts, though they have no minor unit
+      expect(
+        formatPrice({ unitAmount: 500, currency: "ugx", interval: "month" })
+      ).toMatch(/^UGX\s5\/month$/);
+      expect(
+        formatPrice({ unitAmount: 500, currency: "isk", interval: "month" })
+      ).toMatch(/^ISK\s5\/month$/);
+      expect(
+        formatPrice({ unitAmount: 1045, currency: "huf", interval: "month" })
+      ).toMatch(/^HUF\s10\.45\/month$/);
+      // Two-decimal for Stripe, though browsers format them without decimals
+      expect(
+        formatPrice({ unitAmount: 2000000, currency: "cop", interval: "month" })
+      ).toMatch(/^COP\s20,000\/month$/);
+      expect(
+        formatPrice({ unitAmount: 2000, currency: "mga", interval: "month" })
+      ).toMatch(/^MGA\s2,000\/month$/);
+      // Three-decimal currencies
+      expect(
+        formatPrice({ unitAmount: 5000, currency: "kwd", interval: "month" })
+      ).toMatch(/^KWD\s5\/month$/);
+      expect(
+        formatPrice({ unitAmount: 5120, currency: "kwd", interval: "month" })
+      ).toMatch(/^KWD\s5\.120\/month$/);
+    });
+
+    it("returns null when price is missing or incomplete", () => {
+      expect(formatPrice(null)).toBeNull();
+      expect(formatPrice({})).toBeNull();
+      expect(formatPrice({ unitAmount: 500 })).toBeNull();
+    });
+  });
+
+  describe("formatBillingDate", () => {
+    it("formats valid ISO dates and returns null for invalid inputs", () => {
+      expect(formatBillingDate("2027-01-08T12:00:00Z")).toBe("January 8, 2027");
+      expect(formatBillingDate(null)).toBeNull();
+      expect(formatBillingDate("not-a-date")).toBeNull();
+    });
+  });
+});
