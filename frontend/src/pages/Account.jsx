@@ -107,7 +107,7 @@ function Profile() {
         <FormErrorMessage>
           {mutation.error?.message || mutation.error?.email}
         </FormErrorMessage>
-        <FormHelperText>We'll never share your email.</FormHelperText>
+        <FormHelperText>We'll never sell your email.</FormHelperText>
       </FormControl>
 
       <Flex justifyContent="left">

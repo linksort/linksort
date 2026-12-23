@@ -66,7 +66,7 @@ export default function Closing() {
         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} mb={{ base: 10, md: 14 }}>
           <Promise glyph={<LockGlyph />} title="Private by construction">
             We store the links you choose to save and nothing else. Data is
-            encrypted at rest, never shared, and there are no tracking cookies,
+            encrypted at rest, never sold, and there are no tracking cookies,
             which is why there's no cookie banner.
           </Promise>
           <Promise glyph={<CodeGlyph />} title="Open source">
