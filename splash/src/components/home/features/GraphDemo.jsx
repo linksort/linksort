@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react"
 import { Box, Text } from "@chakra-ui/react"
-import { useReducedMotion } from "framer-motion"
 
 import { GRAPH, LINKS } from "./collection"
+import { useReducedMotion } from "../useDemoMotion"
 
 // Lays each cluster out around a hand-placed center so the picture reads as
 // the app's graph: topic triangles joined to link dots, clusters apart.
