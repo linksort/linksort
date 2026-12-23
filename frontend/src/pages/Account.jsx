@@ -26,6 +26,8 @@ import { csrfStore } from "../utils/apiFetch";
 
 import { suppressMutationErrors } from "../utils/mutations";
 import { useUpdateUser, useDeleteUser, useUser } from "../hooks/auth";
+import { isBillingEnabled } from "../utils/billing";
+import PlanSection from "../components/PlanSection";
 
 function Profile() {
   const user = useUser();
@@ -105,7 +107,7 @@ function Profile() {
         <FormErrorMessage>
           {mutation.error?.message || mutation.error?.email}
         </FormErrorMessage>
-        <FormHelperText>We'll never share your email.</FormHelperText>
+        <FormHelperText>We'll never sell your email.</FormHelperText>
       </FormControl>
 
       <Flex justifyContent="left">
@@ -304,6 +306,8 @@ function Danger() {
 }
 
 export default function Account() {
+  const user = useUser();
+
   return (
     <VStack
       maxWidth="5xl"
@@ -315,6 +319,7 @@ export default function Account() {
       align="left"
       divider={<StackDivider />}
     >
+      {isBillingEnabled(user) && <PlanSection />}
       <Profile />
       <APIAccess />
       <ImportPocket />

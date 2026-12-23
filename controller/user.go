@@ -34,6 +34,10 @@ type User struct {
 		Link(action, email, salt string) string
 		Verify(email, b64ts, salt, sig string, expiry time.Duration) error
 	}
+	// Billing cancels the subscription of a deleted account. Optional.
+	Billing interface {
+		DeleteCustomerOf(context.Context, *model.User) error
+	}
 }
 
 func (u *User) CreateUser(ctx context.Context, req *handler.CreateUserRequest) (*model.User, error) {
@@ -127,6 +131,14 @@ func (u *User) UpdateUser(ctx context.Context, usr *model.User, req *handler.Upd
 
 func (u *User) DeleteUser(ctx context.Context, usr *model.User) error {
 	op := errors.Opf("controller.DeleteUser(%q)", usr.Email)
+
+	// Stop billing first: if that fails, the account stays so that the
+	// user is not left paying for an account that no longer exists.
+	if u.Billing != nil {
+		if err := u.Billing.DeleteCustomerOf(ctx, usr); err != nil {
+			return errors.E(op, err)
+		}
+	}
 
 	err := u.LinkStore.DeleteAllLinksByUser(ctx, usr)
 	if err != nil {
