@@ -9,11 +9,11 @@ We only retain collected information for as long as necessary to provide you wit
 
 We don't sell your personal information, and we don't share it publicly. We share it only with the companies that help us run Linksort, and only as far as each one needs it, or when the law requires it:
 
-- **Amazon Web Services** hosts Linksort and runs its AI features. When you use summaries or the assistant, the text of the pages you saved and your chat messages are sent to AWS to produce the result.
+- **Amazon Web Services** hosts Linksort and runs its AI features. When you use summaries or the assistant, including automatic link reviews, AWS receives what it needs to answer: your first name, chat messages, folders, and saved links with their page text, notes and highlights.
 - **Google Cloud** sorts the pages you save into topics for auto tags. It receives the text of the page.
 - **Iframely** looks up the title, description and image of the pages you save. It receives the address of each page.
-- **Context.dev** and **String** read a page for us when Linksort can't read it itself. They receive the address of the page you saved.
-- **Stripe** handles payments. If you subscribe to Linksort Plus, Stripe receives your name, email address and payment details. Linksort never sees or stores your card number.
+- **Context.dev**, **String** and **Diffbot** read a page for us when Linksort can't read it itself. They receive the address of the page you saved.
+- **Stripe** handles payments. When you start checkout for Linksort Plus, Stripe receives your name and email address. If you subscribe, it also receives your payment details. Linksort never sees or stores your card number.
 - **Mailgun** delivers the emails we send you, such as password resets.
 - **Zoho** hosts our mailboxes, so it holds any email you send us.
 - **Sentry** receives error reports so we can fix bugs. A report can include your email address.
