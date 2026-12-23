@@ -116,6 +116,7 @@ signing files, account details, archives and screenshots out of Git.
 | `-UITestMock` | Use `MockServer` + in-memory keychain; isolated, reset-on-launch settings; no welcome tour. Used by the UI tests. |
 | `-MockSignedIn` | With `-UITestMock`: start already signed in. |
 | `-MockLinkReview` | With `-UITestMock`: the first `POST /api/conversations/review` returns 201 and the review turn streams a reply ending in choice buttons. |
+| `-MockCoverImages` | With `-UITestMock`: replaces the mock links with six (`c1`–`c6`) whose covers overflow their frame, two with a very tall image and two with a very wide one, generated locally and loaded from `file://` URLs. Used by `TileHitAreaUITests`. |
 | `-MockRoute "<route>"` | Jump to a screen after launch (also as `linksort://mock/<route>`). Routes: `home`, `detail[?id=l1\|?index=0]`, `edit?id=l1`, `graph`, `account`, `extensions`, `sidebar`, `chat[?send=…]`, `newlink`, `tour`, `view?setting=condensed\|tall\|tiles`, `filters?favorite=1&search=…&tag=…&folder=…&page=…&group=day`. Honoured with `-UITestMock` or `-ScreenshotMode`. |
 | `-ScreenshotMode -ScreenshotEmail e -ScreenshotPassword p` | Real backend, in-memory keychain, signs in with the given account, no tour, honours `-MockRoute`. Used by `scripts/screenshots.sh`. Skips the automatic link review unless `-ScreenshotLinkReview` is also passed. |
 
