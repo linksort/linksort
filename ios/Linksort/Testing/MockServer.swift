@@ -13,7 +13,8 @@ final class MockServer: URLProtocol {
     /// `-MockLinkReview`: `POST /api/conversations/review` returns 201 once and
     /// the review turn streams a reply ending in a choices block.
     nonisolated(unsafe) private static var pendingLinkReview = ProcessInfo.processInfo.arguments.contains("-MockLinkReview")
-    nonisolated(unsafe) private static var links: [[String: Any]] = initialLinks
+    /// `-MockCoverImages` swaps in the cover fixture (`MockCoverImages.swift`).
+    nonisolated(unsafe) private static var links: [[String: Any]] = isCoverImageFixture ? coverImageLinks : initialLinks
     private static let lock = NSLock()
 
     static func makeSession() -> URLSession {
