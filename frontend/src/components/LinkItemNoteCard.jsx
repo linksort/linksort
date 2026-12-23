@@ -18,7 +18,7 @@ export default function LinkItemNoteCard({ link }) {
     <Box
       as="article"
       data-testid="note-card"
-      backgroundColor="white"
+      backgroundColor="surface"
       borderWidth="thin"
       borderColor="gray.100"
       borderRadius="xl"

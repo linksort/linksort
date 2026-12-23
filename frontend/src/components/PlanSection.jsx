@@ -53,7 +53,7 @@ function StatusBadge({ children, isError = false }) {
       fontSize="xs"
       fontWeight="semibold"
       bg={isError ? "red.50" : "gray.100"}
-      color={isError ? "red.800" : "gray.800"}
+      color={isError ? "danger" : "gray.800"}
       whiteSpace="nowrap"
     >
       {children}
@@ -211,7 +211,7 @@ export default function PlanSection({
               <Spinner
                 size="xs"
                 thickness="2px"
-                color="brand.500"
+                color="link"
                 emptyColor="brand.100"
                 flexShrink={0}
               />

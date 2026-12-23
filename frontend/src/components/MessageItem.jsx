@@ -38,7 +38,7 @@ function ChoiceButtons({ choices, live, answeredText, onSelect }) {
               whiteSpace="normal"
               textAlign="left"
               borderRadius="full"
-              bg={isSelectedAnswer ? undefined : "white"}
+              bg={isSelectedAnswer ? undefined : "surface"}
             >
               {choice}
             </Button>

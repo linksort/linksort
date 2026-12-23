@@ -106,7 +106,7 @@ export default function Header({ isChatVisible, onToggleChat }) {
       borderBottom="1px"
       borderBottomColor="gray.100"
       width="100%"
-      backgroundColor="white"
+      backgroundColor="surface"
       maxWidth={[
         "calc(100vw)",
         "calc(100vw)",
@@ -124,7 +124,7 @@ export default function Header({ isChatVisible, onToggleChat }) {
         height={[HEADER_HEIGHT_MOBILE, HEADER_HEIGHT_MOBILE, HEADER_HEIGHT_MOBILE, HEADER_HEIGHT_MOBILE, HEADER_HEIGHT]}
         justifyContent="space-between"
         alignItems="center"
-        backgroundColor="white"
+        backgroundColor="surface"
       >
         <HStack maxWidth={[
           "calc(100% - 12rem)",

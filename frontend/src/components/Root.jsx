@@ -9,7 +9,7 @@ import { DndProvider } from "react-dnd";
 
 import "../theme/prose.css";
 import "../theme/shepherd.css";
-import theme from "../theme/theme";
+import theme, { darkModeStyles } from "../theme/theme";
 
 import AuthRoute from "./AuthRoute";
 import SignIn from "../pages/SignIn";
@@ -33,8 +33,9 @@ const chakraTheme = extendTheme({
   styles: {
     global: () => {
       const base = {
-        body: { color: "gray.800" },
-        "::selection": { background: "#d5e2ff", color: "#111111" },
+        ...darkModeStyles,
+        body: { color: "gray.800", bg: "surface" },
+        "::selection": { background: "brand.50", color: "gray.900" },
       };
 
       // Make scrollbars look less bad when shown.
@@ -47,12 +48,13 @@ const chakraTheme = extendTheme({
             height: "10px",
           },
           "::-webkit-scrollbar-thumb": {
-            background: "#ddd",
+            background: "gray.200",
             borderRadius: "5px",
-            border: "2px solid white",
+            border: "2px solid",
+            borderColor: "surface",
           },
           "::-webkit-scrollbar-thumb:hover": {
-            background: "#ccc",
+            background: "gray.300",
           },
           "::-webkit-scrollbar-track": {
             background: "transparent",

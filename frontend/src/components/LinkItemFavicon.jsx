@@ -11,6 +11,11 @@ export default function LinkItemFavicon({ favicon, ...rest }) {
       alignItems="center"
       flexShrink="0"
       marginRight={2}
+      // Many favicons are dark glyphs on a transparent background, so the dark
+      // theme puts a light plate behind them. It is transparent in light mode.
+      backgroundColor="faviconPlate"
+      borderRadius="sm"
+      sx={{ boxShadow: "0 0 0 2px var(--chakra-colors-faviconPlate)" }}
       {...rest}
     >
       <Image
