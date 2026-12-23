@@ -3,12 +3,11 @@ import {
   Box,
   Flex,
   Text,
-  Heading,
   Container,
-  Button,
   Link,
   SimpleGrid,
 } from "@chakra-ui/react"
+import Pricing from "./Pricing"
 
 function LockGlyph(props) {
   return (
@@ -87,43 +86,7 @@ export default function Closing() {
           </Promise>
         </SimpleGrid>
 
-        <Flex
-          direction="column"
-          align="center"
-          textAlign="center"
-          background="brand.500"
-          color="white"
-          borderRadius="xl"
-          px={{ base: 6, md: 12 }}
-          py={{ base: 12, md: 16 }}
-        >
-          <Heading
-            as="h2"
-            fontSize={{ base: "2xl", md: "4xl" }}
-            letterSpacing="-0.02em"
-            mb={3}
-          >
-            Get started. It's free.
-          </Heading>
-          <Text maxW="34rem" fontSize={{ base: "md", md: "lg" }} color="whiteAlpha.900" mb={8}>
-            Saving, reading, searching, and organizing your links is free. The
-            assistant, auto tags, and summaries are part of Linksort Plus. If
-            you signed up before Plus went on sale, everything stays free for
-            you, as promised.
-          </Text>
-          <Button
-            as="a"
-            href="/sign-up"
-            size="lg"
-            px={10}
-            bg="white"
-            color="brand.600"
-            _hover={{ bg: "brand.50" }}
-            _active={{ bg: "brand.100" }}
-          >
-            Sign up
-          </Button>
-        </Flex>
+        <Pricing />
       </Container>
     </Box>
   )

@@ -11,6 +11,7 @@ import McpSection from "../components/home/McpSection"
 import FeatureBox from "../components/home/FeatureBox"
 import MobileSection from "../components/home/MobileSection"
 import Closing from "../components/home/Closing"
+import { FADE } from "../components/home/fade"
 
 export const query = graphql`
   query {
@@ -58,7 +59,7 @@ export default function Index({ data, location }) {
       >
         <Box
           position="absolute"
-          background="linear-gradient(160deg, rgb(10, 82, 255), #e2aeee)"
+          background={FADE}
           height="110%"
           width="180%"
           top={["-14rem", "-14rem", "-14rem", "-14rem", "-18rem"]}

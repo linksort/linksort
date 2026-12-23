@@ -40,7 +40,7 @@ Linksort's claim is **"save anything, let it organize itself, and keep it privat
 - AI chat: streaming assistant with tool use over links and folders; automatic link review (≥3 new links and ≥4h since last review, only when the chat pane is visible); clickable choice prompts for yes/no-style questions. Review constants live in `controller/conversation.go`.
 - Auth: session-based with CSRF; password reset by email (Mailgun); Google OAuth handler present.
 - Data: users' saved URLs and metadata are stored; never sold; shared only with the companies named in the privacy policy (`splash/content/pages/privacy.md`), which must be updated when a provider is added; no tracking cookies.
-- Plans: Free (saving, reading, searching, organizing) and Linksort Plus (assistant, link review, auto tags, AI summaries). The price is set in the payment provider and never written into UI copy by hand.
+- Plans: Free (saving, reading, searching, organizing) and Linksort Plus (assistant, link review, auto tags, AI summaries). The price is set in the payment provider and never written into app UI copy by hand. The home page is the exception: it's a static site, so its Linksort Plus price and the competitor prices beside it live in `splash/src/components/home/prices.js`. Update that file when the price changes, and recheck the competitor prices before changing its date.
 - Undecided / absent: team sharing, public collections, native mobile apps. None of these may be implied by UI.
 
 ## Brand Commitments
