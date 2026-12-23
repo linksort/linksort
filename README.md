@@ -170,6 +170,7 @@ answer 404.
 | `STRIPE_SECRET_KEY` | Stripe secret key (`sk_live_...`/`sk_test_...`) or a restricted key with write access to Customers, Checkout Sessions, Customer portal and read access to Subscriptions and Prices. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint (`whsec_...`). Required for `stripe`. |
 | `STRIPE_PRICE_ID` | The recurring Price of Linksort Plus (`price_...`). Required for `stripe`. |
+| `STRIPE_MANAGED_PAYMENTS` | `true` or `false`. Required for `stripe`, and sent with every checkout so that the Stripe account's default never decides. `true` sells through [Managed Payments](https://docs.stripe.com/payments/managed-payments): Link is the seller, and Stripe adds tax to the price where it applies and pays it. `false` makes Linksort the seller, responsible for its own taxes; checkout adds none. It applies to new subscriptions only. |
 | `BILLING_GRANDFATHER_BEFORE` | RFC 3339 instant, e.g. `2026-12-15T00:00:00Z`. Accounts created before it keep every feature for free (status `grandfathered`). Unset means nobody is grandfathered (the server logs a warning at startup). An account is compared by its `createdAt`; a document without one (zero value) falls back to the creation time in its ObjectID, so it is grandfathered like any account of that age. |
 | `APP_URL` | Where Stripe sends users back after checkout and the portal. Defaults to `https://linksort.com`, or `http://localhost:$PORT` when `PRODUCTION=0`. |
 
@@ -185,8 +186,8 @@ not RFC 3339).
    the promise that Linksort would "always be free" can land on the free
    plan and lose the AI features.
 2. In the Stripe Dashboard:
-   - Create a product "Linksort Plus" with one **recurring** price (for
-     example monthly). Its ID is `STRIPE_PRICE_ID`. The amount, currency
+   - Create a product "Linksort Plus" with one **recurring** price
+     ($10.00 USD, yearly). Its ID is `STRIPE_PRICE_ID`. The amount, currency
      and interval shown in the app come from this price (cached for an
      hour).
    - Add a webhook endpoint at `https://linksort.com/api/billing/webhook`
@@ -214,8 +215,8 @@ not RFC 3339).
      while a subscription is `past_due` (Stripe is retrying); when Stripe
      gives up, either "cancel the subscription" or "mark it unpaid" ends
      access.
-3. Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`
-   (and optionally `BILLING_PROVIDER=stripe`) and restart. **Never use
+3. Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`,
+   `STRIPE_MANAGED_PAYMENTS` (and optionally `BILLING_PROVIDER=stripe`) and restart. **Never use
    test-mode keys with the production database.** Stripe's test and live
    modes do not share customers.
 
@@ -283,7 +284,7 @@ stripe listen --forward-to localhost:8080/api/billing/webhook \
 # copy the printed whsec_... secret
 
 PRODUCTION=0 STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... \
-  STRIPE_PRICE_ID=price_... go run ./cmd/serve
+  STRIPE_PRICE_ID=price_... STRIPE_MANAGED_PAYMENTS=false go run ./cmd/serve
 ```
 
 Pay with the test card `4242 4242 4242 4242`. `stripe trigger

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -281,7 +282,8 @@ func TestStripe(t *testing.T) {
 		URL:               stripe.String(srv.URL),
 		MaxNetworkRetries: stripe.Int64(0),
 	})
-	s := billing.NewStripeWithBackends("sk_test_dummy", &stripe.Backends{API: backend, Connect: backend, Uploads: backend})
+	backends := &stripe.Backends{API: backend, Connect: backend, Uploads: backend}
+	s := billing.NewStripeWithBackends("sk_test_dummy", false, backends)
 	ctx := context.Background()
 
 	t.Run("create customer", func(t *testing.T) {
@@ -356,6 +358,20 @@ func TestStripe(t *testing.T) {
 		} {
 			if f.Get(k) != want {
 				t.Errorf("%s = %q, want %q", k, f.Get(k), want)
+			}
+		}
+	})
+
+	t.Run("managed payments is always explicit", func(t *testing.T) {
+		for _, on := range []bool{true, false} {
+			s := billing.NewStripeWithBackends("sk_test_dummy", on, backends)
+			if _, err := s.CreateCheckoutSession(ctx, &billing.CheckoutParams{CustomerID: "cus_123", PriceID: "price_plus"}); err != nil {
+				t.Fatal(err)
+			}
+
+			want := strconv.FormatBool(on)
+			if got := stub.last().Form.Get("managed_payments[enabled]"); got != want {
+				t.Errorf("managed_payments[enabled] = %q, want %q", got, want)
 			}
 		}
 	})
