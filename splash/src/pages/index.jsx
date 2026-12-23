@@ -115,15 +115,15 @@ export default function Index({ data, location }) {
         </Container>
       </Box>
       <Box position="relative" mt={{ base: 10, md: 14 }}>
-        <AssistantDemo />
         <FeatureBox />
-        <McpSection />
+        <AssistantDemo />
         <MobileSection
           images={{
             iphoneDetail: data.iphoneDetail.childImageSharp.fluid,
             iphoneCondensed: data.iphoneCondensed.childImageSharp.fluid,
           }}
         />
+        <McpSection />
         <Closing />
       </Box>
     </Layout>
