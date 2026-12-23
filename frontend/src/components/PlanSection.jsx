@@ -96,6 +96,32 @@ export default function PlanSection({
     setPollAttempts(0);
   }, [billingParam]);
 
+  function clearBillingParam() {
+    const parsed = queryString.parse(location.search);
+    if (parsed.billing) {
+      delete parsed.billing;
+      const nextSearch = queryString.stringify(parsed);
+      history.replace({
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : "",
+      });
+    }
+  }
+
+  // Arriving from sign-up or sign-in with the paid plan already chosen.
+  useEffect(() => {
+    if (billingParam !== "start") {
+      return;
+    }
+    // Clear it first, so Back from the payment page doesn't start checkout again.
+    clearBillingParam();
+    if (isBillingEnabled(user) && !isConfirmedPlus && !canManage) {
+      checkoutMutation.mutate();
+    }
+    // Only the parameter starts checkout, not later changes to the plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billingParam]);
+
   const isSuccessReturn = billingParam === "success" && !dismissedNotice;
   const isCanceledReturn = billingParam === "canceled" && !dismissedNotice;
   const isConfirmingSuccess = isSuccessReturn && !isConfirmedPlus;
@@ -129,15 +155,7 @@ export default function PlanSection({
 
   function handleDismissNotice() {
     setDismissedNotice(true);
-    const parsed = queryString.parse(location.search);
-    if (parsed.billing) {
-      delete parsed.billing;
-      const nextSearch = queryString.stringify(parsed);
-      history.replace({
-        pathname: location.pathname,
-        search: nextSearch ? `?${nextSearch}` : "",
-      });
-    }
+    clearBillingParam();
   }
 
   function renderReturnNotice() {
