@@ -167,7 +167,7 @@ export default function Layout({ children, location }) {
                 <span role="img" aria-label="heart">
                   ❤️
                 </span>{" "}
-                in Seattle, WA.
+                in New York City.
               </Text>
             </Box>
 

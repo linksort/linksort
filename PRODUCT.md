@@ -45,7 +45,7 @@ Linksort's claim is **"save anything, let it organize itself, and keep it privat
 
 ## Brand Commitments
 
-- Name: **Linksort**. Owner: Linksort LLC / Alexander Richey, Seattle. Contact alex@linksort.com.
+- Name: **Linksort**. Owner: Linksort LLC / Alexander Richey, New York City. Contact alex@linksort.com.
 - Voice (from splash and in-app copy): plain, friendly, first-person-honest ("Sometimes you just need a good old folder"). No hype.
 - Public promises on the splash site, confirmed binding by the owner: **free for early sign-ups "always"** (kept by giving every account created before Linksort Plus went on sale all Plus features at no charge), **no tracking cookies**, **data encrypted at rest and never sold**.
 - Existing assets: `frontend/public/logo.svg`, favicons, browser icons, and illustrative SVGs (beach, crystal-ball, star, thinking-face, waving-hand, globe); `splash/static/github.jpeg` screenshot.
