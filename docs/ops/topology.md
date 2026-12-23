@@ -115,7 +115,8 @@ The backup script is not in this repository.
 
 CircleCI, workflow `all` in `.circleci/config.yml`:
 
-1. `test` on every push: Go tests against `mongo:7`.
+1. `test` on every push: Go tests against `mongo:7`. On branches other than
+   `main`, `check_image` then builds the production image without uploading it.
 2. `build_and_upload` on `main`: builds `docker/main.Dockerfile` (front end,
    marketing site and Go binary in one Alpine image) and pushes it to the
    container service's registry.
