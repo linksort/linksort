@@ -44,7 +44,7 @@ export default function MobileSection({ images }) {
       overflow="hidden"
       color="white"
     >
-      {/* The hero's fade, angled the same way, so the page closes in the color it opened with. */}
+      {/* The hero's fade, angled the same way, so the page returns to the color it opened with. */}
       <Box
         aria-hidden="true"
         position="absolute"
