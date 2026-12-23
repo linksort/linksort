@@ -19,7 +19,13 @@ export const query = graphql`
       childImageSharp {
         # Specify the image processing specifications right in the query.
         # Makes it trivial to update as your page's design changes.
-        gatsbyImageData(width: 1100, placeholder: BLURRED, formats: [AUTO])
+        # 1.5 is not a default density; without it, 3x phones fetch the 2x file.
+        gatsbyImageData(
+          width: 1100
+          placeholder: BLURRED
+          formats: [AUTO]
+          outputPixelDensities: [0.25, 0.5, 1, 1.5, 2]
+        )
       }
     }
     iphoneDetail: file(relativePath: { eq: "devices/iphone-detail.png" }) {
