@@ -144,11 +144,15 @@ var percentEscape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 // RedactQuery returns the raw query with every value that may hold a token
 // replaced, because the sign-in flow puts the user's API token there. A value
 // is replaced when its parameter is named like a token or when the value
-// itself carries a token parameter, as a URL in "redirect_uri" can.
+// itself carries a token parameter, as a URL in "redirect_uri" can. In a
+// signed link (see magic.Client.Link) every value is replaced, because the
+// link gives access to the account.
 func RedactQuery(rawQuery string) string {
 	q, err := url.ParseQuery(rawQuery)
+	signed := q.Has("u") && q.Has("s")
+
 	if err != nil {
-		if throughEncoding(rawQuery, mentionsToken) {
+		if signed || throughEncoding(rawQuery, mentionsToken) {
 			// The query might still hold a token, so drop all of it.
 			return redacted
 		}
@@ -160,7 +164,7 @@ func RedactQuery(rawQuery string) string {
 
 	for name, values := range q {
 		for i, v := range values {
-			if mentionsToken(name) || throughEncoding(v, tokenAssignment.MatchString) {
+			if signed || mentionsToken(name) || throughEncoding(v, tokenAssignment.MatchString) {
 				values[i] = redacted
 				changed = true
 			}

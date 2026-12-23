@@ -38,6 +38,11 @@ func TestRedactURL(t *testing.T) {
 			"/oauth?redirect_uri=https%3A%2F%2Fexample.org%2F%23access_token%3Dabc&x=1",
 			"/oauth?redirect_uri=REDACTED&x=1",
 		},
+		{
+			"/change-password?s=abc&t=MTIz&u=a%40example.com",
+			"/change-password?s=REDACTED&t=REDACTED&u=REDACTED",
+		},
+		{"/change-password?s=abc&u=a%40example.com&x=%zz", "/change-password?REDACTED"},
 		{"/oauth?redirect_uri=%zz", "/oauth?redirect_uri=%zz"},
 		{"/oauth?%74oken=abc&x=%zz", "/oauth?REDACTED"},
 		{"/oauth?x=1;%74oken=abc", "/oauth?REDACTED"},
