@@ -9,7 +9,7 @@ export function getAutoTagTourText(canAutoTag) {
   return `Auto tags are available with ${PLUS_PLAN_NAME}. On the free plan, you can organize your links with personal tags and folders.`;
 }
 
-function tour(canAutoTag) {
+function tour(Shepherd, canAutoTag) {
   const mql = window.matchMedia("(max-width: 1023px)");
   const isMobile = mql.matches;
 
@@ -18,7 +18,7 @@ function tour(canAutoTag) {
     return;
   }
 
-  const t = new window.Shepherd.Tour({
+  const t = new Shepherd.Tour({
     useModalOverlay: true,
     defaultStepOptions: {
       classes: "shadow-md bg-purple-dark",
@@ -90,22 +90,14 @@ function tour(canAutoTag) {
 }
 
 const loadShepherd = once((cb, canAutoTag) => {
-  const link = document.createElement("link");
-  link.setAttribute("rel", "stylesheet");
-  link.setAttribute(
-    "href",
-    "https://cdn.jsdelivr.net/npm/shepherd.js@8.3.1/dist/css/shepherd.css"
-  );
-
-  const script = document.createElement("script");
-  script.setAttribute(
-    "src",
-    "https://cdn.jsdelivr.net/npm/shepherd.js@8.3.1/dist/js/shepherd.min.js"
-  );
-  script.onload = () => tour(canAutoTag);
-
-  document.head.appendChild(link);
-  document.head.appendChild(script);
+  Promise.all([
+    import("shepherd.js"),
+    import("shepherd.js/dist/css/shepherd.css"),
+  ])
+    .then(([{ default: Shepherd }]) => tour(Shepherd, canAutoTag))
+    .catch(() => {
+      // The app works without the tour.
+    });
 
   cb();
 });
