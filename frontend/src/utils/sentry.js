@@ -12,14 +12,32 @@ function stripKeys(object, keys) {
   return stripped;
 }
 
-export function stripEvent(event) {
-  if (!event.request) return event;
+// The page address is a stack frame's filename when the page itself throws.
+function stripFrames(exception) {
+  if (!exception.stacktrace?.frames) return exception;
 
-  const request = stripKeys(event.request, ["url"]);
-  if (request.headers) {
-    request.headers = stripKeys(request.headers, ["Referer"]);
+  const frames = exception.stacktrace.frames.map((frame) =>
+    stripKeys(frame, ["filename"])
+  );
+  return { ...exception, stacktrace: { ...exception.stacktrace, frames } };
+}
+
+export function stripEvent(event) {
+  const stripped = { ...event };
+
+  if (event.request) {
+    stripped.request = stripKeys(event.request, ["url"]);
+    if (event.request.headers) {
+      stripped.request.headers = stripKeys(event.request.headers, ["Referer"]);
+    }
   }
-  return { ...event, request };
+  if (event.exception?.values) {
+    stripped.exception = {
+      ...event.exception,
+      values: event.exception.values.map(stripFrames),
+    };
+  }
+  return stripped;
 }
 
 export function stripBreadcrumb(breadcrumb) {

@@ -22,6 +22,19 @@ describe("stripEvent", () => {
     });
   });
 
+  it("removes the query from the addresses in a stack trace", () => {
+    const eventWith = (filename) => ({
+      exception: {
+        values: [
+          { type: "Error", stacktrace: { frames: [{ filename, lineno: 1 }] } },
+          { type: "Error" },
+        ],
+      },
+    });
+
+    expect(stripEvent(eventWith(address))).toEqual(eventWith(stripped));
+  });
+
   it("keeps an event without a request", () => {
     expect(stripEvent({ message: "boom" })).toEqual({ message: "boom" });
   });
