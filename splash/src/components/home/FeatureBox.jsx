@@ -72,9 +72,12 @@ export default function FeatureBox() {
   return (
     <Box as="section" id="features" position="relative" zIndex={1}>
       <Container maxWidth="7xl" px={6} py={{ base: 16, md: 24 }}>
-        <Box maxW="40rem" mb={{ base: 8, md: 10 }}>
+        <Box maxW="48rem" mx="auto" textAlign="center" mb={{ base: 8, md: 10 }}>
           <Heading as="h2" fontSize={{ base: "2xl", md: "4xl" }} letterSpacing="-0.02em" color="gray.900" mb={3}>
-            All the features you expect. And more.
+            All the features you expect.{" "}
+            <Text as="span" whiteSpace="nowrap">
+              And more.
+            </Text>
           </Heading>
           <Text fontSize={{ base: "md", md: "lg" }} color="gray.700">
             All of the tools you'd expect to help you find things easily and keep things tidy. The ones marked Plus

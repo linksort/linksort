@@ -60,34 +60,41 @@ function Promise({ glyph, title, children }) {
 
 export default function Closing() {
   return (
-    <Box as="section" id="get-started" position="relative" zIndex={1}>
-      <Container maxWidth="7xl" px={6} pt={{ base: 16, md: 24 }}>
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} mb={{ base: 10, md: 14 }}>
-          <Promise glyph={<LockGlyph />} title="Private by construction">
-            We store the links you choose to save and nothing else. Data is
-            encrypted at rest, never sold, and there are no tracking cookies,
-            which is why there's no cookie banner.
-          </Promise>
-          <Promise glyph={<CodeGlyph />} title="Open source">
-            The server, the web app, and the iOS app are all on{" "}
-            <Link
-              href="https://github.com/linksort/linksort"
-              isExternal
-              color="brand.500"
-              fontWeight="semibold"
-              textDecoration="underline"
-              textUnderlineOffset="3px"
-              textDecorationColor="brand.200"
-              _hover={{ textDecorationColor: "brand.500" }}
-            >
-              GitHub
-            </Link>
-            . Read the code, run it yourself, or send a pull request.
-          </Promise>
-        </SimpleGrid>
+    <>
+      <Box as="section" id="promises" position="relative" zIndex={1} bg="brand.25">
+        <Container maxWidth="7xl" px={6} py={{ base: 16, md: 24 }}>
+          <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
+            <Promise glyph={<LockGlyph />} title="Private by construction">
+              We store the links you choose to save and nothing else. Data is
+              encrypted at rest, never sold, and there are no tracking cookies,
+              which is why there's no cookie banner.
+            </Promise>
+            <Promise glyph={<CodeGlyph />} title="Open source">
+              The server, the web app, and the iOS app are all on{" "}
+              <Link
+                href="https://github.com/linksort/linksort"
+                isExternal
+                color="brand.500"
+                fontWeight="semibold"
+                textDecoration="underline"
+                textUnderlineOffset="3px"
+                textDecorationColor="brand.200"
+                _hover={{ textDecorationColor: "brand.500" }}
+              >
+                GitHub
+              </Link>
+              . Read the code, run it yourself, or send a pull request.
+            </Promise>
+          </SimpleGrid>
+        </Container>
+      </Box>
 
-        <Pricing />
-      </Container>
-    </Box>
+      {/* No bottom padding: the footer's margin closes this section. */}
+      <Box as="section" id="get-started" position="relative" zIndex={1}>
+        <Container maxWidth="7xl" px={6} pt={{ base: 16, md: 24 }}>
+          <Pricing />
+        </Container>
+      </Box>
+    </>
   )
 }
