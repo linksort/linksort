@@ -16,6 +16,16 @@ commands:
               *)    echo "Missing or invalid scope"; exit 1 ;;
             esac
 
+  build_image:
+    steps:
+      - setup_remote_docker:
+          docker_layer_caching: true
+          version: default
+      - checkout
+      - run:
+          name: Build Image
+          command: docker build -t ls -f docker/main.Dockerfile --build-arg REACT_APP_SENTRY_DSN=$REACT_APP_SENTRY_DSN .
+
 jobs:
   test:
     working_directory: ~/repo
@@ -57,6 +67,18 @@ jobs:
           command: |
             go test -v ./...
 
+  # Branches build the production image without uploading it, so that a broken
+  # image build shows up on the pull request and not after merging.
+  check_image:
+    working_directory: ~/repo
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - attach_workspace:
+          at: /tmp/linksort-ci
+      - check_web_scope
+      - build_image
+
   build_and_upload:
     working_directory: ~/repo
     docker:
@@ -85,13 +107,7 @@ jobs:
           command: |
             sudo curl "https://s3.us-west-2.amazonaws.com/lightsailctl/latest/linux-amd64/lightsailctl" -o "/usr/local/bin/lightsailctl"
             sudo chmod +x /usr/local/bin/lightsailctl
-      - setup_remote_docker:
-          docker_layer_caching: true
-          version: default
-      - checkout
-      - run:
-          name: Build Image
-          command: docker build -t ls -f docker/main.Dockerfile --build-arg REACT_APP_SENTRY_DSN=$REACT_APP_SENTRY_DSN .
+      - build_image
       - run:
           name: Upload Image
           command: aws lightsail push-container-image --service-name ls-prod --image ls --label ls-full-$(echo $CIRCLE_SHA1 | head -c 8)
@@ -161,6 +177,13 @@ workflows:
   all:
     jobs:
       - test
+      - check_image:
+          requires:
+            - test
+          filters:
+            branches:
+              ignore:
+                - main
       - build_and_upload:
           context:
             - AWS
