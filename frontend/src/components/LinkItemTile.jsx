@@ -15,7 +15,7 @@ export default function LinkItemTile({ link }) {
       borderStyle="solid"
       borderColor="gray.100"
       overflow="hidden"
-      backgroundColor="white"
+      backgroundColor="surface"
       transition="background-color ease 0.2s"
       _hover={{ backgroundColor: "gray.50" }}
     >

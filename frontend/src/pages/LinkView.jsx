@@ -572,7 +572,7 @@ export default function LinkView() {
         height={TOOLBAR_HEIGHT}
         display="grid"
         gridTemplateColumns={TOOLBAR_GRID}
-        backgroundColor="white"
+        backgroundColor="surface"
         zIndex={2}
         translateY={scrollDirection === "DOWN" ? "-8rem" : "0"}
         transform="auto"
@@ -772,7 +772,7 @@ export default function LinkView() {
                   </Heading>
                   {isGeneratingSummary && (
                     <HStack spacing={1.5} fontSize="xs" color="gray.600">
-                      <Spinner size="xs" thickness="2px" color="brand.500" emptyColor="brand.100" />
+                      <Spinner size="xs" thickness="2px" color="link" emptyColor="brand.100" />
                       <Text as="span">Writing…</Text>
                     </HStack>
                   )}
@@ -816,7 +816,7 @@ export default function LinkView() {
               ) : (
                 <Text color="gray.600" maxWidth="65ch">
                   We couldn't read this page's text, so there's nothing to show here yet.{" "}
-                  <Link href={link.url} isExternal color="brand.500" fontWeight="semibold">
+                  <Link href={link.url} isExternal color="link" fontWeight="semibold">
                     Open the original
                   </Link>
                   .
@@ -847,7 +847,7 @@ export default function LinkView() {
               width={NOTEBOOK_WIDTH}
               height="100%"
               pointerEvents="auto"
-              backgroundColor="white"
+              backgroundColor="surface"
               borderLeftWidth="thin"
               borderLeftColor="gray.100"
               borderRightWidth={notebookHasGutter ? "thin" : 0}

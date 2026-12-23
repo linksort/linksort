@@ -143,7 +143,7 @@ export default function SidebarSearchInput({
           fontSize="sm"
           fontWeight="medium"
           color="gray.800"
-          backgroundColor="white"
+          backgroundColor="surface"
           borderRadius="md"
           _placeholder={{ color: "gray.600", fontWeight: "normal" }}
           // Hide the browser's own clear glyph; we draw our own.

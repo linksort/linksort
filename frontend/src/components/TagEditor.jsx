@@ -85,7 +85,7 @@ export default function TagEditor({ tags, onChange }) {
                 value={newTagName}
                 onChange={handleNewTagNameChange}
                 borderRadius="md"
-                background="white" />
+                background="surface" />
               <IconButton
                 variant="inherit"
                 size="xs"

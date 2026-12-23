@@ -55,7 +55,7 @@ export default function SidebarTagTree() {
               as={RouterLink}
               to="/account"
               fontSize="sm"
-              color="brand.500"
+              color="link"
               fontWeight="medium"
             >
               View plan

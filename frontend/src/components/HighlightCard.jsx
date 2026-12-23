@@ -88,7 +88,7 @@ export default function HighlightCard({
     <Box
       as="article"
       data-highlight-card={highlight.id}
-      backgroundColor="white"
+      backgroundColor="surface"
       borderWidth="thin"
       borderColor={isActive ? "gray.300" : "gray.100"}
       borderLeftWidth="3px"
@@ -149,7 +149,7 @@ export default function HighlightCard({
               </MenuItem>
               <MenuItem
                 icon={<DeleteIcon />}
-                color="red.800"
+                color="danger"
                 onClick={() => onRemove && onRemove(highlight.id)}
               >
                 Remove highlight

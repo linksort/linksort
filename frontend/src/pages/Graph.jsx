@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as vis from "vis-network/standalone/umd";
-import { Box, Center } from "@chakra-ui/react";
+import { Box, Center, useMediaQuery } from "@chakra-ui/react";
 
 import ErrorScreen from "../components/ErrorScreen";
 import NullScreen from "../components/NullScreen";
@@ -9,6 +9,7 @@ import GraphInfoPanel from "../components/GraphInfoPanel";
 import UpgradePrompt from "../components/UpgradePrompt";
 import { useLinks } from "../hooks/links";
 import { useUser } from "../hooks/auth";
+import theme, { darkColors, DARK_MODE_QUERY } from "../theme/theme";
 import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
 
 // This is a hack to get out of the React lifecycle and use vis.js
@@ -34,7 +35,14 @@ const CLUSTER_COLORS = [
   "#80a9ff", // brand
 ];
 
-function clusterGroups(nodes) {
+// The graph is drawn on a canvas, which can't read the theme's CSS variables.
+function graphColors(isDark) {
+  return isDark
+    ? { label: darkColors.gray[700], selected: darkColors.link, edgeOpacity: 0.8 }
+    : { label: theme.colors.gray[700], selected: theme.colors.link, edgeOpacity: 0.45 };
+}
+
+function clusterGroups(nodes, selectedColor) {
   const groups = {};
   let i = 0;
   nodes.forEach((n) => {
@@ -44,7 +52,7 @@ function clusterGroups(nodes) {
       color: {
         background: color,
         border: color,
-        highlight: { background: color, border: "#0a52ff" },
+        highlight: { background: color, border: selectedColor },
         hover: { background: color, border: color },
       },
     };
@@ -152,6 +160,7 @@ export default function Graph() {
   const [selectedLinkId, setSelectedLinkId] = useState("");
   const graphRef = useRef();
   const isMounted = useRef(false);
+  const [isDark] = useMediaQuery(DARK_MODE_QUERY);
   const hasTaggedLinks =
     Array.isArray(links) && links.some((l) => l.tagPaths && l.tagPaths.length > 0);
 
@@ -172,7 +181,6 @@ export default function Graph() {
           edges: new vis.DataSet(edges),
         },
         {
-          groups: clusterGroups(nodes),
           nodes: {
             borderWidth: 0,
             borderWidthSelected: 2,
@@ -183,13 +191,11 @@ export default function Graph() {
             font: {
               size: 13,
               face: '"Inter", system-ui, -apple-system, sans-serif',
-              color: "#555555",
             },
             shadow: false,
           },
           edges: {
             width: 1,
-            color: { inherit: "from", opacity: 0.45 },
             selectionWidth: 1,
             smooth: {
               type: "continuous",
@@ -215,6 +221,19 @@ export default function Graph() {
       isMounted.current = false;
     };
   }, [links, graphRef]);
+
+  // Colors are set apart from the rest because the network outlives this
+  // component and the system can switch theme at any point in its life.
+  useEffect(() => {
+    if (window.graph) {
+      const colors = graphColors(isDark);
+      window.graph.setOptions({
+        groups: clusterGroups(window.graph.body.data.nodes.get(), colors.selected),
+        nodes: { font: { color: colors.label } },
+        edges: { color: { inherit: "from", opacity: colors.edgeOpacity } },
+      });
+    }
+  }, [isDark, links]);
 
   if (isError) {
     return <ErrorScreen error={error} />;

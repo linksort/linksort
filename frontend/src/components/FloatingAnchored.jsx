@@ -62,7 +62,7 @@ export default function FloatingAnchored({
         top={`${pos.top}px`}
         left={`${pos.left}px`}
         zIndex={zIndex}
-        backgroundColor="white"
+        backgroundColor="surface"
         borderWidth="thin"
         borderColor="gray.200"
         borderRadius="3xl"

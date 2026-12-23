@@ -15,3 +15,16 @@
 [data-popper-placement="top"] .shepherd-arrow:before {
   box-shadow: 2px 2px 2px var(--chakra-colors-gray-200) !important;
 }
+
+/* Shepherd's own colors are for a white card. Its stylesheet is loaded after
+   this one, hence !important. */
+@media (prefers-color-scheme: dark) {
+  .shepherd-element,
+  .shepherd-arrow:before {
+    background: var(--chakra-colors-gray-100) !important;
+  }
+
+  .shepherd-text {
+    color: var(--chakra-colors-gray-800) !important;
+  }
+}
