@@ -25,7 +25,6 @@ export function useUser() {
  * @param {string} payload.password
  */
 export function useSignIn() {
-  const history = useHistory();
   const queryClient = useQueryClient();
 
   return useMutation(
@@ -37,7 +36,7 @@ export function useSignIn() {
     {
       onSuccess: (data) => {
         queryClient.setQueryData("user", data?.user);
-        history.push("/");
+        // AuthRoute redirects once there is a user.
       },
     }
   );
@@ -69,7 +68,6 @@ export function useSignOut() {
  * @param {string} payload.password
  */
 export function useSignUp() {
-  const history = useHistory();
   const queryClient = useQueryClient();
 
   return useMutation(
@@ -81,7 +79,7 @@ export function useSignUp() {
     {
       onSuccess: (data) => {
         queryClient.setQueryData("user", data.user);
-        history.push("/");
+        // AuthRoute redirects once there is a user.
       },
     }
   );

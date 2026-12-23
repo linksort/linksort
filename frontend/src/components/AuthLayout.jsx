@@ -1,5 +1,9 @@
 import React from "react";
-import { Link as RouterLink, useRouteMatch } from "react-router-dom";
+import {
+  Link as RouterLink,
+  useLocation,
+  useRouteMatch,
+} from "react-router-dom";
 import {
   Flex,
   Box,
@@ -12,6 +16,7 @@ import {
 } from "@chakra-ui/react";
 
 import { HEADER_HEIGHT, FOOTER_HEIGHT } from "../theme/theme";
+import { getPlanSearch } from "../utils/billing";
 import Logo from "./Logo";
 import MouseType from "./MouseType";
 
@@ -41,6 +46,7 @@ function NavItem({ to, children, isExternal }) {
 // authentication, such as SignIn, ForgotPassword, etc.
 export default function AuthLayout({ children }) {
   const isSignIn = useRouteMatch("/sign-in");
+  const search = getPlanSearch(useLocation().search);
 
   return (
     <Container maxWidth="7xl" px={6} position="relative">
@@ -70,11 +76,11 @@ export default function AuthLayout({ children }) {
             </ListItem>
             {isSignIn ? (
               <ListItem>
-                <NavItem to="/sign-up">Sign up</NavItem>
+                <NavItem to={{ pathname: "/sign-up", search }}>Sign up</NavItem>
               </ListItem>
             ) : (
               <ListItem>
-                <NavItem to="/sign-in">Sign in</NavItem>
+                <NavItem to={{ pathname: "/sign-in", search }}>Sign in</NavItem>
               </ListItem>
             )}
           </Stack>

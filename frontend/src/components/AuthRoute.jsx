@@ -4,6 +4,7 @@ import { Route, Redirect } from "react-router-dom";
 import AppLayout from "./AppLayout";
 import AuthLayout from "./AuthLayout";
 import { useUser } from "../hooks/auth";
+import { getSignedInPath } from "../utils/billing";
 
 function SmartLayout({ isAuthRequired, children }) {
   if (isAuthRequired) {
@@ -16,7 +17,6 @@ function SmartLayout({ isAuthRequired, children }) {
 export default function AuthRoute({
   component: Component,
   isAuthRequired = false,
-  redirectTo = "/",
   ...rest
 }) {
   const user = useUser();
@@ -25,9 +25,17 @@ export default function AuthRoute({
   return (
     <Route
       {...rest}
-      render={() => {
+      render={({ location }) => {
         if (shouldRedirect) {
-          return <Redirect to={redirectTo} />;
+          return (
+            <Redirect
+              to={
+                isAuthRequired
+                  ? "/sign-in"
+                  : getSignedInPath(user, location.search)
+              }
+            />
+          );
         } else {
           return (
             <SmartLayout isAuthRequired={isAuthRequired}>
