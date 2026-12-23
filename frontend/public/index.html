@@ -28,12 +28,25 @@
     -->
     <title>Linksort</title>
 
-    <script
-      async
-      defer
-      data-domain="linksort.com"
-      src="https://plausible.io/js/plausible.js"
-    ></script>
+    <!--
+      Analytics reports the full address of the page and the one before it.
+      The address of the change password page is private, so that page loads
+      no analytics and sends no referrer.
+    -->
+    <script>
+      if (/^\/change-password(\/|$)/.test(window.location.pathname)) {
+        var referrer = document.createElement("meta");
+        referrer.name = "referrer";
+        referrer.content = "no-referrer";
+        document.head.appendChild(referrer);
+      } else {
+        var analytics = document.createElement("script");
+        analytics.async = true;
+        analytics.setAttribute("data-domain", "linksort.com");
+        analytics.src = "https://plausible.io/js/plausible.js";
+        document.head.appendChild(analytics);
+      }
+    </script>
 
     <!-- Inject data from server -->
     <script>
