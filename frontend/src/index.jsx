@@ -10,8 +10,13 @@ import React from "react";
 import ReactDOM from "react-dom";
 import * as Sentry from "@sentry/react";
 import Root from "./components/Root";
+import { stripBreadcrumb, stripEvent } from "./utils/sentry";
 
-Sentry.init({ dsn: process.env.REACT_APP_SENTRY_DSN });
+Sentry.init({
+  dsn: process.env.REACT_APP_SENTRY_DSN,
+  beforeSend: stripEvent,
+  beforeBreadcrumb: stripBreadcrumb,
+});
 
 // Reload every 24hr to prevent stale CSRF tokens and stale code.
 const initialLoadTime = Date.now();
