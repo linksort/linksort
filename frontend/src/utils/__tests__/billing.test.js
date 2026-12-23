@@ -1,6 +1,7 @@
 import {
   formatBillingDate,
   formatPrice,
+  getSignedInPath,
   hasFeature,
   isBillingEnabled,
   isUpgradeRequiredError,
@@ -10,6 +11,24 @@ import {
 describe("billing utils", () => {
   it("exposes a single plan display name constant", () => {
     expect(PLUS_PLAN_NAME).toBe("Linksort Plus");
+  });
+
+  describe("getSignedInPath", () => {
+    const user = { billing: { enabled: true } };
+
+    it("continues to checkout only when the paid plan was picked", () => {
+      expect(getSignedInPath(user, "?plan=plus")).toBe(
+        "/account?billing=start"
+      );
+      expect(getSignedInPath(user, "")).toBe("/");
+      expect(getSignedInPath(user, "?plan=free")).toBe("/");
+    });
+
+    it("goes home when billing is off", () => {
+      expect(
+        getSignedInPath({ billing: { enabled: false } }, "?plan=plus")
+      ).toBe("/");
+    });
   });
 
   describe("hasFeature", () => {

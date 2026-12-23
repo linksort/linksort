@@ -1,4 +1,5 @@
 import { format, isValid, parseISO } from "date-fns";
+import queryString from "query-string";
 
 // Single source of truth for the paid plan display name.
 export const PLUS_PLAN_NAME = "Linksort Plus";
@@ -47,6 +48,32 @@ export function hasFeature(user, feature) {
 
 export function isBillingEnabled(user) {
   return Boolean(user?.billing?.enabled);
+}
+
+/**
+ * Whether the visitor picked the paid plan before signing up or signing in.
+ * The home page links to `/sign-up?plan=plus`.
+ */
+function wantsPlus(search) {
+  return queryString.parse(search).plan === "plus";
+}
+
+/**
+ * The query string for links between the signed-out pages. Carries over only
+ * the plan: the password reset page's address holds a signature and an email.
+ */
+export function getPlanSearch(search) {
+  return wantsPlus(search) ? "?plan=plus" : "";
+}
+
+/**
+ * Where to go from the sign-up and sign-in pages once there is a user.
+ * PlanSection starts checkout when it sees `billing=start`.
+ */
+export function getSignedInPath(user, search) {
+  return wantsPlus(search) && isBillingEnabled(user)
+    ? "/account?billing=start"
+    : "/";
 }
 
 export function isUpgradeRequiredError(error) {

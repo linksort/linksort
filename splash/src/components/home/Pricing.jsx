@@ -21,7 +21,7 @@ const PLUS_FEATURES = [
   "Summaries of what you save",
 ]
 
-function Plan({ name, price, per, features, featured }) {
+function Plan({ name, price, per, features, featured, href }) {
   return (
     <Flex
       direction="column"
@@ -51,7 +51,7 @@ function Plan({ name, price, per, features, featured }) {
       </Stack>
       <Button
         as="a"
-        href="/sign-up"
+        href={href}
         size="lg"
         bg={featured ? "white" : "brand.500"}
         color={featured ? "brand.600" : "white"}
@@ -133,8 +133,15 @@ export default function Pricing() {
         </Text>
       </Box>
       <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} mb={6}>
-        <Plan name="Free" price={0} per="for as long as you like" features={FREE_FEATURES} />
-        <Plan featured name={PLUS.name} price={PLUS.price} per="a year" features={PLUS_FEATURES} />
+        <Plan name="Free" price={0} per="for as long as you like" features={FREE_FEATURES} href="/sign-up" />
+        <Plan
+          featured
+          name={PLUS.name}
+          price={PLUS.price}
+          per="a year"
+          features={PLUS_FEATURES}
+          href="/sign-up?plan=plus"
+        />
       </SimpleGrid>
       <PriceChart />
       <Text fontSize="sm" color="gray.700" textAlign="center" mt={6}>

@@ -438,4 +438,57 @@ describe("PlanSection", () => {
     });
     consoleErrorSpy.mockRestore();
   });
+
+  describe("arriving with ?billing=start", () => {
+    it("starts checkout once", async () => {
+      apiFetch.mockResolvedValue({ url: "https://checkout.stripe.test/s" });
+
+      const { queryClient } = renderPlan(
+        makeUser(),
+        "/account?billing=start"
+      );
+
+      await waitFor(() => {
+        expect(redirectSpy).toHaveBeenCalledWith(
+          "https://checkout.stripe.test/s"
+        );
+      });
+      act(() => {
+        queryClient.setQueryData("user", makeUser({ firstName: "New" }));
+      });
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+      expect(apiFetch).toHaveBeenCalledWith("/api/billing/checkout", {
+        method: "POST",
+        body: {},
+      });
+    });
+
+    it.each(["grandfathered", "active", "trialing", "past_due"])(
+      "shows the plan instead of starting checkout for %s",
+      (status) => {
+        renderPlan(
+          makeUser({ billing: { enabled: true, status } }),
+          "/account?billing=start"
+        );
+
+        expect(screen.getByText(PLUS_PLAN_NAME)).toBeInTheDocument();
+        expect(apiFetch).not.toHaveBeenCalled();
+      }
+    );
+
+    it("leaves the Upgrade button to retry when checkout fails", async () => {
+      const consoleErrorSpy = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      apiFetch.mockRejectedValueOnce(new Error("Stripe is down"));
+
+      renderPlan(makeUser(), "/account?billing=start");
+
+      expect(await screen.findByText("Stripe is down")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).not.toBeDisabled();
+      consoleErrorSpy.mockRestore();
+    });
+  });
 });
