@@ -232,7 +232,7 @@ The home page below the hero is composed from `splash/src/components/home/` (see
 - `MAILGUN_KEY` - Email service for password resets
 - `APP_SECRET` - Application secret for CSRF tokens
 - `FRONTEND_HOSTNAME` and `FRONTEND_PORT` - Frontend proxy configuration for development
-- `BILLING_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`, `BILLING_GRANDFATHER_BEFORE`, `APP_URL` - Billing; off unless a provider is configured. See "Subscriptions (Billing)" in `README.md`
+- `BILLING_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`, `STRIPE_MANAGED_PAYMENTS`, `BILLING_GRANDFATHER_BEFORE`, `APP_URL` - Billing; off unless a provider is configured. See "Subscriptions (Billing)" in `README.md`
 - `LOG_PUTTER` - AWS IAM role ARN used to access AWS APIs (CloudWatch Logs, Bedrock), called "LOG_PUTTER" for historical reasons. Optional: when unset, the server falls back to the default AWS credential chain, which is the easiest setup for local development.
 
 ## Page Content Extraction

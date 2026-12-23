@@ -14,18 +14,21 @@ import (
 // Stripe is the Provider backed by the official stripe-go SDK. Requests use
 // the API version that the SDK pins (stripe.APIVersion).
 type Stripe struct {
-	client *stripe.Client
+	client          *stripe.Client
+	managedPayments bool
 }
 
 // NewStripe returns a Stripe provider using the given secret key.
-func NewStripe(secretKey string) *Stripe {
-	return &Stripe{client: stripe.NewClient(secretKey)}
+// managedPayments says whether checkout sells through Stripe Managed
+// Payments, where Link is the seller and handles sales tax.
+func NewStripe(secretKey string, managedPayments bool) *Stripe {
+	return &Stripe{client: stripe.NewClient(secretKey), managedPayments: managedPayments}
 }
 
 // NewStripeWithBackends is NewStripe with custom backends, for tests that
 // point the SDK at a stub server.
-func NewStripeWithBackends(secretKey string, b *stripe.Backends) *Stripe {
-	return &Stripe{client: stripe.NewClient(secretKey, stripe.WithBackends(b))}
+func NewStripeWithBackends(secretKey string, managedPayments bool, b *stripe.Backends) *Stripe {
+	return &Stripe{client: stripe.NewClient(secretKey, stripe.WithBackends(b)), managedPayments: managedPayments}
 }
 
 func (s *Stripe) CreateCustomer(ctx context.Context, p *CustomerParams) (string, error) {
@@ -76,6 +79,11 @@ func (s *Stripe) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (
 		},
 		SubscriptionData: &stripe.CheckoutSessionCreateSubscriptionDataParams{
 			Metadata: map[string]string{"linksortUserId": p.UserID},
+		},
+		// Always sent: when it is left out, the Stripe account's default
+		// decides who the seller is and whether tax is added.
+		ManagedPayments: &stripe.CheckoutSessionCreateManagedPaymentsParams{
+			Enabled: stripe.Bool(s.managedPayments),
 		},
 		SuccessURL: stripe.String(p.SuccessURL),
 		CancelURL:  stripe.String(p.CancelURL),

@@ -19,6 +19,7 @@ import (
 //	STRIPE_SECRET_KEY           Stripe secret (or restricted) API key
 //	STRIPE_WEBHOOK_SECRET       signing secret of the webhook endpoint (whsec_...)
 //	STRIPE_PRICE_ID             the recurring Price of Linksort Plus (price_...)
+//	STRIPE_MANAGED_PAYMENTS     true or false: sell through Stripe Managed Payments
 //	BILLING_GRANDFATHER_BEFORE  RFC 3339 instant; accounts created before it keep every feature
 //	APP_URL                     where Stripe redirects back to (default https://linksort.com,
 //	                            or http://localhost:$PORT in development)
@@ -33,6 +34,7 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 	secretKey := getenv("STRIPE_SECRET_KEY", "")
 	webhookSecret := getenv("STRIPE_WEBHOOK_SECRET", "")
 	priceID := getenv("STRIPE_PRICE_ID", "")
+	managedPayments := strings.ToLower(strings.TrimSpace(getenv("STRIPE_MANAGED_PAYMENTS", "")))
 
 	if provider == "" && secretKey != "" {
 		provider = "stripe"
@@ -47,6 +49,7 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 			{"STRIPE_SECRET_KEY", secretKey},
 			{"STRIPE_WEBHOOK_SECRET", webhookSecret},
 			{"STRIPE_PRICE_ID", priceID},
+			{"STRIPE_MANAGED_PAYMENTS", managedPayments},
 		} {
 			if v[1] == "" {
 				missing = append(missing, v[0])
@@ -57,7 +60,11 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 			return cfg, fmt.Errorf("billing: BILLING_PROVIDER=stripe needs %s", strings.Join(missing, ", "))
 		}
 
-		cfg.Provider = billing.NewStripe(secretKey)
+		if managedPayments != "true" && managedPayments != "false" {
+			return cfg, fmt.Errorf("billing: STRIPE_MANAGED_PAYMENTS must be true or false, got %q", managedPayments)
+		}
+
+		cfg.Provider = billing.NewStripe(secretKey, managedPayments == "true")
 	case "fake":
 		if isProd {
 			return cfg, fmt.Errorf("billing: BILLING_PROVIDER=fake is not allowed when PRODUCTION=1")
