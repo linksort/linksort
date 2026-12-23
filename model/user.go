@@ -28,6 +28,17 @@ type User struct {
 	UserTags           UserTags           `json:"userTags"`
 	HasSeenWelcomeTour bool               `json:"hasSeenWelcomeTour"`
 	LastLinkReviewAt   time.Time          `json:"lastLinkReviewAt" bson:"lastLinkReviewAt,omitempty"`
+	// BillingState is server-managed and never part of the JSON; see
+	// BillingState.
+	BillingState *BillingState `json:"-" bson:"billing,omitempty"`
+
+	// Plan, Features and Billing are computed from BillingState, the
+	// account's age and the server's billing configuration by
+	// billing.Entitlements.Decorate whenever a user is loaded. They are
+	// never stored.
+	Plan     Plan             `json:"plan,omitempty" bson:"-"`
+	Features map[Feature]bool `json:"features,omitempty" bson:"-"`
+	Billing  *BillingView     `json:"billing,omitempty" bson:"-"`
 }
 
 type UserStore interface {
