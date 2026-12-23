@@ -4,8 +4,14 @@ import { ArrowUpIcon } from "@chakra-ui/icons";
 
 import Textarea from "./Textarea";
 
-export default function MessageInput({ onSendMessage, isLoading, isStreaming, onAbort }) {
-  const [message, setMessage] = useState("");
+export default function MessageInput({
+  onSendMessage,
+  isLoading,
+  isStreaming,
+  onAbort,
+  initialValue = "",
+}) {
+  const [message, setMessage] = useState(initialValue);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -15,7 +21,10 @@ export default function MessageInput({ onSendMessage, isLoading, isStreaming, on
     setMessage("");
 
     try {
-      await onSendMessage(messageText);
+      const result = await onSendMessage(messageText);
+      if (result?.upgradeRequired) {
+        setMessage(messageText);
+      }
     } catch (error) {
       // Error handling is done in the hook
       console.error("Failed to send message:", error);

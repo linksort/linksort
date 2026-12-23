@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react-hooks';
 import { QueryClient, QueryClientProvider } from 'react-query';
-import { useConverse } from '../chat';
+import { useChat, useConverse } from '../chat';
+import apiFetch from '../../utils/apiFetch';
 
 // Mock apiFetch and csrfStore
 jest.mock('../../utils/apiFetch', () => ({
@@ -281,5 +282,90 @@ describe('useConverse trigger requests', () => {
     const body = JSON.parse(global.fetch.mock.calls[0][1].body);
     expect(body.message).toBe('Hello there');
     expect(body).not.toHaveProperty('trigger');
+  });
+
+  it('sets upgradeRequired instead of error on HTTP 402 upgrade_required', async () => {
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 402,
+      json: async () => ({
+        message: 'Upgrade to Linksort Plus to use the assistant.',
+        code: 'upgrade_required',
+        feature: 'assistant',
+      }),
+    });
+
+    jest.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = renderHook(() => useConverse(), { wrapper });
+
+    await act(async () => {
+      await result.current.sendMessage('conv-1', 'Hello there');
+    });
+
+    expect(result.current.upgradeRequired).toBe(true);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.error).toBeNull();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith(['conversations', 'detail', 'conv-1']);
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith('user');
+
+    act(() => {
+      result.current.resetUpgradeRequired();
+    });
+    expect(result.current.upgradeRequired).toBe(false);
+  });
+});
+
+describe('useChat 402 draft preservation', () => {
+  let queryClient;
+  let wrapper;
+
+  beforeEach(() => {
+    const plusUser = {
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+    };
+    window.__SERVER_DATA__ = { user: plusUser };
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Infinity },
+        mutations: { retry: false },
+      },
+    });
+    queryClient.setQueryData('user', plusUser);
+
+    wrapper = ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        {children}
+      </QueryClientProvider>
+    );
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    window.__SERVER_DATA__ = {};
+  });
+
+  it('saves unsentDraft when creating a conversation returns 402', async () => {
+    const upgradeError = new Error('Upgrade to Linksort Plus');
+    upgradeError.status = 402;
+    upgradeError.code = 'upgrade_required';
+
+    apiFetch.mockImplementation((url, options) => {
+      if (url === '/api/conversations' && options?.method === 'POST') {
+        return Promise.reject(upgradeError);
+      }
+      return new Promise(() => {});
+    });
+
+    const { result } = renderHook(() => useChat(), { wrapper });
+
+    await act(async () => {
+      await result.current.handleSendMessage('Summarize my saved articles');
+    });
+
+    expect(result.current.upgradeRequired).toBe(true);
+    expect(result.current.unsentDraft).toBe('Summarize my saved articles');
   });
 });
