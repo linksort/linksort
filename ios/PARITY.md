@@ -169,6 +169,7 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 | SwiftUI + `@Observable`, async/await, URLSession, no third-party deps | ✅ |
 | Layers: Kit API/Models/Keychain/Theme; app Features/Store/Filters | ✅ |
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
+| Dark theme following the system setting (web only so far; the app is fixed to light in `LinksortApp.swift`) | Not implemented yet |
 | 401 → sign out; connectivity error screen with retry | ✅ |
 | Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances) + UI tests with mocks + opt-in share-sheet end-to-end test | ✅ (65 Kit + 21 app unit tests, 10 UI tests + 1 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
