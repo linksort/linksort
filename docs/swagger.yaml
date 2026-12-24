@@ -521,7 +521,7 @@ definitions:
         allOf:
         - $ref: '#/definitions/model.Plan'
         description: |-
-          Plan, Features and Billing are computed from BillingState, the
+          Plan, Features and Billing are computed from BillingState, AppStore, the
           account's age and the server's billing configuration by
           billing.Entitlements.Decorate whenever a user is loaded. They are
           never stored.

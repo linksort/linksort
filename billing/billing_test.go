@@ -83,6 +83,84 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestAppStoreStatus(t *testing.T) {
+	future := now.Add(24 * time.Hour)
+	past := now.Add(-time.Minute)
+
+	for _, tt := range []struct {
+		Name  string
+		State *model.AppStoreState
+		Want  bool
+	}{
+		{"none", nil, false},
+		{"account token only", &model.AppStoreState{AccountToken: "t"}, false},
+		{"active", &model.AppStoreState{Status: model.AppStoreStatusActive, AutoRenew: true, ExpiresAt: future}, true},
+		{"active, renewal news late", &model.AppStoreState{Status: model.AppStoreStatusActive, AutoRenew: true, ExpiresAt: past}, true},
+		{"active, won't renew", &model.AppStoreState{Status: model.AppStoreStatusActive, ExpiresAt: future}, true},
+		{"active, won't renew, ends now", &model.AppStoreState{Status: model.AppStoreStatusActive, ExpiresAt: now}, false},
+		{"grace period", &model.AppStoreState{Status: model.AppStoreStatusGracePeriod, AutoRenew: true, ExpiresAt: past, GraceExpiresAt: future}, true},
+		{"grace period over", &model.AppStoreState{Status: model.AppStoreStatusGracePeriod, AutoRenew: true, ExpiresAt: past, GraceExpiresAt: now}, false},
+		{"billing retry", &model.AppStoreState{Status: model.AppStoreStatusBillingRetry, AutoRenew: true, ExpiresAt: past}, false},
+		{"expired", &model.AppStoreState{Status: model.AppStoreStatusExpired, ExpiresAt: past}, false},
+		{"revoked before its end", &model.AppStoreState{Status: model.AppStoreStatusRevoked, AutoRenew: true, ExpiresAt: future, RevokedAt: past}, false},
+		{"unknown status fails closed", &model.AppStoreState{Status: 99, AutoRenew: true, ExpiresAt: future}, false},
+	} {
+		t.Run(tt.Name, func(t *testing.T) {
+			u := &model.User{ID: "u1", CreatedAt: now, AppStore: tt.State}
+			if status, paid := on().Status(u); status != model.BillingStatusNone || paid != tt.Want {
+				t.Errorf("got (%s, %v), want (none, %v)", status, paid, tt.Want)
+			}
+		})
+	}
+}
+
+// Any one source is enough, and the App Store never changes the status that
+// describes grandfathering and Stripe.
+func TestStatusCombinesSources(t *testing.T) {
+	appStore := map[bool]*model.AppStoreState{
+		false: {Status: model.AppStoreStatusExpired},
+		true:  {Status: model.AppStoreStatusActive, AutoRenew: true},
+	}
+	stripe := []struct {
+		State      *model.BillingState
+		WantStatus model.BillingStatus
+		Paid       bool
+	}{
+		{nil, model.BillingStatusNone, false},
+		{&model.BillingState{CustomerID: "cus_1", Status: "active"}, model.BillingStatusActive, true},
+		{&model.BillingState{CustomerID: "cus_1", Status: "past_due"}, model.BillingStatusPastDue, true},
+		{&model.BillingState{CustomerID: "cus_1", Status: "unpaid"}, model.BillingStatusPastDue, false},
+		{&model.BillingState{CustomerID: "cus_1", Status: "canceled"}, model.BillingStatusCanceled, false},
+	}
+
+	for _, grandfathered := range []bool{false, true} {
+		for _, s := range stripe {
+			for apple, state := range appStore {
+				u := &model.User{CreatedAt: now, BillingState: s.State, AppStore: state}
+				wantStatus := s.WantStatus
+				if grandfathered {
+					u.CreatedAt = cutoff.Add(-time.Hour)
+					wantStatus = model.BillingStatusGrandfathered
+				}
+				wantPaid := grandfathered || s.Paid || apple
+
+				status, paid := on().Status(u)
+				if status != wantStatus || paid != wantPaid {
+					t.Errorf("grandfathered %v, stripe %+v, apple %v: got (%s, %v), want (%s, %v)",
+						grandfathered, s.State, apple, status, paid, wantStatus, wantPaid)
+				}
+
+				// The portal is Stripe's, whatever Apple says.
+				without := *u
+				without.AppStore = nil
+				if on().CanManage(u) != on().CanManage(&without) {
+					t.Errorf("stripe %+v, apple %v: the App Store changed CanManage", s.State, apple)
+				}
+			}
+		}
+	}
+}
+
 func TestComputedFieldsAreIgnored(t *testing.T) {
 	// Has recomputes from the stored state; the computed (JSON) fields
 	// carry no authority even if something set them.

@@ -104,6 +104,17 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 					"billing.customerId": bson.M{"$exists": true},
 				}),
 		},
+		{
+			// An App Store subscription belongs to one user. Partial for
+			// the same reasons.
+			Keys: bson.D{primitive.E{Key: "appStore.originalTransactionId", Value: 1}},
+			Options: options.Index().
+				SetName("appStore_originalTransactionId").
+				SetUnique(true).
+				SetPartialFilterExpression(bson.M{
+					"appStore.originalTransactionId": bson.M{"$exists": true},
+				}),
+		},
 	})
 	if err != nil {
 		return errors.Wrap(op, err)

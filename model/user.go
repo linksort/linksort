@@ -31,8 +31,11 @@ type User struct {
 	// BillingState is server-managed and never part of the JSON; see
 	// BillingState.
 	BillingState *BillingState `json:"-" bson:"billing,omitempty"`
+	// AppStore is server-managed and never part of the JSON; see
+	// AppStoreState.
+	AppStore *AppStoreState `json:"-" bson:"appStore,omitempty"`
 
-	// Plan, Features and Billing are computed from BillingState, the
+	// Plan, Features and Billing are computed from BillingState, AppStore, the
 	// account's age and the server's billing configuration by
 	// billing.Entitlements.Decorate whenever a user is loaded. They are
 	// never stored.

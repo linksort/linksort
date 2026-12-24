@@ -60,8 +60,11 @@ func (e *Entitlements) enabled() bool {
 	return e != nil && e.Enabled
 }
 
-// Status returns the user's billing status and whether it grants the paid
-// plan. The rules, in order:
+// Status returns the user's billing status and whether she has the paid plan.
+// She has it if she is grandfathered or if either Stripe or the App Store
+// grants it. The status only ever describes grandfathering and the Stripe
+// subscription, so it can be "none" or "canceled" for a user whose paid plan
+// comes from the App Store (see appStoreActive). The rules, in order:
 //
 //   - Billing off: everyone has the paid plan.
 //   - Created before GrandfatherBefore: "grandfathered", paid plan.
@@ -94,7 +97,30 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 		return model.BillingStatusGrandfathered, true
 	}
 
-	return e.subscriptionStatus(u.BillingState)
+	status, paid := e.subscriptionStatus(u.BillingState)
+
+	return status, paid || e.appStoreActive(u.AppStore)
+}
+
+// appStoreActive reports whether the App Store subscription grants the paid
+// plan: while Apple says it is active or in the billing grace period. As with
+// Stripe, one that is due to renew keeps access past the end of its period,
+// in case the news of the renewal is late, but one that won't renew does not.
+// The grace period ends on time either way. Billing retry without a grace
+// period, expired, revoked and unknown statuses grant nothing.
+func (e *Entitlements) appStoreActive(st *model.AppStoreState) bool {
+	if st == nil {
+		return false
+	}
+
+	switch st.Status {
+	case model.AppStoreStatusActive:
+		return st.AutoRenew || e.now().Before(st.ExpiresAt)
+	case model.AppStoreStatusGracePeriod:
+		return e.now().Before(st.GraceExpiresAt)
+	default:
+		return false
+	}
 }
 
 func (e *Entitlements) subscriptionStatus(st *model.BillingState) (model.BillingStatus, bool) {
