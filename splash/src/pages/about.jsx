@@ -59,11 +59,6 @@ export const query = graphql`
         gatsbyImageData(width: 400, placeholder: BLURRED, formats: [AUTO])
       }
     }
-    catherine: file(relativePath: { eq: "catherine.png" }) {
-      childImageSharp {
-        gatsbyImageData(width: 400, placeholder: BLURRED, formats: [AUTO])
-      }
-    }
   }
 `
 
@@ -124,15 +119,8 @@ export default function About({ data, location }) {
               <WrapItem key="alex" width={["100%", "calc(50% - 2rem)"]}>
                 <Bio
                   name="Alexander Richey"
-                  blurb="Alex is a Senior Software Engineer at Amazon Web Services. On nights and weekends, he is the founder of Linksort. He holds a bachelors from N.Y.U. and a masters from Columbia University."
+                  blurb="Alex is a Principal Engineer at Amazon Web Services. On nights and weekends, he is the founder of Linksort. He holds a bachelor's from N.Y.U. and a master's from Columbia University."
                   imageSrc={data.alex.childImageSharp.gatsbyImageData}
-                />
-              </WrapItem>
-              <WrapItem key="catherine" width={["100%", "calc(50% - 2rem)"]}>
-                <Bio
-                  name="Catherine Vidos"
-                  blurb="Catherine works in constume design in the film industry. On nights and weekends, she's a Frontend Engineer at Linksort. She holds a bachelors from Barnard College."
-                  imageSrc={data.catherine.childImageSharp.gatsbyImageData}
                 />
               </WrapItem>
             </Wrap>
