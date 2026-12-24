@@ -5,7 +5,15 @@
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)" />
+    <!-- Keeps the page dark until the app's own styles arrive. -->
+    <style>
+      @media (prefers-color-scheme: dark) {
+        html { background-color: #161616; }
+      }
+    </style>
     <meta name="csrf" content="//CSRF//" />
     <meta
       name="description"

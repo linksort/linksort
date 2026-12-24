@@ -9,9 +9,9 @@ import {
   Stack,
   HStack,
 } from "@chakra-ui/react"
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
+import { motion, AnimatePresence } from "framer-motion"
 
-import { useTypewriter, useInView } from "./useDemoMotion"
+import { useTypewriter, useInView, useReducedMotion } from "./useDemoMotion"
 
 const MotionBox = motion(Box)
 const EASE = [0.16, 1, 0.3, 1]

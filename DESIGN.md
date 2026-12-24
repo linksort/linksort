@@ -190,6 +190,15 @@ A near-monochrome paper palette with a single saturated blue; everything else is
 - **Highlight** (`{colors.highlight}`, theme `highlight.100`): the fill of text the user highlighted in a saved article, and nothing else. 11.3:1 against Ink, 5.1:1 against Graphite. Like a highlighter on an index card, it marks content the user made; it is the one deliberate exception to the One Pen Rule.
 - **Highlight Deep** (`{colors.highlight-deep}`, theme `highlight.200`): one step deeper for a hovered, focused, or just-jumped-to mark, and the 3px left edge of highlight quotes in the Notebook and the Notes & highlights view.
 
+### Dark theme
+The web app follows the system setting (`prefers-color-scheme`); there is no in-app switch. The values are `darkColors` in `frontend/src/theme/theme.js`, applied by redefining Chakra's CSS variables under the media query. Do not use Chakra's color mode, `useColorModeValue` or `_dark`: Chakra always believes it is in light mode.
+
+- The gray ramp keeps its meaning and changes direction: `gray.50` is the quietest fill and `gray.900` the strongest text in both themes. A component built on grays needs nothing extra.
+- Pick by job where the two themes differ: `surface` for card faces and panels, `link` for blue text and icons, `danger` for red text, `fieldBorder` for the edge of a text field. `white` and `brand.500` do not change, so they are for solid fills and the labels on them.
+- Text is at least 4.5:1 on every background it is used on. Field borders, focus rings and status dots are at least 3:1. `frontend/src/__tests__/theme.test.js` enforces this; add new pairs there.
+- Canvas drawing (the topic graph) cannot read CSS variables and takes its colors from `darkColors` directly.
+- iOS is light only for now.
+
 ### Named Rules
 **The One Pen Rule.** Linksort Blue appears only on things the user can press or has said. Headings, borders, icons at rest, and backgrounds never use it. If a screen has more than a handful of blue elements, something is wrong.
 
@@ -223,7 +232,7 @@ A near-monochrome paper palette with a single saturated blue; everything else is
 A three-column application shell on a paper ground.
 
 - **Sidebar** (`{spacing.sidebar}` = 18rem, fixed, Paper background, hairline right edge): logo in a 5rem header band, then stacked ghost buttons at 1.75rem height with 0.25rem gaps, grouped into collapsible sections with 2rem between groups.
-- **Header** (`{spacing.header}` = 4rem, white, hairline bottom edge): current view title on the left, "New Link" primary button, feedback, chat toggle, and settings on the right in a 1rem-spaced row.
+- **Header** (`{spacing.header}` = 4rem, white, hairline bottom edge): current view title on the left, "New Link" primary button, feedback, chat toggle, and settings on the right in a 0.5rem-spaced row (joined, with no gaps, below the sidebar breakpoint).
 - **Content**: a responsive CSS grid of link cards with 1.5rem gaps: 1 column below 640px, 2 columns from 640px, 3 columns from 1024px. The comfy and condensed views swap the tile for a horizontal row.
 - **Chat panel** (`{spacing.chat}` = 25rem, white, hairline left edge): visible only at ≥1536px when toggled on; below that, chat lives in a full-height drawer. Messages stack with 0.75rem gaps; the composer sits at the bottom with a hairline top edge.
 - **Breakpoints**: 640 / 768 / 1024 / 1280 (Chakra `sm`–`xl`) plus the 1536px desktop-chat threshold.
@@ -296,7 +305,7 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 
 ### Navigation
 - **Sidebar**: Paper background, Logo in the 4rem band, then `SidebarButton`s (ghost, 1.75rem tall, `md` radius, Body Small at 500 weight, 14px left icon, Paper Edge tint on hover). Active views tint Paper Edge. Section headers are buttons: 0.6875rem semibold uppercase at 0.06em in Graphite with a 16px chevron, `aria-expanded`. Folder tree indents 1rem per level. 1.75rem between groups.
-- **Header**: white, 4rem (3.5rem below the sidebar breakpoint), hairline bottom edge, Title-style view name on the left (folder/tag/search on the grid, "Graph", "Account", or the link's title once scrolled), actions on the right at `sm` size: one solid blue "New Link", then Paper Edge chips (Feedback, chat toggle that darkens to Pencil when on, settings) — the same control chip as the link cards, never ghost. The title is 1.125rem at -0.01em. Mobile uses the same buttons, never square-joined.
+- **Header**: white, 4rem (3.5rem below the sidebar breakpoint), hairline bottom edge, Title-style view name on the left (folder/tag/search on the grid, "Graph", "Account", or the link's title once scrolled), actions on the right at `sm` size: one solid blue "New Link", then Paper Edge chips (Feedback, chat toggle that darkens to Pencil when on, settings) — the same control chip as the link cards, never ghost. The title is 1.125rem at -0.01em. Below the sidebar breakpoint the actions are icon-only (New link, menu, chat, settings) and joined into one row: no gaps, only the outer corners rounded, Pencil hairlines between the gray chips.
 - **Mobile**: hamburger opens the sidebar as a drawer; a FloatingPill holds filter controls.
 
 ### Chat (signature)

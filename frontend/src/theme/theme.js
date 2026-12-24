@@ -1,3 +1,5 @@
+import { keyframes } from "@chakra-ui/react";
+
 const sans = `"Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif`;
 const serif = `Georgia, "Source Serif Pro", serif`;
 const mono = `SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace`;
@@ -5,6 +7,20 @@ const mono = `SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier Ne
 export const HEADER_HEIGHT = "4rem";
 export const HEADER_HEIGHT_MOBILE = "3.5rem";
 export const FOOTER_HEIGHT = "8rem";
+
+export const DARK_MODE_QUERY = "(prefers-color-scheme: dark)";
+
+// Chakra's own version of this writes the light grays in as fixed values.
+const skeletonPulse = keyframes`
+  from {
+    border-color: var(--chakra-colors-gray-100);
+    background: var(--chakra-colors-gray-100);
+  }
+  to {
+    border-color: var(--chakra-colors-gray-400);
+    background: var(--chakra-colors-gray-400);
+  }
+`;
 
 const theme = {
   breakpoints: {
@@ -36,8 +52,8 @@ const theme = {
       variants: {
         outline: {
           field: {
-            borderColor: "gray.200",
-            _hover: { borderColor: "gray.300" },
+            borderColor: "fieldBorder",
+            _hover: { borderColor: "fieldBorderHover" },
           },
         },
       },
@@ -45,6 +61,12 @@ const theme = {
     Textarea: {
       defaultProps: {
         focusBorderColor: "accent",
+      },
+      variants: {
+        outline: {
+          borderColor: "fieldBorder",
+          _hover: { borderColor: "fieldBorderHover" },
+        },
       },
     },
     Button: {
@@ -66,6 +88,12 @@ const theme = {
                 _hover: { bg: "gray.200", _disabled: { bg: "gray.100" } },
                 _active: { bg: "gray.300" },
               }
+            : props.colorScheme === "red"
+            ? {
+                bg: "dangerSolid",
+                _hover: { bg: "dangerSolidHover", _disabled: { bg: "dangerSolid" } },
+                _active: { bg: "dangerSolidActive" },
+              }
             : {},
         outline: (props) =>
           props.colorScheme === "gray"
@@ -75,6 +103,8 @@ const theme = {
                 _hover: { bg: "gray.50" },
                 _active: { bg: "gray.100" },
               }
+            : props.colorScheme === "brand"
+            ? { color: "brandText" }
             : {},
         ghost: (props) =>
           props.colorScheme === "gray"
@@ -83,12 +113,15 @@ const theme = {
                 _hover: { bg: "gray.100" },
                 _active: { bg: "gray.200" },
               }
+            : props.colorScheme === "brand"
+            ? { color: "brandText" }
             : {},
       },
     },
     Menu: {
       baseStyle: {
         list: {
+          bg: "surface",
           borderColor: "gray.200",
           borderRadius: "lg",
           boxShadow: "rgba(0, 0, 0, 0.1) 0px 8px 24px -4px",
@@ -104,6 +137,7 @@ const theme = {
     Popover: {
       baseStyle: {
         content: {
+          "--popper-bg": "var(--chakra-colors-surface)",
           borderColor: "gray.200",
           borderRadius: "xl",
           boxShadow: "rgba(0, 0, 0, 0.12) 0px 12px 32px -8px",
@@ -116,15 +150,35 @@ const theme = {
     Modal: {
       baseStyle: {
         dialog: {
+          bg: "surface",
           borderRadius: "xl",
           boxShadow: "rgba(0, 0, 0, 0.16) 0px 16px 48px -8px",
         },
       },
     },
+    Drawer: {
+      baseStyle: {
+        dialog: { bg: "surface" },
+      },
+    },
+    CloseButton: {
+      baseStyle: {
+        _hover: { bg: "closeHover" },
+        _active: { bg: "closeActive" },
+      },
+    },
+    Skeleton: {
+      baseStyle: ({ speed }) => ({
+        borderColor: "gray.100",
+        background: "gray.400",
+        animation: `${speed}s linear infinite alternate ${skeletonPulse}`,
+      }),
+    },
     Tooltip: {
       baseStyle: {
         bg: "gray.800",
-        color: "white",
+        "--popper-arrow-bg": "var(--chakra-colors-gray-800)",
+        color: "surface",
         borderRadius: "md",
         fontSize: "xs",
         px: 2,
@@ -150,6 +204,23 @@ const theme = {
 
     primary: "#558cff", // brand.300
     accent: "#80a9ff", // brand.200
+
+    // Colors named for their job. Use these, not white, brand.500 or red.800,
+    // wherever the dark theme needs a different answer: `white` and
+    // `brand.500` are the same in both themes (a label on a solid button and
+    // the button itself), while `surface` and `link` change.
+    surface: "#FFFFFF", // panels, cards, menus, fields
+    link: "#0a52ff", // blue text, icons and spinners; brand.500
+    brandText: "#0042cc", // outline and ghost button labels; brand.600
+    fieldBorder: "#DDDDDD", // edge of a text field; gray.200
+    fieldBorderHover: "#CCCCCC", // gray.300
+    danger: "#ca2e48", // red text; red.800
+    dangerSolid: "#e7a0ac", // red button fill; red.500
+    dangerSolidHover: "#e18595", // red.600
+    dangerSolidActive: "#d86477", // red.700
+    faviconPlate: "transparent",
+    closeHover: "rgba(0, 0, 0, 0.06)", // blackAlpha.100
+    closeActive: "rgba(0, 0, 0, 0.08)", // blackAlpha.200
 
     // Highlighter yellow: the one non-blue, non-gray color in the chrome,
     // reserved for text the user highlighted (article marks, quote edges,
@@ -331,6 +402,79 @@ const theme = {
       800: "#c71e8e",
       900: "#7d0053",
     },
+  },
+};
+
+// The dark theme, as differences from `colors` above. The gray ramp keeps its
+// meaning and changes direction: 50 is still the quietest fill and 900 the
+// strongest text. Everything not listed is the same in both themes.
+//
+// Text pairs meet WCAG 2.1 AA (4.5:1) and field borders, status dots and focus
+// rings meet 3:1. `src/__tests__/theme.test.js` checks them; run it after changing
+// a value. Keep `surface` in step with `public/index.html` and the rest with
+// `handler/oauth/templates/oauth.html`, which can't import it.
+export const darkColors = {
+  surface: "#161616",
+  link: "#8FB3FF",
+  brandText: "#8FB3FF",
+  fieldBorder: "#7A7A7A",
+  fieldBorderHover: "#A3A3A3",
+  danger: "#F2919F",
+  dangerSolid: "#ca2e48",
+  dangerSolidHover: "#B02840",
+  dangerSolidActive: "#962236",
+  faviconPlate: "#E6E6E6",
+  closeHover: "rgba(255, 255, 255, 0.08)",
+  closeActive: "rgba(255, 255, 255, 0.16)",
+
+  gray: {
+    50: "#1E1E1E",
+    100: "#2A2A2A",
+    200: "#383838",
+    300: "#4A4A4A",
+    400: "#8C8C8C",
+    500: "#A3A3A3",
+    600: "#B0B0B0",
+    700: "#C4C4C4",
+    800: "#E6E6E6",
+    900: "#F7F7F7",
+  },
+
+  // Only the tints change. 200 and up are the brand itself.
+  brand: {
+    25: "#171D2B",
+    50: "#1B2A4D",
+    100: "#263C70",
+  },
+
+  highlight: {
+    100: "#4A3F0C",
+    200: "#73621A",
+  },
+
+  red: { 50: "#37181D" },
+  green: { 600: "#1b9f00" },
+};
+
+// Chakra publishes every color as a CSS variable, so redefining the variables
+// under the media query is the whole theme switch: the browser does it, before
+// first paint and again whenever the system setting changes, and components
+// never ask which theme is on.
+function colorVariables(colors, prefix = "--chakra-colors") {
+  return Object.entries(colors).reduce(
+    (vars, [name, value]) =>
+      typeof value === "string"
+        ? { ...vars, [`${prefix}-${name}`]: value }
+        : { ...vars, ...colorVariables(value, `${prefix}-${name}`) },
+    {}
+  );
+}
+
+export const darkModeStyles = {
+  ":root": { colorScheme: "light dark" },
+  [`@media ${DARK_MODE_QUERY}`]: {
+    // Doubled to outrank the `:root` rule Chakra writes the light values to.
+    ":root:root": colorVariables(darkColors),
   },
 };
 

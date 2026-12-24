@@ -10,7 +10,7 @@ import {
   Stack,
   WrapItem,
 } from "@chakra-ui/react"
-import GatsbyImage from "gatsby-image"
+import { GatsbyImage } from "gatsby-plugin-image"
 import { graphql } from "gatsby"
 
 import Layout from "../components/Layout"
@@ -29,7 +29,8 @@ function Bio({ name, blurb, imageSrc }) {
     >
       <Image
         as={GatsbyImage}
-        fluid={imageSrc}
+        image={imageSrc}
+        alt=""
         borderRadius="100%"
         width="100%"
         maxWidth="5rem"
@@ -55,16 +56,12 @@ export const query = graphql`
   query {
     alex: file(relativePath: { eq: "alex.png" }) {
       childImageSharp {
-        fluid(maxWidth: 400) {
-          ...GatsbyImageSharpFluid
-        }
+        gatsbyImageData(width: 400, placeholder: BLURRED, formats: [AUTO])
       }
     }
     catherine: file(relativePath: { eq: "catherine.png" }) {
       childImageSharp {
-        fluid(maxWidth: 400) {
-          ...GatsbyImageSharpFluid
-        }
+        gatsbyImageData(width: 400, placeholder: BLURRED, formats: [AUTO])
       }
     }
   }
@@ -128,14 +125,14 @@ export default function About({ data, location }) {
                 <Bio
                   name="Alexander Richey"
                   blurb="Alex is a Senior Software Engineer at Amazon Web Services. On nights and weekends, he is the founder of Linksort. He holds a bachelors from N.Y.U. and a masters from Columbia University."
-                  imageSrc={data.alex.childImageSharp.fluid}
+                  imageSrc={data.alex.childImageSharp.gatsbyImageData}
                 />
               </WrapItem>
               <WrapItem key="catherine" width={["100%", "calc(50% - 2rem)"]}>
                 <Bio
                   name="Catherine Vidos"
                   blurb="Catherine works in constume design in the film industry. On nights and weekends, she's a Frontend Engineer at Linksort. She holds a bachelors from Barnard College."
-                  imageSrc={data.catherine.childImageSharp.fluid}
+                  imageSrc={data.catherine.childImageSharp.gatsbyImageData}
                 />
               </WrapItem>
             </Wrap>

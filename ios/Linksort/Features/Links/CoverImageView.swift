@@ -30,6 +30,10 @@ struct CoverImageView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
+            // Clipping only hides what `scaledToFill` leaves outside the frame;
+            // the overflow would still take touches meant for whatever it
+            // covers (a neighboring tile's controls, for a very tall image).
+            .contentShape(Rectangle())
         }
         .accessibilityHidden(true)
     }

@@ -1,5 +1,5 @@
 import React from "react"
-import GatsbyImage from "gatsby-image"
+import { GatsbyImage } from "gatsby-plugin-image"
 import { Box } from "@chakra-ui/react"
 
 // The iPhone frame uses fixed-pixel padding and an
@@ -26,7 +26,7 @@ function Screen({ image, ratio, radius }) {
       isolation="isolate"
       sx={{ ".gatsby-image-wrapper": { position: "absolute !important", inset: 0 } }}
     >
-      <GatsbyImage fluid={image} style={{ position: "absolute", inset: 0 }} imgStyle={{ objectFit: "cover" }} />
+      <GatsbyImage image={image} alt="" style={{ position: "absolute", inset: 0 }} imgStyle={{ objectFit: "cover" }} />
     </Box>
   )
 }

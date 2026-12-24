@@ -29,4 +29,4 @@ Your continued use of our website will be regarded as acceptance of our practice
 
 This policy is effective as of 23 December 2026.
 
-Linksort LLC is owned and operated by Alexander Richey in Seattle, Washington.
+Linksort LLC is owned and operated by Alexander Richey in New York City.

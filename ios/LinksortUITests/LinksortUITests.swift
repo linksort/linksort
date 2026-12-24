@@ -317,6 +317,32 @@ final class LinksortUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "This isn't available right now.")).firstMatch.exists)
     }
 
+    /// A tap just inside a control's trailing edge belongs to that control,
+    /// not to the next one in the row.
+    func testTapNearAControlsEdgeStaysOnThatControl() throws {
+        app.launchArguments += ["-MockSignedIn"]
+        app.launch()
+        let tile = app.otherElements["Mock First Link"]
+        let favorite = tile.buttons["Favorite link"]
+        XCTAssertTrue(favorite.waitForExistence(timeout: 10))
+        XCTAssertTrue(favorite.isSelected)
+
+        tapInsideTrailingEdge(of: favorite)
+        expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: favorite)
+        waitForExpectations(timeout: 10)
+        XCTAssertFalse(app.staticTexts["saved-at"].exists, "the tap stayed off View details")
+
+        tapInsideTrailingEdge(of: tile.buttons["View details"])
+        XCTAssertTrue(app.staticTexts["saved-at"].waitForExistence(timeout: 10), "the tap stayed off Copy link")
+    }
+
+    private func tapInsideTrailingEdge(of element: XCUIElement) {
+        let frame = element.frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.maxX - 4, dy: frame.midY))
+            .tap()
+    }
+
     /// The always-visible sidebar search field filters the list; × clears it.
     func testSidebarSearchFiltersTheList() throws {
         app.launchArguments += ["-MockSignedIn"]

@@ -24,7 +24,7 @@ function Panel({ children }) {
       borderWidth="thin"
       borderRadius="lg"
       padding={2}
-      backgroundColor="white"
+      backgroundColor="surface"
       width="18rem"
     >
       {children}

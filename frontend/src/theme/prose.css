@@ -1,10 +1,10 @@
 .prose {
-  --color-primary: #558cff;
-  --color-accent: #80a9ff;
-  --color-text: #333333;
-  --color-text-accent: #111111;
-  --color-border: #dddddd;
-  --color-code-background: #eeeeee;
+  --color-primary: var(--chakra-colors-primary, #558cff);
+  --color-accent: var(--chakra-colors-accent, #80a9ff);
+  --color-text: var(--chakra-colors-gray-800, #333333);
+  --color-text-accent: var(--chakra-colors-gray-900, #111111);
+  --color-border: var(--chakra-colors-gray-200, #dddddd);
+  --color-code-background: var(--chakra-colors-gray-100, #eeeeee);
 
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-serif: Georgia, Source Serif Pro, serif;

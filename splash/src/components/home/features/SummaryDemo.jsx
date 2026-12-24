@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from "react"
 import { Box, Flex, Text, HStack, Button, Spinner } from "@chakra-ui/react"
-import { useReducedMotion } from "framer-motion"
 
 import { LINKS } from "./collection"
-import { useTypewriter, useInView } from "../useDemoMotion"
+import { useTypewriter, useInView, useReducedMotion } from "../useDemoMotion"
 
 /* ---------- AI summaries: the link view's Summary card, written in front of you ---------- */
 
@@ -48,7 +47,7 @@ export function SummaryDemo() {
 
   // Under reduced motion the card is rendered finished straight away, whether
   // or not it has scrolled into view.
-  const finished = typing || Boolean(reduce)
+  const finished = typing || reduce
   const [shown, done] = useTypewriter(TEXT, finished, 12)
   const lines = finished ? shown.split("\n").filter(Boolean) : []
 

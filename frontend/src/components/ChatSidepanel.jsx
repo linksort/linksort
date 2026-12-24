@@ -30,7 +30,7 @@ export default function ChatSidepanel({ isDrawer = false }) {
       position="fixed"
       width={isDrawer ? "100%" : "25rem"}
       height="100dvh"
-      bg="white"
+      bg="surface"
       borderLeft="1px"
       borderLeftColor="gray.100"
     >
@@ -102,7 +102,7 @@ export default function ChatSidepanel({ isDrawer = false }) {
                 <Text
                   fontSize="xs"
                   color="gray.800"
-                  bg="white"
+                  bg="surface"
                   border="1px"
                   borderColor="gray.200"
                   borderRadius="md"

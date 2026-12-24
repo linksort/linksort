@@ -48,13 +48,13 @@ export default function MessageInput({
           gap={2}
           bg="gray.50"
           border="1px solid"
-          borderColor="gray.200"
+          borderColor="fieldBorder"
           borderRadius="2xl"
           pl={4}
           pr={2}
           py={2}
           transition="border-color 0.2s ease, box-shadow 0.2s ease"
-          _focusWithin={{ borderColor: "brand.300", bg: "white" }}
+          _focusWithin={{ borderColor: "brand.300", bg: "surface" }}
         >
           <Box flex={1} minW={0}>
             <Textarea

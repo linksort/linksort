@@ -90,7 +90,12 @@ public struct LSButtonStyle: ButtonStyle {
             )
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .opacity(isEnabled ? 1 : 0.4)
-            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            // A plain rectangle, not the rounded one that is drawn: with a
+            // rounded content shape a touch near one button's edge goes to
+            // the next button in the row (a touch has a radius, and the later
+            // sibling within it wins), so on iPad even a tap on the middle of
+            // a 2rem icon button lands on its neighbor.
+            .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.15), value: pressed)
     }
 

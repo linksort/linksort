@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -19,14 +20,22 @@ import (
 // field/weight spec changes.
 const LinkTextIndexName = "links_text"
 
+// LinkSearchIndexName is the name of the index from which a search reads what
+// it ranks by title, site and URL. See LinkStore.getSearchRows.
+const LinkSearchIndexName = "links_search_meta"
+
 // LinkTextIndexWeights is the field set and relative weights of the links
 // text index. MongoDB allows one text index per collection, so every
 // searchable field lives here. Fields the user wrote themselves (title,
 // note, highlight notes) outrank the extracted article body so a word in a
 // note surfaces its link before an incidental mention deep in a corpus.
 // Changing this map causes SetupIndexes to drop and rebuild the index at
-// startup. A separate effort is researching search quality; keep this
-// minimal until then.
+// startup.
+//
+// Text search is one part of a search. LinkStore.searchLinks puts links whose
+// title, site or URL match every word first, using the links_search_meta
+// index and rankLinks, and adds what this index finds after them. The weights
+// only order the links found here; tuning them did not improve results.
 var LinkTextIndexWeights = map[string]int32{
 	"title":            10,
 	"annotation":       6,
@@ -124,6 +133,10 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 		return errors.Wrap(op, err)
 	}
 
+	if err := setupLinkSearchIndex(ctx, links); err != nil {
+		return errors.Wrap(op, err)
+	}
+
 	if err := setupLinkTextIndex(ctx, links); err != nil {
 		return errors.Wrap(op, err)
 	}
@@ -163,6 +176,52 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 	})
 
 	return errors.Wrap(op, err)
+}
+
+// setupLinkSearchIndex creates the index from which a search reads the title,
+// site and URL of all of the user's links. It holds those and the common
+// filters, so that a search does not have to load the links and their article
+// text. It logs only when the index is missing, so the logs show when it was
+// built.
+func setupLinkSearchIndex(ctx context.Context, col *mongo.Collection) error {
+	op := errors.Op("db.setupLinkSearchIndex()")
+
+	specs, err := col.Indexes().ListSpecifications(ctx)
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	missing := !slices.ContainsFunc(specs, func(spec *mongo.IndexSpecification) bool {
+		return spec.Name == LinkSearchIndexName
+	})
+	if missing {
+		log.Printf("links search index missing; creating %q", LinkSearchIndexName)
+	}
+
+	// This does nothing if the index exists, and fails if it has other keys.
+	_, err = col.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{
+			primitive.E{Key: "userid", Value: 1},
+			primitive.E{Key: "createdat", Value: -1},
+			primitive.E{Key: "_id", Value: 1},
+			primitive.E{Key: "folderid", Value: 1},
+			primitive.E{Key: "isfavorite", Value: 1},
+			primitive.E{Key: "isannotated", Value: 1},
+			primitive.E{Key: "title", Value: 1},
+			primitive.E{Key: "site", Value: 1},
+			primitive.E{Key: "url", Value: 1},
+		},
+		Options: options.Index().SetName(LinkSearchIndexName),
+	})
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	if missing {
+		log.Printf("links search index %q created", LinkSearchIndexName)
+	}
+
+	return nil
 }
 
 // setupLinkTextIndex makes the links text index match LinkTextIndexWeights.

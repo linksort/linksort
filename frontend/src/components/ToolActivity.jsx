@@ -56,7 +56,7 @@ function StatusGlyph({ status }) {
   }
   return (
     <Flex w="4" h="4" align="center" justify="center" flexShrink={0}>
-      <Spinner size="xs" thickness="2px" speed="0.7s" color="brand.500" emptyColor="brand.100" />
+      <Spinner size="xs" thickness="2px" speed="0.7s" color="link" emptyColor="brand.100" />
     </Flex>
   );
 }
@@ -83,7 +83,7 @@ export default function ToolActivity({ toolUses }) {
       border="1px solid"
       borderColor="gray.200"
       borderRadius="lg"
-      bg="white"
+      bg="surface"
       overflow="hidden"
       fontSize="xs"
     >

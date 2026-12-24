@@ -92,9 +92,9 @@ export default function NotebookPanel({
               maxHeight="24rem"
               fontSize="sm"
               lineHeight="1.5"
-              backgroundColor="white"
-              borderColor="gray.200"
-              _hover={{ borderColor: "gray.300" }}
+              backgroundColor="surface"
+              borderColor="fieldBorder"
+              _hover={{ borderColor: "fieldBorderHover" }}
               borderRadius="md"
               paddingX={3}
               paddingY={2}

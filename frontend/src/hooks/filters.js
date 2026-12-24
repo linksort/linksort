@@ -123,7 +123,8 @@ export function useFilters() {
     const areFavoritesShowing = filterParams.favorite === "1";
     const areAnnotationsShowing = filterParams.annotated === "1";
     const pageNumber = filterParams.page;
-    const searchQuery = unescape(filterParams.search);
+    // Already decoded by useQueryString. A bare "?search" parses to null.
+    const searchQuery = filterParams.search || "";
     const folderName = resolveFolderName(filterParams.folder);
     const folderId = filterParams.folder;
     const tagPath = unescape(filterParams.tag);
@@ -223,7 +224,8 @@ export function useFilters() {
     function handleSearch(query) {
       history.push(
         mergeParamAndStringify({
-          search: encodeURIComponent(query),
+          search: query,
+          page: "0",
         })
       );
     }

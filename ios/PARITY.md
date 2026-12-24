@@ -189,15 +189,16 @@ Someone who loses Plus and does not open the app keeps a working token in the Ke
 | SwiftUI + `@Observable`, async/await, URLSession, no third-party deps | ✅ |
 | Layers: Kit API/Models/Keychain/Theme; app Features/Store/Filters | ✅ |
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
+| Dark theme following the system setting (web only so far; the app is fixed to light in `LinksortApp.swift`) | Not implemented yet |
 | 401 → sign out; connectivity error screen with retry | ✅ |
-| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (73 Kit + 40 app unit tests, 16 UI tests + 2 E2E) |
+| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (73 Kit + 40 app unit tests, 20 UI tests + 2 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
 | App Store readiness: alpha-free icon, privacy manifests, `ITSAppUsesNonExemptEncryption`, shared version/build numbers, archive + screenshot scripts | ✅ (`docs/APP_STORE.md`) |
 
 ## Verification
 
 - `xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' build` — succeeds with no warnings in project code (app + both extensions).
-- `xcodebuild … test` — **113 unit tests (73 Kit + 40 app) and 16 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, a free account turned away at the sign-in form and at the web sign-in callback, a stored session ending at launch and on returning to the app once the account is free, the neutral error for a refused AI request, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards and link-review choices).
+- `xcodebuild … test` — **113 unit tests (73 Kit + 40 app) and 20 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, a free account turned away at the sign-in form and at the web sign-in callback, a stored session ending at launch and on returning to the app once the account is free, the neutral error for a refused AI request, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
 - `scripts/kit-test.sh` / `swift test` — the Kit tests also pass on macOS.
 - `xcodebuild archive` (Release, generic iOS device) succeeds for app + both extensions; builds have been uploaded to App Store Connect (version 1.0, build numbers ≤ 8).
 - Smoke-tested by hand on the iPhone 17 and iPad Pro 13" simulators with the mocked backend (sign-in, all list views, Notes & highlights, sidebar, detail with the Notebook column/sheet and highlights, edit, chat streaming with activity cards, graph, account, extensions, tour, null screens) and against production with the beta account (`scripts/screenshots.sh`, automatic link review + choice buttons).
