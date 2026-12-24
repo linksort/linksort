@@ -49,6 +49,9 @@ func (c *Conversation) CreateConversation(
 	if err := c.Entitlements.Require(usr, model.FeatureAssistant); err != nil {
 		return nil, errors.E(op, err)
 	}
+	if err := checkAIConsent(usr.AIConsent); err != nil {
+		return nil, errors.E(op, err)
+	}
 
 	// Create a new conversation with the user's ID
 	conv := &model.Conversation{
@@ -131,6 +134,10 @@ func (c *Conversation) StartLinkReview(
 ) (*model.Conversation, int, error) {
 	op := errors.Op("controller.StartLinkReview")
 
+	if usr.AIConsent.Declined() {
+		return nil, 0, nil
+	}
+
 	if err := c.Entitlements.Require(usr, model.FeatureAssistant); err != nil {
 		return nil, 0, errors.E(op, err)
 	}
@@ -146,6 +153,10 @@ func (c *Conversation) StartLinkReview(
 		user, err := c.UserStore.GetUserByEmail(sessCtx, usr.Email)
 		if err != nil {
 			return errors.E(innerOp, err)
+		}
+
+		if user.AIConsent.Declined() {
+			return nil
 		}
 
 		if !user.LastLinkReviewAt.IsZero() &&
@@ -201,6 +212,9 @@ func (c *Conversation) Converse(
 	op := errors.Op("controller.Converse")
 
 	if err := c.Entitlements.Require(usr, model.FeatureAssistant); err != nil {
+		return nil, errors.E(op, err)
+	}
+	if err := checkAIConsent(usr.AIConsent); err != nil {
 		return nil, errors.E(op, err)
 	}
 
@@ -282,8 +296,10 @@ func (c *Conversation) Converse(
 	// Process assistant output in a goroutine
 	go func() {
 		// Start the assistant
-		err := asst.Act(ctx)
-		if err != nil {
+		err := asst.Act(ctx, func() error {
+			return currentAIConsent(ctx, c.UserStore, usr)
+		})
+		if err != nil && !errors.Is(err, errAIDeclined) {
 			log.AlarmWithContext(ctx, errors.Strf("error calling assistant.Act: %v", err))
 		}
 	}()

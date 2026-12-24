@@ -28,6 +28,7 @@ type User struct {
 	UserTags           UserTags           `json:"userTags"`
 	HasSeenWelcomeTour bool               `json:"hasSeenWelcomeTour"`
 	LastLinkReviewAt   time.Time          `json:"lastLinkReviewAt" bson:"lastLinkReviewAt,omitempty"`
+	AIConsent          *AIConsent         `json:"aiConsent" bson:"aiConsent,omitempty"`
 	// BillingState is server-managed and never part of the JSON; see
 	// BillingState.
 	BillingState *BillingState `json:"-" bson:"billing,omitempty"`
@@ -45,12 +46,25 @@ type User struct {
 }
 
 type UserStore interface {
+	GetAIConsent(context.Context, primitive.ObjectID) (*AIConsent, error)
+	SetAIConsent(context.Context, *User, bool) error
 	GetUserBySessionID(context.Context, string) (*User, error)
 	GetUserByToken(context.Context, string) (*User, error)
 	GetUserByEmail(context.Context, string) (*User, error)
 	CreateUser(context.Context, *User) (*User, error)
 	UpdateUser(context.Context, *User) (*User, error)
 	DeleteUser(context.Context, *User) error
+}
+
+// AIConsent is nil until the user answers. Older clients don't ask, so
+// only an explicit refusal disables AI on the account.
+type AIConsent struct {
+	Allowed    bool      `json:"allowed" bson:"allowed"`
+	AnsweredAt time.Time `json:"answeredAt" bson:"answeredAt"`
+}
+
+func (a *AIConsent) Declined() bool {
+	return a != nil && !a.Allowed
 }
 
 func NewPasswordDigest(passwd string) (string, error) {

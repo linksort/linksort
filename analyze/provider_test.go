@@ -98,6 +98,31 @@ func providerClient(t *testing.T, providers []Extractor, diffbotToken string) (*
 	}, s
 }
 
+type countingClassifier struct {
+	nullBackend
+	calls int
+}
+
+func (c *countingClassifier) Classify(_ context.Context, res *Response) (*Response, error) {
+	c.calls++
+	return res, nil
+}
+
+func TestSaveWithoutAI(t *testing.T) {
+	ctx := context.Background()
+	deny := func(context.Context) bool { return false }
+	c, _ := providerClient(t, nil, "")
+	classifier := &countingClassifier{}
+	c.classifer = classifier
+	res, err := c.Do(ctx, &Request{URL: "https://example.com/article", CanClassify: deny})
+	if err != nil || res.Corpus == "" {
+		t.Fatalf("local extraction failed: %v", err)
+	}
+	if classifier.calls != 0 {
+		t.Fatal("called the classifier without permission")
+	}
+}
+
 func TestGatherCorpusWithoutProviderSettingKeepsDiffbot(t *testing.T) {
 	c, s := providerClient(t, nil, "diffbot-token")
 

@@ -133,13 +133,18 @@ func nonTerminalStopReason(stopReson string) bool {
 	}
 }
 
-func (a *Agent) Act(ctx context.Context) error {
+func (a *Agent) Act(ctx context.Context, beforeCall func() error) error {
 	ll := log.FromContext(ctx)
 	defer close(a.Stream)
 
 	stopReason := ""
 	iterations := 1
 	for nonTerminalStopReason(stopReason) {
+		// A tool result or a retry sends another request to the model.
+		if err := beforeCall(); err != nil {
+			return err
+		}
+
 		ll.Printf("calling ConverseStream: [iteration=%d]", iterations)
 		resp, err := a.Client.ConverseStream(ctx, &bedrockruntime.ConverseStreamInput{
 			// ModelId: aws.String("us.anthropic.claude-3-5-sonnet-20241022-v2:0"),

@@ -204,8 +204,8 @@ func (c *Client) NewAssistant(u *model.User, conv *model.Conversation, userMsg *
 	})}
 }
 
-func (a *Assistant) Act(ctx context.Context) error {
-	return a.agent.Act(ctx)
+func (a *Assistant) Act(ctx context.Context, beforeCall func() error) error {
+	return a.agent.Act(ctx, beforeCall)
 }
 
 func (a *Assistant) Stream() chan any {

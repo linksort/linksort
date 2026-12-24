@@ -38,9 +38,8 @@ func (l *Link) CreateLink(
 ) (*model.Link, *model.User, error) {
 	op := errors.Op("controller.CreateLink")
 
-	// Saving a link is always allowed; automatic tagging only for users
-	// whose plan includes it.
-	autoTags := l.Entitlements.Has(u, model.FeatureAutoTags)
+	// A save can opt out but cannot grant either consent or Plus.
+	autoTags := !bool(req.NoAI) && !u.AIConsent.Declined() && l.Entitlements.Has(u, model.FeatureAutoTags)
 
 	dat, err := l.Analyzer.Do(ctx, &analyze.Request{
 		URL:          req.URL,
@@ -51,6 +50,9 @@ func (l *Link) CreateLink(
 		Description:  req.Description,
 		Corpus:       req.Corpus,
 		SkipClassify: !autoTags,
+		CanClassify: func(ctx context.Context) bool {
+			return currentAIConsent(ctx, l.UserStore, u) == nil
+		},
 	})
 	if err != nil && !errors.Is(err, analyze.ErrNoClassify) {
 		return nil, nil, errors.E(op, err)
@@ -345,6 +347,9 @@ func (l *Link) SummarizeLink(ctx context.Context, u *model.User, id string) (*mo
 	// Only generation is gated. GetLink already ruled out existing
 	// summaries and ineligible content, regardless of the article flag.
 	if err := l.Entitlements.Require(u, model.FeatureSummaries); err != nil {
+		return nil, errors.E(op, err)
+	}
+	if err := currentAIConsent(ctx, l.UserStore, u); err != nil {
 		return nil, errors.E(op, err)
 	}
 

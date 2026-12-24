@@ -62,6 +62,22 @@ func Handler(c *Config) *mux.Router {
 	return r
 }
 
+// NoAI rejects JSON null rather than treating it as a false opt-out.
+type NoAI bool
+
+func (n *NoAI) UnmarshalJSON(data []byte) error {
+	switch string(data) {
+	case "true":
+		*n = true
+	case "false":
+		*n = false
+	default:
+		return errors.Str("noAI must be a boolean")
+	}
+
+	return nil
+}
+
 type CreateLinkRequest struct {
 	URL         string `json:"url" validate:"required,url,startswith=http,max=2048"`
 	Title       string `json:"title" validate:"omitempty,max=512"`
@@ -70,6 +86,9 @@ type CreateLinkRequest struct {
 	Image       string `json:"image" validate:"omitempty,len=0|url,max=512"`
 	Site        string `json:"site" validate:"omitempty,max=512"`
 	Corpus      string `json:"corpus" validate:"omitempty,max=500000"`
+	// NoAI skips automatic tags for this save only. Page text is still fetched.
+	// Later summaries, reviews and assistant requests use the account's current answer.
+	NoAI NoAI `json:"noAI"`
 }
 
 type CreateLinkResponse struct {
@@ -333,6 +352,7 @@ type SummarizeLinkResponse struct {
 //	@Success		200			{object}	SummarizeLinkResponse
 //	@Failure		401			{object}	payload.Error
 //	@Failure		402			{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
+//	@Failure		403			{object}	payload.Error	"ai_consent_declined: AI is turned off"
 //	@Failure		404			{object}	payload.Error
 //	@Failure		500			{object}	payload.Error
 //	@Security		ApiKeyAuth

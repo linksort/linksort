@@ -178,6 +178,11 @@ definitions:
       image:
         maxLength: 512
         type: string
+      noAI:
+        description: |-
+          NoAI skips automatic tags for this save only. Page text is still fetched.
+          Later summaries, reviews and assistant requests use the account's current answer.
+        type: boolean
       site:
         maxLength: 512
         type: string
@@ -267,6 +272,13 @@ definitions:
         $ref: '#/definitions/model.Link'
       user:
         $ref: '#/definitions/model.User'
+    type: object
+  model.AIConsent:
+    properties:
+      allowed:
+        type: boolean
+      answeredAt:
+        type: string
     type: object
   model.BillingStatus:
     enum:
@@ -495,6 +507,8 @@ definitions:
     type: object
   model.User:
     properties:
+      aiConsent:
+        $ref: '#/definitions/model.AIConsent'
       billing:
         $ref: '#/definitions/model.BillingView'
       createdAt:
@@ -543,6 +557,13 @@ definitions:
       message:
         type: string
     type: object
+  user.AIConsentRequest:
+    properties:
+      allowed:
+        type: boolean
+    required:
+    - allowed
+    type: object
   user.GetUserResponse:
     properties:
       user:
@@ -552,6 +573,11 @@ definitions:
     properties:
       imported:
         type: integer
+    type: object
+  user.UpdateUserResponse:
+    properties:
+      user:
+        $ref: '#/definitions/model.User'
     type: object
 host: linksort.com
 info:
@@ -699,6 +725,10 @@ paths:
           description: 'upgrade_required: the feature needs Linksort Plus'
           schema:
             $ref: '#/definitions/payload.Error'
+        "403":
+          description: 'ai_consent_declined: AI is turned off'
+          schema:
+            $ref: '#/definitions/payload.Error'
         "500":
           description: Internal Server Error
           schema:
@@ -769,6 +799,10 @@ paths:
           description: 'upgrade_required: the feature needs Linksort Plus'
           schema:
             $ref: '#/definitions/payload.Error'
+        "403":
+          description: 'ai_consent_declined: AI is turned off'
+          schema:
+            $ref: '#/definitions/payload.Error'
         "404":
           description: Not Found
           schema:
@@ -783,8 +817,8 @@ paths:
   /conversations/review:
     post:
       description: Starts an automatic review of the links saved since the user's
-        last review. Responds 204 when the user is not eligible (fewer than 3 new
-        links or last review less than 4 hours ago).
+        last review. Responds 204 when AI is turned off, there are fewer than 3 new
+        links or the last review was less than 4 hours ago.
       responses:
         "201":
           description: Created
@@ -1247,6 +1281,10 @@ paths:
           description: 'upgrade_required: the feature needs Linksort Plus'
           schema:
             $ref: '#/definitions/payload.Error'
+        "403":
+          description: 'ai_consent_declined: AI is turned off'
+          schema:
+            $ref: '#/definitions/payload.Error'
         "404":
           description: Not Found
           schema:
@@ -1276,6 +1314,39 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: GetUser
+  /users/ai-consent:
+    put:
+      parameters:
+      - description: Allow or decline AI
+        in: body
+        name: answer
+        required: true
+        schema:
+          $ref: '#/definitions/user.AIConsentRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/user.UpdateUserResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      security:
+      - ApiKeyAuth: []
+      summary: Record or change the account's answer on sharing content with AI providers
   /users/import-pocket:
     post:
       parameters:

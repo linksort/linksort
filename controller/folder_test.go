@@ -12,6 +12,7 @@ import (
 )
 
 type mockUserStore struct {
+	model.UserStore
 	user           *model.User
 	updateUserFunc func(context.Context, *model.User) (*model.User, error)
 	updateCalled   bool
