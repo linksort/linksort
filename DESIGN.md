@@ -305,7 +305,7 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 
 ### Navigation
 - **Sidebar**: Paper background, Logo in the 4rem band, then `SidebarButton`s (ghost, 1.75rem tall, `md` radius, Body Small at 500 weight, 14px left icon, Paper Edge tint on hover). Active views tint Paper Edge. Section headers are buttons: 0.6875rem semibold uppercase at 0.06em in Graphite with a 16px chevron, `aria-expanded`. Folder tree indents 1rem per level. 1.75rem between groups.
-- **Header**: white, 4rem (3.5rem below the sidebar breakpoint), hairline bottom edge, Title-style view name on the left (folder/tag/search on the grid, "Graph", "Account", or the link's title once scrolled), actions on the right at `sm` size: one solid blue "New Link", then Paper Edge chips (Feedback, chat toggle that darkens to Pencil when on, settings) — the same control chip as the link cards, never ghost. The title is 1.125rem at -0.01em. Mobile uses the same buttons, never square-joined.
+- **Header**: white, 4rem (3.5rem below the sidebar breakpoint), hairline bottom edge, Title-style view name on the left (folder/tag/search on the grid, "Graph", "Account", or the link's title once scrolled), actions on the right at `sm` size: one solid blue "New Link", then Paper Edge chips (Feedback, chat toggle that darkens to Pencil when on, settings) — the same control chip as the link cards, never ghost. The title is 1.125rem at -0.01em. Below the sidebar breakpoint the actions are icon-only (New link, menu, chat, settings) and joined into one row: no gaps, only the outer corners rounded, Pencil hairlines between the gray chips.
 - **Mobile**: hamburger opens the sidebar as a drawer; a FloatingPill holds filter controls.
 
 ### Chat (signature)
