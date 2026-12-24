@@ -147,7 +147,7 @@ for the owner when the issue was reproduced, the evidence shows that the fix
 works, the Reviewer gave GREEN on that exact revision, and
 `ci/circleci: test` has passed. The merge deploys to production, so follow
 "Before merging" in [Deploy and rollback](deploy-and-rollback.md), then tell the
-owner and ask the Operator to verify the release. If you could not reproduce
+owner and verify the release. If you could not reproduce
 the issue, ask the owner before merging (rule 1 in [the operations
 guide](../README.md)).
 
