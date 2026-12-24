@@ -7,15 +7,10 @@ struct ChatView: View {
     let isSheet: Bool
 
     @Environment(AppState.self) private var app
-    @Environment(Store.self) private var store
     @Environment(ChatModel.self) private var chat
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-
-    private var assistantAvailable: Bool {
-        store.features.assistant && !chat.isAssistantRestricted
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,7 +29,7 @@ struct ChatView: View {
                 LSIconButton(systemImage: "square.and.pencil", label: "New chat", variant: .ghost, size: .sm) {
                     Task { await chat.createConversation() }
                 }
-                .disabled(!assistantAvailable || chat.messages.isEmpty || chat.isStreaming)
+                .disabled(chat.messages.isEmpty || chat.isStreaming)
                 .accessibilityIdentifier("new-chat")
             }
             .padding(.horizontal, 16)
@@ -42,9 +37,9 @@ struct ChatView: View {
             .frame(maxWidth: .infinity)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.Colors.gray100).frame(height: 1) }
 
-            MessageListView(assistantAvailable: assistantAvailable)
+            MessageListView()
 
-            MessageInputView(isEnabled: assistantAvailable) { text in
+            MessageInputView { text in
                 chat.send(text, pageContext: app.currentPageContext())
             }
         }
@@ -65,8 +60,7 @@ struct ChatView: View {
     /// `ChatProvider`'s one-shot effect: only runs while the pane is visible.
     /// Skipped for scripted runs so screenshots and UI tests stay deterministic.
     private func startLinkReviewIfDue() async {
-        guard assistantAvailable,
-              !AppState.isScreenshotMode || AppState.screenshotAllowsLinkReview,
+        guard !AppState.isScreenshotMode || AppState.screenshotAllowsLinkReview,
               chat.activeStatus == .loaded || chat.conversationsStatus == .loaded else { return }
         await chat.startLinkReviewIfDue(pageContext: app.currentPageContext())
     }
@@ -74,7 +68,6 @@ struct ChatView: View {
 
 /// `MessageList.jsx`
 struct MessageListView: View {
-    let assistantAvailable: Bool
     @Environment(ChatModel.self) private var chat
     @Environment(AppState.self) private var app
 
@@ -94,7 +87,7 @@ struct MessageListView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding()
-                        } else if assistantAvailable {
+                        } else {
                             MessageBubbleView(bubble: ChatBubble(id: "intro", role: .assistant, content: [.text(chatIntroMessage)]))
                         }
                     } else {
@@ -103,7 +96,7 @@ struct MessageListView: View {
                             let next = index + 1 < bubbles.count ? bubbles[index + 1] : nil
                             MessageBubbleView(
                                 bubble: bubble,
-                                choicesLive: assistantAvailable && isLast && !chat.isStreaming && bubble.role == .assistant,
+                                choicesLive: isLast && !chat.isStreaming && bubble.role == .assistant,
                                 answeredText: next?.role == .user ? next?.text : nil,
                                 onChoiceSelect: { choice in chat.send(choice, pageContext: app.currentPageContext()) }
                             )
@@ -381,95 +374,81 @@ private struct ChoiceButtonStyle: ButtonStyle {
 /// round brand send button (35% when empty) swapped for a round gray stop
 /// button while streaming.
 struct MessageInputView: View {
-    let isEnabled: Bool
     let onSend: (String) -> Void
     @Environment(ChatModel.self) private var chat
+    @State private var text = ""
     @FocusState private var focused: Bool
 
     private var canSend: Bool {
-        isEnabled && !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isLoading && !chat.isStreaming
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isLoading && !chat.isStreaming
     }
 
     var body: some View {
-        @Bindable var chat = chat
-        VStack(spacing: 0) {
-            if !isEnabled {
-                Text("The assistant isn't included in your plan.")
-                    .font(.lsSm)
-                    .foregroundStyle(Theme.Colors.gray600)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .accessibilityIdentifier("chat-unavailable")
-            }
-
-            HStack(alignment: .bottom, spacing: 8) {
-                ZStack(alignment: .topLeading) {
-                    if chat.draft.isEmpty {
-                        Text("Ask about your links…")
-                            .font(.lsSm)
-                            .foregroundStyle(Theme.Colors.gray500)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 8)
-                            .allowsHitTesting(false)
-                    }
-                    TextEditor(text: $chat.draft)
+        HStack(alignment: .bottom, spacing: 8) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Ask about your links…")
                         .font(.lsSm)
-                        .lineSpacing(3)
-                        .foregroundStyle(Theme.Colors.gray800)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 32, maxHeight: 132)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .focused($focused)
-                        .onKeyPress(.return, phases: .down) { press in
-                            // Return sends; Shift+Return inserts a newline (hardware keyboards).
-                            if press.modifiers.contains(.shift) { return .ignored }
-                            send()
-                            return .handled
-                        }
-                        .accessibilityLabel("Message")
-                        .accessibilityIdentifier("chat-input")
+                        .foregroundStyle(Theme.Colors.gray500)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 8)
+                        .allowsHitTesting(false)
                 }
-                .padding(.leading, 10)
-
-                if chat.isStreaming {
-                    Button { chat.abort() } label: {
-                        RoundedRectangle(cornerRadius: 2).fill(Theme.Colors.gray800).frame(width: 10, height: 10)
-                            .frame(width: Theme.Layout.buttonHeightSm, height: Theme.Layout.buttonHeightSm)
-                    }
-                    .buttonStyle(.ls(.solid, size: .sm, icon: true, radius: 999))
-                    .accessibilityLabel("Stop generating")
-                    .accessibilityIdentifier("chat-stop")
-                } else {
-                    LSIconButton(systemImage: "arrow.up", label: "Send message", variant: .brand, size: .sm, radius: 999, isLoading: chat.isLoading) {
+                TextEditor(text: $text)
+                    .font(.lsSm)
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.Colors.gray800)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 32, maxHeight: 132)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .focused($focused)
+                    .onKeyPress(.return, phases: .down) { press in
+                        // Return sends; Shift+Return inserts a newline (hardware keyboards).
+                        if press.modifiers.contains(.shift) { return .ignored }
                         send()
+                        return .handled
                     }
-                    .disabled(!canSend)
-                    .accessibilityIdentifier("chat-send")
-                }
+                    .accessibilityLabel("Message")
+                    .accessibilityIdentifier("chat-input")
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
-            .background(focused ? Color.white : Theme.Colors.gray50)
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.xxl, style: .continuous)
-                    .strokeBorder(focused ? Theme.Colors.brand300 : Theme.Colors.gray200, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xxl, style: .continuous))
-            .animation(.easeOut(duration: 0.2), value: focused)
-            .disabled(!isEnabled)
-            .opacity(isEnabled ? 1 : 0.6)
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.leading, 10)
+
+            if chat.isStreaming {
+                Button { chat.abort() } label: {
+                    RoundedRectangle(cornerRadius: 2).fill(Theme.Colors.gray800).frame(width: 10, height: 10)
+                        .frame(width: Theme.Layout.buttonHeightSm, height: Theme.Layout.buttonHeightSm)
+                }
+                .buttonStyle(.ls(.solid, size: .sm, icon: true, radius: 999))
+                .accessibilityLabel("Stop generating")
+                .accessibilityIdentifier("chat-stop")
+            } else {
+                LSIconButton(systemImage: "arrow.up", label: "Send message", variant: .brand, size: .sm, radius: 999, isLoading: chat.isLoading) {
+                    send()
+                }
+                .disabled(!canSend)
+                .accessibilityIdentifier("chat-send")
+            }
         }
+        .padding(.leading, 6)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(focused ? Color.white : Theme.Colors.gray50)
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.xxl, style: .continuous)
+                .strokeBorder(focused ? Theme.Colors.brand300 : Theme.Colors.gray200, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xxl, style: .continuous))
+        .animation(.easeOut(duration: 0.2), value: focused)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
         .background(Color.white)
     }
 
     private func send() {
         guard canSend else { return }
-        let value = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        text = ""
         onSend(value)
     }
 }

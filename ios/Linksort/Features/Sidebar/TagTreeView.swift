@@ -9,12 +9,8 @@ struct TagTreeView: View {
     var body: some View {
         if store.tagTree.children.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                if store.features.autoTags {
-                    Text("As you save links, they will be automatically organized for you here.")
-                    Text("Drag and drop folders on top of each other to nest them.")
-                } else {
-                    Text("Auto tags aren't included in your plan.")
-                }
+                Text("As you save links, they will be automatically organized for you here.")
+                Text("Drag and drop folders on top of each other to nest them.")
             }
             .font(.lsSm)
             .foregroundStyle(Theme.Colors.gray600)

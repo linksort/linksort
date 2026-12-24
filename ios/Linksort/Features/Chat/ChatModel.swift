@@ -25,14 +25,6 @@ final class ChatModel {
     private(set) var streamingError: String?
     private var streamTask: Task<Void, Never>?
 
-    /// Current composer text, kept on the model so an unexpected 402 can
-    /// restore the user's draft instead of dropping it.
-    var draft: String = ""
-    /// Set when the server rejects a chat request with 402 `upgrade_required`.
-    private(set) var isAssistantRestricted = false
-    /// Reads the user's `features.assistant` flag (defaults to `true` when unwired).
-    var isAssistantEnabled: () -> Bool = { true }
-
     /// Invoked after a write tool succeeds so the app can refetch user/links.
     var onToolSuccess: ((String) -> Void)?
     /// Invoked when a link review starts (the server stamped `lastLinkReviewAt`),
@@ -51,11 +43,6 @@ final class ChatModel {
 
     var isStreaming: Bool { streamingStatus == .streaming || streamingStatus == .connecting }
     var isLoading: Bool { conversationsStatus.isLoading || isCreatingConversation }
-    var assistantAvailable: Bool { isAssistantEnabled() && !isAssistantRestricted }
-
-    func clearAssistantRestriction() {
-        isAssistantRestricted = false
-    }
 
     var activeConversation: Conversation? {
         guard let id = activeConversationId else { return nil }
@@ -68,7 +55,7 @@ final class ChatModel {
 
     /// On open: list conversations; select the newest, or create one if none exist.
     func load() async {
-        if conversationsStatus == .loaded, (activeConversationId != nil || !assistantAvailable) { return }
+        if conversationsStatus == .loaded, activeConversationId != nil { return }
         conversationsStatus = .loading
         do {
             let list = try await api.getConversations()
@@ -77,7 +64,7 @@ final class ChatModel {
             if activeConversationId == nil {
                 if let first = list.first {
                     await select(first.id)
-                } else if assistantAvailable {
+                } else {
                     await createConversation(toastOnError: "Failed to create initial conversation")
                 }
             }
@@ -105,7 +92,6 @@ final class ChatModel {
     /// `handleCreateConversation` ("Clear Chat").
     @discardableResult
     func createConversation(toastOnError: String = "Failed to create conversation") async -> Conversation? {
-        guard assistantAvailable else { return nil }
         isCreatingConversation = true
         defer { isCreatingConversation = false }
         do {
@@ -115,9 +101,6 @@ final class ChatModel {
             activeConversationId = conv.id
             activeStatus = .loaded
             return conv
-        } catch let e as APIError where e.isUpgradeRequired {
-            isAssistantRestricted = true
-            return nil
         } catch {
             toasts.error(toastOnError, description: (error as? APIError)?.message ?? error.localizedDescription)
             return nil
@@ -132,7 +115,7 @@ final class ChatModel {
     /// streams in like a normal reply; on 204 nothing happens. Best-effort —
     /// failures are logged, never surfaced.
     func startLinkReviewIfDue(pageContext: PageContext) async {
-        guard assistantAvailable, !hasAttemptedLinkReview, !isStreaming else { return }
+        guard !hasAttemptedLinkReview, !isStreaming else { return }
         hasAttemptedLinkReview = true
         do {
             guard let review = try await api.startLinkReview() else { return }
@@ -150,8 +133,6 @@ final class ChatModel {
             }
             streamTask = task
             await task.value
-        } catch let e as APIError where e.isUpgradeRequired {
-            isAssistantRestricted = true
         } catch {
             #if DEBUG
             print("Link review failed: \(error)")
@@ -168,12 +149,8 @@ final class ChatModel {
     // MARK: - Sending
 
     func send(_ text: String, pageContext: PageContext) {
-        guard assistantAvailable else { return }
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isStreaming else { return }
-        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == message {
-            draft = ""
-        }
         streamTask = Task { [weak self] in
             await self?.sendInternal(message, pageContext: pageContext)
         }
@@ -184,12 +161,7 @@ final class ChatModel {
         if conversationId == nil {
             conversationId = await createConversation()?.id
         }
-        guard let conversationId else {
-            if isAssistantRestricted, draft.isEmpty {
-                draft = message
-            }
-            return
-        }
+        guard let conversationId else { return }
 
         // Optimistic user message.
         let temp = Message(id: "temp-\(Int(Date().timeIntervalSince1970 * 1000))", sequenceNumber: -1, createdAt: Date(), role: .user, text: message, isToolUse: false)
@@ -197,11 +169,11 @@ final class ChatModel {
         conv.messages.append(temp)
         conversationDetails[conversationId] = conv
 
-        await stream(ConverseRequest(message: message, pageContext: pageContext), in: conversationId, userMessage: message)
+        await stream(ConverseRequest(message: message, pageContext: pageContext), in: conversationId)
     }
 
     /// Runs one `converse` turn and folds the streamed content into the cache.
-    private func stream(_ request: ConverseRequest, in conversationId: String, userMessage: String? = nil) async {
+    private func stream(_ request: ConverseRequest, in conversationId: String) async {
         streamingStatus = .connecting
         streamingResponse = StreamingResponse()
         streamingError = nil
@@ -228,15 +200,6 @@ final class ChatModel {
                     conversationDetails[conversationId] = updated
                 }
                 streamingStatus = .idle
-            } else if e.isUpgradeRequired {
-                isAssistantRestricted = true
-                streamingError = nil
-                streamingStatus = .idle
-                if let userMessage, draft.isEmpty {
-                    draft = userMessage
-                }
-                // Roll back the optimistic update without showing an error toast.
-                await select(conversationId)
             } else {
                 streamingError = e.message
                 streamingStatus = .error
@@ -267,8 +230,6 @@ final class ChatModel {
         streamingStatus = .idle
         streamingResponse = StreamingResponse()
         streamingError = nil
-        draft = ""
-        isAssistantRestricted = false
         hasAttemptedLinkReview = false
     }
 }
