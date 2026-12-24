@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -161,4 +163,39 @@ func TestGetUserDataWithBearerToken(t *testing.T) {
 			t.Error("Expected sessionID to be empty")
 		}
 	})
+}
+
+func TestWith404Handler(t *testing.T) {
+	assets := t.TempDir()
+	for name, content := range map[string]string{
+		"404.html": "not found page",
+		"app.js":   "console.log(1)",
+	} {
+		if err := os.WriteFile(filepath.Join(assets, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := with404Handler(assets, "404.html")(http.FileServer(http.Dir(assets)))
+
+	for _, tt := range []struct {
+		name, path, body string
+		status           int
+	}{
+		{"existing file", "/app.js", "console.log(1)", http.StatusOK},
+		{"missing file", "/missing.js", "not found page", http.StatusNotFound},
+		{"path below a file", "/app.js/app.js.map", "not found page", http.StatusNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			if w.Code != tt.status {
+				t.Errorf("GET %s: got status %d, want %d", tt.path, w.Code, tt.status)
+			}
+			if got := w.Body.String(); got != tt.body {
+				t.Errorf("GET %s: got body %q, want %q", tt.path, got, tt.body)
+			}
+		})
+	}
 }

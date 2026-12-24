@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/handlers"
@@ -176,9 +177,10 @@ func with404Handler(assetsPath, notFoundPath string) mux.MiddlewareFunc {
 			// prepend the path with the path to the static directory
 			path = filepath.Join(assetsPath, path)
 
-			// check whether a file exists at the given path
+			// check whether a file exists at the given path. ENOTDIR means the path
+			// continues below a file, such as /app.js/app.js.map.
 			_, err = os.Stat(path)
-			if os.IsNotExist(err) {
+			if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
 				w.WriteHeader(http.StatusNotFound)
 				http.ServeContent(w, r, "404.html", lastModified, notFoundFile)
 
