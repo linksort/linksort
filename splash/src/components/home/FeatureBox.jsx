@@ -92,7 +92,7 @@ export default function FeatureBox() {
             colSpan={2}
             title="Graph view"
             text="Explore relationships among your links and their topics with network graph view. Topics come from auto tags, so the graph fills in with Plus."
-            chips={["Web", "iPhone", "iPad"]}
+            chips={["Web"]}
           />
           <FeatureTile
             demo={<AutoTagsDemo />}
@@ -105,7 +105,7 @@ export default function FeatureBox() {
             demo={<SearchDemo />}
             title="Search, sort, group, favorite"
             text="Full-text search over your links. Sort by date, group by day, star the keepers."
-            chips={["Web", "iOS"]}
+            chips={["Web"]}
           />
           <FeatureTile
             demo={<ViewsDemo />}
@@ -126,21 +126,21 @@ export default function FeatureBox() {
             demoHeight={{ base: "15rem", md: "17rem", lg: "20rem" }}
             title="Reader view"
             text="Articles saved as clean, readable text."
-            chips={["Web", "iOS"]}
+            chips={["Web"]}
           />
           <FeatureTile
             demo={<SummaryDemo />}
             demoHeight="20rem"
             title="AI summaries"
-            text="Open a saved article and a short summary is generated."
-            chips={["Web", "iOS", "Automatic", "Plus"]}
+            text="Open a longer saved article and Linksort writes a five bullet point summary."
+            chips={["Web", "Automatic", "Plus"]}
           />
           <FeatureTile
             demo={<NotesDemo />}
             demoHeight={{ base: "15rem", md: "20rem" }}
             title="Notes & highlights"
             text="Highlight text from your links and jot down your thoughts as you read."
-            chips={["Web", "iOS"]}
+            chips={["Web"]}
           />
         </Grid>
       </Container>
