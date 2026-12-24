@@ -29,6 +29,15 @@ web client, Go code and Swagger documentation are relative to the repository roo
   Foundation clash.
 - All authenticated calls use `Authorization: Bearer` (CSRF-exempt). A `401`
   anywhere must sign the user out (`APIClient.unauthorizedHandler`).
+- Only accounts with Linksort Plus can use the app in this release. The rule
+  is one property, `User.canUseApp` (everything except `plan == "free"`); use
+  it wherever Swift needs to know, and never derive it from `billing`, dates
+  or `features`. Only a successful response that says `"free"` may end a
+  session; a failed request never does. The Safari extension's `options.js`
+  carries its own copy of the rule and of `User.plusRequiredMessage`; keep
+  them in step. The app and both extensions say nothing about buying: no
+  prices, purchase buttons, purchase links or StoreKit, and the server's
+  `402 upgrade_required` message is never shown (README → *Plans*).
 - The shared Keychain item is the *only* place a token lives, and nothing may
   cache it: the Share Extension and the Safari native host are long-lived
   processes, so a copy there would survive the app's sign-out or an account

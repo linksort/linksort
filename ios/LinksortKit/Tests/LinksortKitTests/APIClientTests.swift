@@ -141,6 +141,101 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    private static let upgradeRequiredBody = #"{"code":"upgrade_required","feature":"assistant","message":"Upgrade to Linksort Plus to use the AI assistant."}"#.data(using: .utf8)!
+
+    /// A 402 `upgrade_required` is its own error, reaches the handler once,
+    /// and never surfaces the server's message, which tells people to upgrade.
+    func testUpgradeRequired402Mapping() async {
+        MockURLProtocol.handler = { _ in .init(status: 402, body: APIClientTests.upgradeRequiredBody) }
+        let client = makeClient()
+        let unauthorizedCalled = Locked(false)
+        let upgradeRequiredCalls = Locked(0)
+        client.setUnauthorizedHandler { unauthorizedCalled.set(true) }
+        client.setUpgradeRequiredHandler { upgradeRequiredCalls.withValue { $0 += 1 } }
+        do {
+            _ = try await client.createConversation()
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .upgradeRequired(feature: "assistant", message: "Upgrade to Linksort Plus to use the AI assistant."))
+            XCTAssertEqual(error.status, 402)
+            XCTAssertTrue(error.isUpgradeRequired)
+            XCTAssertEqual(error.message, "This isn't available right now.")
+            XCTAssertEqual(error.localizedDescription, "This isn't available right now.")
+            XCTAssertFalse(error.message.localizedCaseInsensitiveContains("upgrade"))
+        } catch {
+            XCTFail("wrong error type \(error)")
+        }
+        XCTAssertFalse(unauthorizedCalled.get())
+        XCTAssertEqual(upgradeRequiredCalls.get(), 1)
+    }
+
+    func testConverseSurfacesUpgradeRequired402() async {
+        MockURLProtocol.handler = { _ in .init(status: 402, body: APIClientTests.upgradeRequiredBody) }
+        let client = makeClient()
+        let upgradeRequiredCalls = Locked(0)
+        client.setUpgradeRequiredHandler { upgradeRequiredCalls.withValue { $0 += 1 } }
+        do {
+            for try await _ in client.converse(conversationId: "c1", ConverseRequest(message: "hi")) {}
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 402)
+            XCTAssertTrue(error.isUpgradeRequired)
+        } catch {
+            XCTFail("wrong error type \(error)")
+        }
+        XCTAssertEqual(upgradeRequiredCalls.get(), 1)
+    }
+
+    /// Another kind of 402 is an ordinary server error.
+    func testOther402IsNotUpgradeRequired() async {
+        MockURLProtocol.handler = { _ in .init(status: 402, body: #"{"message":"Payment required."}"#.data(using: .utf8)!) }
+        let client = makeClient()
+        let upgradeRequiredCalls = Locked(0)
+        client.setUpgradeRequiredHandler { upgradeRequiredCalls.withValue { $0 += 1 } }
+        do {
+            _ = try await client.createConversation()
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .server(status: 402, fields: ["message": "Payment required."]))
+            XCTAssertFalse(error.isUpgradeRequired)
+        } catch {
+            XCTFail("wrong error type \(error)")
+        }
+        XCTAssertEqual(upgradeRequiredCalls.get(), 0)
+    }
+
+    /// The web sign-in hands over a bare token; the client can ask whose it
+    /// is without the token being stored anywhere first.
+    func testGetUserWithAnExplicitTokenDoesNotNeedAStoredOne() async throws {
+        let body = try Fixtures.data("user.json")
+        MockURLProtocol.handler = { _ in .init(status: 200, body: body) }
+        let client = makeClient(token: nil)
+        let user = try await client.getUser(token: "from-the-callback")
+        XCTAssertEqual(user.id, "u1")
+        let req = try XCTUnwrap(MockURLProtocol.recorded.first)
+        XCTAssertEqual(req.httpMethod, "GET")
+        XCTAssertEqual(req.url?.path, "/api/users")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer from-the-callback")
+    }
+
+    /// A bad token offered by the web sign-in says nothing about the stored
+    /// session, so it must not sign that session out.
+    func testGetUserWithABadExplicitTokenDoesNotReportUnauthorized() async {
+        MockURLProtocol.handler = { _ in .init(status: 401, body: #"{"message":"Unauthorized"}"#.data(using: .utf8)!) }
+        let client = makeClient(token: "stored")
+        let unauthorizedCalled = Locked(false)
+        client.setUnauthorizedHandler { unauthorizedCalled.set(true) }
+        do {
+            _ = try await client.getUser(token: "bad")
+            XCTFail("expected error")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .unauthorized)
+        } catch {
+            XCTFail("wrong error type \(error)")
+        }
+        XCTAssertFalse(unauthorizedCalled.get())
+    }
+
     func testImportPocketIsMultipart() async throws {
         MockURLProtocol.handler = { _ in .init(status: 200, body: #"{"imported":12}"#.data(using: .utf8)!) }
         let client = makeClient()

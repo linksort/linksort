@@ -38,6 +38,7 @@ public final class APIClient: Sendable {
     public let session: URLSession
     private let tokenProvider: TokenProviding
     private let unauthorizedHandler = Locked<(@Sendable () -> Void)?>(nil)
+    private let upgradeRequiredHandler = Locked<(@Sendable () -> Void)?>(nil)
 
     public init(baseURL: URL = LinksortConfig.baseURL, session: URLSession = .shared, tokenProvider: TokenProviding) {
         self.baseURL = baseURL
@@ -48,6 +49,25 @@ public final class APIClient: Sendable {
     /// Called whenever the server answers `401`.
     public func setUnauthorizedHandler(_ handler: (@Sendable () -> Void)?) {
         unauthorizedHandler.set(handler)
+    }
+
+    /// Called whenever the server answers `402` with `upgrade_required`, so
+    /// the app can find out whether the account still has its plan.
+    public func setUpgradeRequiredHandler(_ handler: (@Sendable () -> Void)?) {
+        upgradeRequiredHandler.set(handler)
+    }
+
+    /// Tells the handlers about a failed response.
+    private static func report(
+        _ error: APIError,
+        unauthorized: Locked<(@Sendable () -> Void)?>,
+        upgradeRequired: Locked<(@Sendable () -> Void)?>
+    ) {
+        switch error {
+        case .unauthorized: unauthorized.get()?()
+        case .upgradeRequired: upgradeRequired.get()?()
+        default: break
+        }
     }
 
     // MARK: - JSON coding
@@ -91,13 +111,14 @@ public final class APIClient: Sendable {
         body: Data? = nil,
         contentType: String? = "application/json",
         authenticated: Bool = true,
+        token: String? = nil,
         extraHeaders: [String: String] = [:]
     ) -> URLRequest {
         var req = URLRequest(url: makeURL(path, query: query))
         req.httpMethod = method.rawValue
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        if authenticated, let token = tokenProvider.currentToken(), !token.isEmpty {
+        if authenticated, let token = token ?? tokenProvider.currentToken(), !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         for (k, v) in extraHeaders { req.setValue(v, forHTTPHeaderField: k) }
@@ -116,6 +137,12 @@ public final class APIClient: Sendable {
     /// transport and HTTP errors to `APIError`.
     @discardableResult
     public func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await perform(request, reportingFailures: true)
+    }
+
+    /// `reportingFailures: false` keeps a failure away from the handlers, for
+    /// a request that is not made on behalf of the stored session.
+    private func perform(_ request: URLRequest, reportingFailures: Bool) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -132,7 +159,9 @@ public final class APIClient: Sendable {
         }
         if http.statusCode >= 400 {
             let err = APIError.from(status: http.statusCode, data: data)
-            if case .unauthorized = err { unauthorizedHandler.get()?() }
+            if reportingFailures {
+                APIClient.report(err, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
+            }
             throw err
         }
         return (data, http)
@@ -202,6 +231,18 @@ public final class APIClient: Sendable {
 
     public func getUser() async throws -> User {
         try await send(UserEnvelope.self, .GET, "/api/users").user
+    }
+
+    /// `GET /api/users` as the owner of `token`, without the token having to
+    /// be stored first. The web sign-in hands the app a bare token; this is
+    /// how the app learns whose it is before anything reaches the Keychain,
+    /// where the extensions would find it. A `401` here says the offered
+    /// token is bad, not the stored one, so it does not reach
+    /// `onUnauthorized`.
+    public func getUser(token: String) async throws -> User {
+        let req = makeRequest(.GET, "/api/users", token: token)
+        let (data, _) = try await perform(req, reportingFailures: false)
+        return try decode(UserEnvelope.self, from: data).user
     }
 
     public func updateUser(_ request: UpdateUserRequest) async throws -> User {
@@ -336,6 +377,7 @@ public final class APIClient: Sendable {
         }()
         let session = self.session
         let unauthorizedHandler = self.unauthorizedHandler
+        let upgradeRequiredHandler = self.upgradeRequiredHandler
 
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -346,7 +388,7 @@ public final class APIClient: Sendable {
                         var data = Data()
                         for try await b in bytes { data.append(b) }
                         let err = APIError.from(status: http.statusCode, data: data)
-                        if case .unauthorized = err { unauthorizedHandler.get()?() }
+                        APIClient.report(err, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
                         throw err
                     }
                     var buffer = NDJSONLineBuffer()

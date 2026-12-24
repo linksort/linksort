@@ -56,7 +56,7 @@ private struct ProfileSection: View {
             FormField(label: "Last name", error: error?.field("lastName")) {
                 LSTextField(placeholder: "", text: $lastName, isInvalid: error?.field("lastName") != nil, contentType: .familyName, autocapitalization: .words)
             }
-            FormField(label: "Email address", error: error.flatMap { e in e.field("email") ?? (e.fieldErrors.isEmpty ? e.message : nil) }, helper: "We'll never share your email.") {
+            FormField(label: "Email address", error: error.flatMap { e in e.field("email") ?? (e.fieldErrors.isEmpty ? e.message : nil) }, helper: "We'll never sell your email.") {
                 LSTextField(placeholder: "", text: $email, isInvalid: error?.field("email") != nil, keyboard: .emailAddress, contentType: .emailAddress, autocapitalization: .never)
             }
             Button {

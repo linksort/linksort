@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 import LinksortKit
 
 /// A tiny in-process fake of the Linksort API used when the app is launched with
@@ -8,8 +8,27 @@ import LinksortKit
 /// Mock data: links `l1` ("Mock First Link", favorite, with an article, a note
 /// and one highlight — so it shows up in Notes & highlights) and `l2` (in
 /// folder "Long Reads"). Highlight endpoints mutate the in-memory list.
+///
+/// Plans: the mock account has Linksort Plus. `free@example.com` signs in as
+/// an account on the free plan, and so does the web sign-in token
+/// `mock-free-token`. See `-MockFreePlan`, `-MockLosesPlus` and
+/// `-MockUpgradeRequired` below.
 final class MockServer: URLProtocol {
     nonisolated(unsafe) private static var signedIn = false
+    /// `-MockFreePlan`: the stored session's account is on the free plan
+    /// (with `-MockSignedIn`: a token saved while the account still had Plus).
+    private static let isFreePlan = ProcessInfo.processInfo.arguments.contains("-MockFreePlan")
+    /// `-MockLosesPlus`: the account has Plus at launch and is on the free
+    /// plan from the moment the app goes to the background, or an AI request
+    /// is refused (`-MockUpgradeRequired`).
+    private static let losesPlus = ProcessInfo.processInfo.arguments.contains("-MockLosesPlus")
+    nonisolated(unsafe) private static var hasLostPlus = false
+    nonisolated(unsafe) private static var backgroundObserver: NSObjectProtocol?
+    /// `-MockUpgradeRequired`: the AI endpoints (conversations, converse,
+    /// review, summarize) answer `402 upgrade_required`.
+    private static let refusesAI = ProcessInfo.processInfo.arguments.contains("-MockUpgradeRequired")
+    static let freeEmail = "free@example.com"
+    static let freeToken = "mock-free-token"
     /// `-MockLinkReview`: `POST /api/conversations/review` returns 201 once and
     /// the review turn streams a reply ending in a choices block.
     nonisolated(unsafe) private static var pendingLinkReview = ProcessInfo.processInfo.arguments.contains("-MockLinkReview")
@@ -18,6 +37,12 @@ final class MockServer: URLProtocol {
     private static let lock = NSLock()
 
     static func makeSession() -> URLSession {
+        if losesPlus, backgroundObserver == nil {
+            backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
+                lock.lock(); defer { lock.unlock() }
+                hasLostPlus = true
+            }
+        }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockServer.self]
         return URLSession(configuration: config)
@@ -62,13 +87,19 @@ final class MockServer: URLProtocol {
         let path = request.url?.path ?? ""
         let method = request.httpMethod ?? "GET"
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let bearer = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "")
+        let user = user(free: isFreePlan || hasLostPlus || bearer == freeToken)
+        if refusesAI, isAIRoute(method: method, path: path) {
+            if losesPlus { hasLostPlus = true }
+            return (402, json(["code": "upgrade_required", "feature": path.hasSuffix("/summarize") ? "summaries" : "assistant", "message": "Upgrade to Linksort Plus to use the AI assistant."]))
+        }
         switch (method, path) {
         case ("POST", "/api/users/sessions"):
             if body?["password"] as? String == "wrongpass" {
                 return (400, json(["message": "Invalid credentials given."]))
             }
             signedIn = true
-            return (201, json(["user": user]))
+            return (201, json(["user": self.user(free: isFreePlan || body?["email"] as? String == freeEmail)]))
         case ("DELETE", "/api/users/sessions"):
             signedIn = false
             return (204, Data())
@@ -127,12 +158,12 @@ final class MockServer: URLProtocol {
             """
             return (200, Data(stream.utf8))
         default:
-            return respondToLinkRoutes(method: method, path: path, body: body)
+            return respondToLinkRoutes(method: method, path: path, body: body, user: user)
         }
     }
 
     /// `/api/links/{id}[/summarize|/highlights[/{hid}]]`.
-    private static func respondToLinkRoutes(method: String, path: String, body: [String: Any]?) -> (Int, Data) {
+    private static func respondToLinkRoutes(method: String, path: String, body: [String: Any]?, user: [String: Any]) -> (Int, Data) {
         guard path.hasPrefix("/api/links/") else { return (404, json(["message": "Not found"])) }
         let parts = path.dropFirst("/api/links/".count).split(separator: "/").map(String.init)
         guard let id = parts.first, let idx = links.firstIndex(where: { $0["id"] as? String == id }) else {
@@ -208,13 +239,28 @@ final class MockServer: URLProtocol {
 
     private static let now = "2024-09-04T18:21:07.123Z"
 
-    private static let user: [String: Any] = [
-        "id": "u1", "email": "test@example.com", "firstName": "Test", "lastName": "User",
-        "createdAt": now, "updatedAt": now, "token": "mock-token-1234", "hasSeenWelcomeTour": true,
-        "folderTree": ["id": "root", "name": "root", "children": [["id": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a", "name": "Long Reads", "children": []]]],
-        "tagTree": ["name": "root", "path": "root", "count": 0, "children": [["name": "Technology", "path": "Technology", "count": 2, "children": []]]],
-        "userTags": ["to-read": 1],
-    ]
+    /// The mock user as the real server decorates it (`billing.Entitlements.Decorate`):
+    /// `plan`, `features` and `billing`.
+    private static func user(free: Bool) -> [String: Any] {
+        [
+            "id": free ? "u2" : "u1", "email": free ? freeEmail : "test@example.com", "firstName": "Test", "lastName": "User",
+            "createdAt": now, "updatedAt": now, "token": free ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": true,
+            "folderTree": ["id": "root", "name": "root", "children": [["id": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a", "name": "Long Reads", "children": []]]],
+            "tagTree": ["name": "root", "path": "root", "count": 0, "children": [["name": "Technology", "path": "Technology", "count": 2, "children": []]]],
+            "userTags": ["to-read": 1],
+            "plan": free ? "free" : "plus",
+            "features": ["assistant": !free, "autoTags": !free, "summaries": !free],
+            "billing": ["enabled": true, "status": free ? "none" : "active", "canManage": !free],
+        ]
+    }
+
+    private static func isAIRoute(method: String, path: String) -> Bool {
+        switch method {
+        case "POST": return path == "/api/conversations" || path == "/api/conversations/review" || path.hasSuffix("/summarize")
+        case "PUT": return path.hasSuffix("/converse")
+        default: return false
+        }
+    }
 
     /// A corpus comfortably over the 1024-character "has article" threshold.
     static let corpus: String = {

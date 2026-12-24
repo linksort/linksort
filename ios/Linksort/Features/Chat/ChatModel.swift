@@ -101,6 +101,9 @@ final class ChatModel {
             activeConversationId = conv.id
             activeStatus = .loaded
             return conv
+        } catch let e as APIError where e.isUpgradeRequired {
+            // `AppState.handleUpgradeRequired` answers a 402 for the whole app.
+            return nil
         } catch {
             toasts.error(toastOnError, description: (error as? APIError)?.message ?? error.localizedDescription)
             return nil
@@ -200,6 +203,11 @@ final class ChatModel {
                     conversationDetails[conversationId] = updated
                 }
                 streamingStatus = .idle
+            } else if e.isUpgradeRequired {
+                // `AppState.handleUpgradeRequired` answers a 402 for the whole
+                // app; here, only take back the optimistic message.
+                streamingStatus = .idle
+                await select(conversationId)
             } else {
                 streamingError = e.message
                 streamingStatus = .error

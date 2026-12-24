@@ -23,7 +23,16 @@ final class Store {
 
     // MARK: Cached data
 
-    var user: User?
+    /// Every user the server sends ends up here: the refreshes, and each
+    /// mutation that returns the user.
+    var user: User? {
+        didSet {
+            if let user, !user.canUseApp { onFreePlan?() }
+        }
+    }
+    /// Called when a response from the server says the account is on the
+    /// free plan, which cannot use the app (`AppState.endSessionIfFreePlan`).
+    @ObservationIgnored var onFreePlan: (() -> Void)?
     private(set) var linkLists: [LinkQuery: [Link]] = [:]
     private(set) var listStatus: [LinkQuery: LoadStatus] = [:]
     /// Lists invalidated by a mutation; they refetch next time they're shown.
@@ -291,10 +300,13 @@ final class Store {
             replaceInLists(link)
             if !link.summary.isEmpty { toasts.success("Summary generated") }
         } catch {
+            // Marked as summarized either way, so the page doesn't ask again.
             if var l = linkDetails[linkId] {
                 l.isSummarized = true
                 linkDetails[linkId] = l
             }
+            // `AppState.handleUpgradeRequired` answers a 402 for the whole app.
+            if (error as? APIError)?.isUpgradeRequired == true { return }
             toasts.error(error)
         }
     }
