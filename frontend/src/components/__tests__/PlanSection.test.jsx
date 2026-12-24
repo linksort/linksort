@@ -1,7 +1,7 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { ChakraProvider } from "@chakra-ui/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "react-query";
 
 import PlanSection from "../PlanSection";
@@ -42,17 +42,24 @@ function renderPlan(user, initialRoute = "/account", extraProps = {}) {
   });
   queryClient.setQueryData("user", user);
 
+  let location;
   const utils = render(
     <ChakraProvider>
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[initialRoute]}>
           <PlanSection {...extraProps} />
+          <Route
+            render={(route) => {
+              location = route.location;
+              return null;
+            }}
+          />
         </MemoryRouter>
       </QueryClientProvider>
     </ChakraProvider>
   );
 
-  return { ...utils, queryClient };
+  return { ...utils, queryClient, location: () => location };
 }
 
 describe("PlanSection", () => {
@@ -284,6 +291,71 @@ describe("PlanSection", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       /Checkout was canceled/i
     );
+  });
+
+  describe("purchase event", () => {
+    const active = (overrides) =>
+      makeUser({
+        plan: "plus",
+        features: { assistant: true, autoTags: true, summaries: true },
+        billing: { ...makeUser().billing, status: "active", ...overrides },
+      });
+
+    beforeEach(() => {
+      window.plausible = jest.fn();
+    });
+
+    afterEach(() => {
+      delete window.plausible;
+    });
+
+    it("is sent once, with only its name, and leaves nothing to count again", async () => {
+      const { queryClient, location } = renderPlan(
+        active(),
+        "/account?billing=success"
+      );
+
+      expect(window.plausible.mock.calls).toEqual([["Plus Purchase"]]);
+      expect(location().search).toBe("");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /You're on Linksort Plus/i
+      );
+
+      // A later refetch of the user doesn't count it again.
+      act(() => {
+        queryClient.setQueryData("user", active({ cancelAtPeriodEnd: true }));
+      });
+      await screen.findByText(/is set to cancel at the end/i);
+      expect(window.plausible).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("waits until the subscription is confirmed", async () => {
+      const { queryClient } = renderPlan(
+        makeUser(),
+        "/account?billing=success",
+        { pollDelaysMs: [60000] }
+      );
+      expect(window.plausible).not.toHaveBeenCalled();
+
+      act(() => {
+        queryClient.setQueryData("user", active());
+      });
+      await waitFor(() =>
+        expect(window.plausible.mock.calls).toEqual([["Plus Purchase"]])
+      );
+    });
+
+    it.each([
+      ["a visit to the account page", "/account", "active"],
+      ["a canceled checkout", "/account?billing=canceled", "none"],
+      ["an early member", "/account?billing=success", "grandfathered"],
+    ])("is not sent for %s", (_, route, status) => {
+      renderPlan(active({ status }), route);
+      expect(window.plausible).not.toHaveBeenCalled();
+    });
   });
 
   it("hides Upgrade while billing=success is unconfirmed and polls until confirmed", async () => {

@@ -18,6 +18,7 @@ import {
 
 import { useUser } from "../hooks/auth";
 import { useOpenBillingPortal, useStartCheckout } from "../hooks/billing";
+import { PLUS_PURCHASE_EVENT, trackEvent } from "../utils/analytics";
 import {
   formatBillingDate,
   formatPrice,
@@ -74,6 +75,7 @@ export default function PlanSection({
   const billingParam = queryString.parse(location.search).billing;
   const [dismissedNotice, setDismissedNotice] = useState(false);
   const [pollAttempts, setPollAttempts] = useState(0);
+  const [isPurchaseConfirmed, setIsPurchaseConfirmed] = useState(false);
 
   const billing = user?.billing || {};
   const status = billing.status || "none";
@@ -122,7 +124,19 @@ export default function PlanSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billingParam]);
 
-  const isSuccessReturn = billingParam === "success" && !dismissedNotice;
+  // Clearing the parameter counts each purchase once: a refresh or going back
+  // to this page finds nothing to report.
+  useEffect(() => {
+    if (billingParam === "success" && isActive) {
+      trackEvent(PLUS_PURCHASE_EVENT);
+      setIsPurchaseConfirmed(true);
+      clearBillingParam();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billingParam, isActive]);
+
+  const isSuccessReturn =
+    (billingParam === "success" || isPurchaseConfirmed) && !dismissedNotice;
   const isCanceledReturn = billingParam === "canceled" && !dismissedNotice;
   const isConfirmingSuccess = isSuccessReturn && !isConfirmedPlus;
   const isPolling = isConfirmingSuccess && pollAttempts < pollDelaysMs.length;

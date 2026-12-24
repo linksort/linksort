@@ -53,6 +53,13 @@
         analytics.setAttribute("data-domain", "linksort.com");
         analytics.src = "https://plausible.io/js/plausible.js";
         document.head.appendChild(analytics);
+
+        // Holds events until the script has loaded and sends them.
+        window.plausible =
+          window.plausible ||
+          function () {
+            (window.plausible.q = window.plausible.q || []).push(arguments);
+          };
       }
     </script>
 
