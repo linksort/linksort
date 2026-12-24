@@ -232,7 +232,7 @@ The web app follows the system setting (`prefers-color-scheme`); there is no in-
 A three-column application shell on a paper ground.
 
 - **Sidebar** (`{spacing.sidebar}` = 18rem, fixed, Paper background, hairline right edge): logo in a 5rem header band, then stacked ghost buttons at 1.75rem height with 0.25rem gaps, grouped into collapsible sections with 2rem between groups.
-- **Header** (`{spacing.header}` = 4rem, white, hairline bottom edge): current view title on the left, "New Link" primary button, feedback, chat toggle, and settings on the right in a 1rem-spaced row.
+- **Header** (`{spacing.header}` = 4rem, white, hairline bottom edge): current view title on the left, "New Link" primary button, feedback, chat toggle, and settings on the right in a 0.5rem-spaced row (joined, with no gaps, below the sidebar breakpoint).
 - **Content**: a responsive CSS grid of link cards with 1.5rem gaps: 1 column below 640px, 2 columns from 640px, 3 columns from 1024px. The comfy and condensed views swap the tile for a horizontal row.
 - **Chat panel** (`{spacing.chat}` = 25rem, white, hairline left edge): visible only at ≥1536px when toggled on; below that, chat lives in a full-height drawer. Messages stack with 0.75rem gaps; the composer sits at the bottom with a hairline top edge.
 - **Breakpoints**: 640 / 768 / 1024 / 1280 (Chakra `sm`–`xl`) plus the 1536px desktop-chat threshold.
