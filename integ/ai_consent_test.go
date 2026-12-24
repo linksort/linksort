@@ -9,11 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
+	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	"github.com/linksort/linksort/agent"
 	"github.com/linksort/linksort/analyze"
 	"github.com/linksort/linksort/controller"
 	"github.com/linksort/linksort/handler"
 	"github.com/linksort/linksort/model"
 	"github.com/linksort/linksort/testutil"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 const consentPath = "/api/users/ai-consent"
@@ -160,6 +164,10 @@ func TestAIConsentDoesNotGrantPlus(t *testing.T) {
 	rec := call(t, env.Handler, http.MethodPost, "/api/links", u, `{"url":"https://example.com/free"}`)
 	expectStatus(t, rec, http.StatusCreated)
 	assertEqual(t, env.Analyzer.Skipped(), []bool{true})
+
+	// A declined automatic review should never prompt a free user to upgrade.
+	answerAI(t, env.Handler, u, false)
+	expectStatus(t, call(t, env.Handler, http.MethodPost, "/api/conversations/review", u, "{}"), http.StatusNoContent)
 }
 
 func TestAIConsentChangedAfterReviewStarted(t *testing.T) {
@@ -209,6 +217,74 @@ func TestAIConsentChangedWhileFetchingPage(t *testing.T) {
 	expectStatus(t, rec, http.StatusCreated)
 }
 
+// Authentication and normal saves still work; only the consent lookup fails.
+type failingConsentStore struct {
+	model.UserStore
+	readsBeforeFailure int
+}
+
+func (s *failingConsentStore) GetAIConsent(ctx context.Context, id primitive.ObjectID) (*model.AIConsent, error) {
+	if s.readsBeforeFailure == 0 {
+		return nil, fmt.Errorf("consent unavailable")
+	}
+	s.readsBeforeFailure--
+	return s.UserStore.GetAIConsent(ctx, id)
+}
+
+type countingAnalyzer struct {
+	*analyze.TestClient
+	summaries, classifications int
+}
+
+func (a *countingAnalyzer) Summarize(ctx context.Context, text string) (string, error) {
+	a.summaries++
+	return a.TestClient.Summarize(ctx, text)
+}
+
+func (a *countingAnalyzer) Do(ctx context.Context, req *analyze.Request) (*analyze.Response, error) {
+	if !req.SkipClassify && (req.CanClassify == nil || req.CanClassify(ctx)) {
+		a.classifications++
+	}
+	return a.TestClient.Do(ctx, req)
+}
+
+func TestAIConsentReadFailure(t *testing.T) {
+	ctx := context.Background()
+	u, _ := testutil.NewUser(t, ctx)
+	lnk := newSummarizableLink(t, u)
+	store := &failingConsentStore{UserStore: testutil.UserStore()}
+	a := &countingAnalyzer{TestClient: analyze.NewTestClient()}
+	ai := &recordingBedrock{}
+	h := testutil.HandlerWith(func(c *handler.Config) {
+		c.UserStore, c.Analyzer, c.BedrockClient = store, a, ai
+	})
+	answerAI(t, h, u, true)
+	t.Run("summary", func(t *testing.T) {
+		rec := call(t, h, http.MethodPost, "/api/links/"+lnk.ID+"/summarize", u, "")
+		assertEqual(t, a.summaries, 0)
+		expectStatus(t, rec, http.StatusInternalServerError)
+	})
+	t.Run("save", func(t *testing.T) {
+		rec := call(t, h, http.MethodPost, "/api/links", u, `{"url":"https://example.com/no-tags"}`)
+		expectStatus(t, rec, http.StatusCreated)
+		assertEqual(t, a.classifications, 0)
+	})
+	t.Run("follow-up", func(t *testing.T) {
+		conv, err := testutil.NewConversation(t, ctx, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Allow the initial model call but not the call carrying the tool result.
+		store.readsBeforeFailure = 1
+		ai.SetScript(testutil.MockTurn{ToolCalls: []testutil.MockToolCall{{
+			ID: "tool", Name: "get_link", Input: `{"linkId":"` + lnk.ID + `"}`,
+		}}})
+		rec := call(t, h, http.MethodPut, "/api/conversations/"+conv.ID+"/converse", u, `{"message":"Read it"}`)
+		expectStatus(t, rec, http.StatusOK)
+		assertEqual(t, len(ai.calls), 1)
+	})
+}
+
 // Simulate declining from another device while the assistant reads a link.
 type declineOnRead struct {
 	model.LinkStore
@@ -223,6 +299,17 @@ func (s declineOnRead) GetLinkByID(ctx context.Context, id string) (*model.Link,
 	return s.LinkStore.GetLinkByID(ctx, id)
 }
 
+// Record the actual Bedrock inputs, not just what the client receives.
+type recordingBedrock struct {
+	testutil.MockBedrockClient
+	calls [][]types.Message
+}
+
+func (m *recordingBedrock) ConverseStream(ctx context.Context, in *bedrockruntime.ConverseStreamInput, opts ...func(*bedrockruntime.Options)) (agent.ConverseStreamOutputStreamGetter, error) {
+	m.calls = append(m.calls, in.Messages)
+	return m.MockBedrockClient.ConverseStream(ctx, in, opts...)
+}
+
 func TestAIConsentChangedDuringAssistantTool(t *testing.T) {
 	ctx := context.Background()
 	u, _ := testutil.NewUser(t, ctx)
@@ -231,20 +318,24 @@ func TestAIConsentChangedDuringAssistantTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ai := &testutil.MockBedrockClient{}
+	ai := &recordingBedrock{}
 	ai.SetScript(
+		testutil.MockTurn{Text: "Hello"},
 		testutil.MockTurn{ToolCalls: []testutil.MockToolCall{{
 			ID: "tool", Name: "summarize_link", Input: `{"linkId":"` + lnk.ID + `"}`,
 		}}},
-		testutil.MockTurn{Text: "unexpected"},
+		testutil.MockTurn{Text: "resumed"},
 	)
 	h := testutil.HandlerWith(func(c *handler.Config) {
 		c.LinkStore = declineOnRead{c.LinkStore, u}
 		c.BedrockClient = ai
 	})
-	rec := call(t, h, http.MethodPut, "/api/conversations/"+conv.ID+"/converse", u, `{"message":"Summarize it"}`)
+	path := "/api/conversations/" + conv.ID + "/converse"
+	expectStatus(t, call(t, h, http.MethodPut, path, u, `{"message":"Hi"}`), http.StatusOK)
+	alarms := testutil.CaptureAlarms(t)
+	rec := call(t, h, http.MethodPut, path, u, `{"message":"Summarize it"}`)
 	expectStatus(t, rec, http.StatusOK)
-	if !testutil.GetUser(t, ctx, u.Email).AIConsent.Declined() || strings.Contains(rec.Body.String(), "unexpected") {
+	if !testutil.GetUser(t, ctx, u.Email).AIConsent.Declined() || len(ai.calls) != 2 {
 		t.Fatal("expected the assistant to stop before sending another turn")
 	}
 	stored, err := testutil.LinkStore().GetLinkByID(ctx, lnk.ID)
@@ -252,4 +343,30 @@ func TestAIConsentChangedDuringAssistantTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEqual(t, stored.Summary, "")
+
+	// Only completed turns belong in the history. A trailing tool result
+	// followed by a fresh prompt would give Bedrock two user turns in a row.
+	answerAI(t, h, u, true)
+	rec = call(t, h, http.MethodPut, path, u, `{"message":"Try again"}`)
+	expectStatus(t, rec, http.StatusOK)
+	if len(ai.calls) != 3 {
+		t.Fatalf("expected a single resumed call, got %d total calls", len(ai.calls))
+	}
+	var roles []string
+	var texts []string
+	for _, msg := range ai.calls[2] {
+		roles = append(roles, string(msg.Role))
+		for _, block := range msg.Content {
+			if text, ok := block.(*types.ContentBlockMemberText); ok {
+				texts = append(texts, strings.TrimSpace(text.Value))
+			}
+		}
+	}
+	assertEqual(t, roles, []string{"user", "assistant", "user"})
+	assertEqual(t, texts, []string{"Hi", "Hello", "Try again"})
+	for _, alarm := range alarms() {
+		if strings.Contains(alarm, "assistant.Act") || strings.Contains(alarm, "failed to update assistant message") {
+			t.Errorf("declining AI raised an alarm: %s", alarm)
+		}
+	}
 }
