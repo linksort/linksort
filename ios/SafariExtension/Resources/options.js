@@ -1,4 +1,16 @@
 (function () {
+  // For this release only accounts with Linksort Plus can use the app and its
+  // extensions. This form stores a token itself, so it applies the app's rule
+  // before it does: only a plan of exactly "free" is turned away, and a
+  // missing or unfamiliar plan is let in. Keep the rule and the message in
+  // step with `User.canUseApp` and `User.plusRequiredMessage` in LinksortKit.
+  const PLUS_REQUIRED_MESSAGE =
+    "This app is for Linksort Plus members. This account doesn't have Linksort Plus.";
+
+  function canUseApp(user) {
+    return !(user && user.plan === "free");
+  }
+
   const message = document.getElementById("message");
   const clearButton = document.getElementById("clear");
   const authenticateButton = document.getElementById("authenticate");
@@ -9,6 +21,7 @@
     e.preventDefault();
 
     authenticateButton.disabled = true;
+    document.getElementById("errorcontainer").innerText = "";
 
     const email = document.getElementById("email").value;
     const password = document.getElementById("password").value;
@@ -28,6 +41,13 @@
         .json()
         .then((decoded) => {
           if (response.status == 201) {
+            if (!canUseApp(decoded.user)) {
+              // Nothing is stored for an account that is turned away.
+              authenticateButton.disabled = false;
+              document.getElementById("errorcontainer").innerText =
+                PLUS_REQUIRED_MESSAGE;
+              return;
+            }
             LinksortToken.setToken(decoded.user.token).then((source) => {
               showLogout(source);
             });
@@ -52,7 +72,7 @@
     authenticateButton.style.display = "inline-block";
     formContent.innerHTML = `
         <div>
-          <p class="error" id="errorcontainer"></p>
+          <p class="error" id="errorcontainer" role="alert"></p>
         </div>
         <label>
           <span>Email</span>
