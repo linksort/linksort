@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -127,26 +128,12 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 		{
 			Keys: bson.D{primitive.E{Key: "isannotated", Value: 1}},
 		},
-		{
-			// Every search reads the title, site and URL of all of the
-			// user's links. This holds those and the common filters, so
-			// that it does not have to load the links and their article
-			// text.
-			Keys: bson.D{
-				primitive.E{Key: "userid", Value: 1},
-				primitive.E{Key: "createdat", Value: -1},
-				primitive.E{Key: "_id", Value: 1},
-				primitive.E{Key: "folderid", Value: 1},
-				primitive.E{Key: "isfavorite", Value: 1},
-				primitive.E{Key: "isannotated", Value: 1},
-				primitive.E{Key: "title", Value: 1},
-				primitive.E{Key: "site", Value: 1},
-				primitive.E{Key: "url", Value: 1},
-			},
-			Options: options.Index().SetName(LinkSearchIndexName),
-		},
 	})
 	if err != nil {
+		return errors.Wrap(op, err)
+	}
+
+	if err := setupLinkSearchIndex(ctx, links); err != nil {
 		return errors.Wrap(op, err)
 	}
 
@@ -189,6 +176,52 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 	})
 
 	return errors.Wrap(op, err)
+}
+
+// setupLinkSearchIndex creates the index from which a search reads the title,
+// site and URL of all of the user's links. It holds those and the common
+// filters, so that a search does not have to load the links and their article
+// text. It logs only when the index is missing, so the logs show when it was
+// built.
+func setupLinkSearchIndex(ctx context.Context, col *mongo.Collection) error {
+	op := errors.Op("db.setupLinkSearchIndex()")
+
+	specs, err := col.Indexes().ListSpecifications(ctx)
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	missing := !slices.ContainsFunc(specs, func(spec *mongo.IndexSpecification) bool {
+		return spec.Name == LinkSearchIndexName
+	})
+	if missing {
+		log.Printf("links search index missing; creating %q", LinkSearchIndexName)
+	}
+
+	// This does nothing if the index exists, and fails if it has other keys.
+	_, err = col.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{
+			primitive.E{Key: "userid", Value: 1},
+			primitive.E{Key: "createdat", Value: -1},
+			primitive.E{Key: "_id", Value: 1},
+			primitive.E{Key: "folderid", Value: 1},
+			primitive.E{Key: "isfavorite", Value: 1},
+			primitive.E{Key: "isannotated", Value: 1},
+			primitive.E{Key: "title", Value: 1},
+			primitive.E{Key: "site", Value: 1},
+			primitive.E{Key: "url", Value: 1},
+		},
+		Options: options.Index().SetName(LinkSearchIndexName),
+	})
+	if err != nil {
+		return errors.E(op, err)
+	}
+
+	if missing {
+		log.Printf("links search index %q created", LinkSearchIndexName)
+	}
+
+	return nil
 }
 
 // setupLinkTextIndex makes the links text index match LinkTextIndexWeights.
