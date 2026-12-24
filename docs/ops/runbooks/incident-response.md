@@ -27,9 +27,10 @@ Three rules for all of them:
   times, not log lines, request IDs or user IDs
   ([privacy rules](cloudwatch-logs.md#privacy)).
 
-The Engineer writes, opens and merges the fix, the Reviewer reviews it
-independently, and the Operator verifies the release in production. Whoever
-investigates hands the findings to the Engineer.
+The Engineer is responsible for detecting 5xx errors and high latency in
+production, finding the root cause, and developing, merging and verifying the
+fix. The Reviewer reviews the fix independently. Anyone else who notices a
+problem hands the findings to the Engineer.
 
 Load the query helpers once per shell, from the repository root:
 
@@ -124,10 +125,10 @@ fix then needs the owner's approval before it is merged.
    exact revision, after going through
    [Before merging](deploy-and-rollback.md#before-merging). A new commit needs
    a new GREEN. Tell the owner; do not wait for an answer.
-4. The Engineer asks the Operator to confirm that the fix is deployed and the
-   error has stopped ([Verify a release](deploy-and-rollback.md#verify-a-release)).
+4. The Engineer confirms that the fix is deployed and the error has stopped
+   ([Verify a release](deploy-and-rollback.md#verify-a-release)).
 
-If users are failing right now and the cause is a new release, the Operator
+If users are failing right now and the cause is a new release, the Engineer
 [rolls it back](deploy-and-rollback.md#roll-back) to a known-good, compatible
 image while the fix is being made, and tells the owner. If compatibility is
 unclear, ask the owner first.
@@ -278,7 +279,7 @@ request:
 (cd frontend && CI=true yarn test && yarn build)
 ```
 
-The Operator repeats the steps from step 1 on the live site.
+The Engineer repeats the steps from step 1 on the live site.
 
 ## Suspected security incident
 

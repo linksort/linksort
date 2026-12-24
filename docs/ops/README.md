@@ -38,7 +38,7 @@ steps you can always run, changes that need approval, and how to verify.
    - **Merge a bug fix** once the issue has been reproduced, the fix has been
      shown to work (the same test or steps fail before it and pass after it),
      the Reviewer, who did not write it, has given GREEN on that exact
-     revision, and CI has passed. The Engineer merges and the Operator
+     revision, and CI has passed. The Engineer merges and
      verifies the release. This includes a latency problem that is a bug in
      our code.
    - **Roll back** a bad release to an image that is known to have worked and
