@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -121,22 +122,25 @@ func (s *UserStore) UpdateUser(ctx context.Context, u *model.User) (*model.User,
 
 	u.UpdatedAt = time.Now()
 
-	doc, err := userDocWithoutBilling(u)
+	doc, err := userDocWithoutServerManaged(u)
 	if err != nil {
 		return nil, errors.E(op, err)
 	}
 
-	// The document is replaced as a whole, except for the billing state,
-	// which only the billing controller writes (through
-	// SetBillingCustomerID and UpdateUserBilling). Keeping the stored
-	// billing state here, in the same atomic update, means that a user
-	// read before a webhook arrived and saved after it cannot roll the
-	// subscription back. $literal keeps strings that start with "$" from
-	// being read as field paths.
+	stored := bson.M{}
+	for _, field := range serverManagedFields {
+		stored[field] = "$" + field
+	}
+
+	// The document is replaced as a whole, except for the server-managed
+	// fields. Keeping their stored values here, in the same atomic update,
+	// means that a user read before a webhook arrived and saved after it
+	// cannot roll the subscription back. $literal keeps strings that start
+	// with "$" from being read as field paths.
 	res, err := s.col.UpdateOne(ctx, bson.M{"_id": u.Key}, mongo.Pipeline{
 		{{Key: "$replaceWith", Value: bson.M{"$mergeObjects": bson.A{
 			bson.M{"$literal": doc},
-			bson.M{"billing": "$billing"},
+			stored,
 		}}}},
 	})
 	if err != nil {
@@ -180,9 +184,14 @@ func (s *UserStore) DeleteUser(ctx context.Context, u *model.User) error {
 	return nil
 }
 
-// userDocWithoutBilling encodes the user as it is stored, minus the billing
-// state.
-func userDocWithoutBilling(u *model.User) (bson.D, error) {
+// serverManagedFields are the user document's fields that UpdateUser leaves
+// as they are stored: the subscription state of each store, which has its own
+// writers.
+var serverManagedFields = []string{"billing", "appStore"}
+
+// userDocWithoutServerManaged encodes the user as it is stored, minus
+// serverManagedFields.
+func userDocWithoutServerManaged(u *model.User) (bson.D, error) {
 	raw, err := bson.Marshal(u)
 	if err != nil {
 		return nil, err
@@ -195,7 +204,7 @@ func userDocWithoutBilling(u *model.User) (bson.D, error) {
 
 	out := doc[:0]
 	for _, e := range doc {
-		if e.Key != "billing" {
+		if !slices.Contains(serverManagedFields, e.Key) {
 			out = append(out, e)
 		}
 	}

@@ -1937,7 +1937,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "plan": {
-                    "description": "Plan, Features and Billing are computed from BillingState, the\naccount's age and the server's billing configuration by\nbilling.Entitlements.Decorate whenever a user is loaded. They are\nnever stored.",
+                    "description": "Plan, Features and Billing are computed from BillingState, AppStore, the\naccount's age and the server's billing configuration by\nbilling.Entitlements.Decorate whenever a user is loaded. They are\nnever stored.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/model.Plan"

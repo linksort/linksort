@@ -56,6 +56,41 @@ type BillingState struct {
 	SyncedAt          time.Time `bson:"syncedAt,omitempty"`
 }
 
+// AppStoreStatus is the status of an auto-renewable subscription, with the
+// values of Apple's App Store Server API:
+// https://developer.apple.com/documentation/appstoreserverapi/status
+type AppStoreStatus int32
+
+const (
+	AppStoreStatusActive       AppStoreStatus = 1
+	AppStoreStatusExpired      AppStoreStatus = 2
+	AppStoreStatusBillingRetry AppStoreStatus = 3
+	AppStoreStatusGracePeriod  AppStoreStatus = 4
+	AppStoreStatusRevoked      AppStoreStatus = 5
+)
+
+// AppStoreState is the user's App Store subscription as last synced from
+// Apple. Like BillingState it is server-managed: UpdateUser never writes it
+// and it is not part of the user's JSON. Nil means the user has never started
+// an App Store purchase.
+type AppStoreState struct {
+	// AccountToken is the random UUID that ties a purchase to this user
+	// (Apple's appAccountToken). It exists before the first purchase.
+	AccountToken          string         `bson:"accountToken,omitempty"`
+	OriginalTransactionID string         `bson:"originalTransactionId,omitempty"`
+	ProductID             string         `bson:"productId,omitempty"`
+	Status                AppStoreStatus `bson:"status,omitempty"`
+	ExpiresAt             time.Time      `bson:"expiresAt,omitempty"`
+	GraceExpiresAt        time.Time      `bson:"graceExpiresAt,omitempty"`
+	AutoRenew             bool           `bson:"autoRenew"`
+	// RevokedAt records when Apple refunded or revoked the purchase. Status,
+	// not RevokedAt, decides access.
+	RevokedAt        time.Time `bson:"revokedAt,omitempty"`
+	Environment      string    `bson:"environment,omitempty"`
+	FirstPurchasedAt time.Time `bson:"firstPurchasedAt,omitempty"`
+	SyncedAt         time.Time `bson:"syncedAt,omitempty"`
+}
+
 // Price is a recurring price as shown to clients.
 type Price struct {
 	UnitAmount    int64  `json:"unitAmount"`
