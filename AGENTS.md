@@ -122,6 +122,7 @@ current when infrastructure changes.
 - **AI Agent system**: `agent/` - AWS Bedrock integration for conversational AI features
 - **Assistant system**: `assistant/` - Orchestrates AI agent interactions with link and folder operations
 - **Billing**: `billing/` - Entitlements (which plan has which feature) and the payment providers (Stripe via stripe-go, and an in-memory fake); `controller/billing.go` and `handler/billing/` serve checkout, portal and the Stripe webhook
+- **App Store**: `appstore/` - Verifies data signed by the App Store (offline, against Apple's pinned root in `appstore/certs/`) and calls the App Store Server API. Not wired into the server yet. `appstore/appstoretest/` is a fake App Store for tests. Trusting Xcode's or a fake store's certificate takes `VerifierConfig.NonProduction`, which must never be set in production
 
 ### Frontend (React)
 - **Entry point**: `frontend/src/index.jsx`
