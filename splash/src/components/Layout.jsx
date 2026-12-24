@@ -225,7 +225,7 @@ export default function Layout({ children, location }) {
               <Stack as={List} spacing={2}>
                 <ListItem>
                   <Heading as="h5" fontSize="md" fontWeight="semibold">
-                    Open Source
+                    Source Code
                   </Heading>
                 </ListItem>
                 <ListItem>

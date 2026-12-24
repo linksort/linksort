@@ -15,7 +15,7 @@ atomic cross-component change, join scopes with commas, e.g.
 
 ## Project Overview
 
-Linksort is an open source bookmarking application. The Go server at the
+Linksort is a source-available bookmarking application. The Go server at the
 repository root serves the React app (`frontend/`) and API, backed by MongoDB
 and AWS Bedrock. The SwiftUI app and its extensions live in `ios/`; the
 Chrome and Firefox extension (Manifest V3) lives in `ext/`; the Gatsby

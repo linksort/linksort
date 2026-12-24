@@ -16,7 +16,7 @@ No team, enterprise, or shared-workspace audience is confirmed.
 
 ## Product Purpose
 
-Linksort is an open-source bookmarking application. It saves links from anywhere (web app, browser extensions for Chrome, Firefox, Safari, Brave), enriches them automatically (title, favicon, cover image, site name, description, auto-tags, optional AI summary), and gives the user tools to find and tidy: search, sort, group, favorites, folders, notes, three list views (tiled / comfy / condensed), a topic network graph, and an AI assistant that can review recent saves and reorganize on request.
+Linksort is a source-available bookmarking application. It saves links from anywhere (web app, browser extensions for Chrome, Firefox, Safari, Brave), enriches them automatically (title, favicon, cover image, site name, description, auto-tags, optional AI summary), and gives the user tools to find and tidy: search, sort, group, favorites, folders, notes, three list views (tiled / comfy / condensed), a topic network graph, and an AI assistant that can review recent saves and reorganize on request.
 
 Success is: a link saved with zero thought is still findable, and the collection stays tidy without manual filing.
 
@@ -24,7 +24,7 @@ Success is: a link saved with zero thought is still findable, and the collection
 
 *(Confirmed by the owner.)*
 
-Linksort's claim is **"save anything, let it organize itself, and keep it private."** Unlike Pocket/Instapaper (article-first reading apps) or Raindrop (manual filing), it accepts any URL type, applies default organization automatically (auto-tags, link analysis, and now AI-driven review and folder proposals), collects no tracking data, is open source, and is free to use for saving and organizing links, with a paid plan (Linksort Plus) for the AI features.
+Linksort's claim is **"save anything, let it organize itself, and keep it private."** Unlike Pocket/Instapaper (article-first reading apps) or Raindrop (manual filing), it accepts any URL type, applies default organization automatically (auto-tags, link analysis, and now AI-driven review and folder proposals), collects no tracking data, is source available, and is free to use for saving and organizing links, with a paid plan (Linksort Plus) for the AI features.
 
 ## Operating Context
 

@@ -561,7 +561,7 @@ info:
     url: https://linksort.com
   description: Linksort API documentation
   license:
-    name: Copyright (c) 2023 Linksort
+    name: Elastic License 2.0
     url: https://github.com/linksort/linksort/blob/main/LICENSE
   termsOfService: https://linksort.com/terms
   title: Linksort API

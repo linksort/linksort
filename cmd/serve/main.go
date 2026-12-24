@@ -30,7 +30,7 @@ import (
 // @description				Linksort API documentation
 // @termsOfService			https://linksort.com/terms
 
-// @license.name				Copyright (c) 2023 Linksort
+// @license.name				Elastic License 2.0
 // @license.url				https://github.com/linksort/linksort/blob/main/LICENSE
 
 // @contact.name				Linksort Support

@@ -19,7 +19,7 @@
             "email": "alex@linksort.com"
         },
         "license": {
-            "name": "Copyright (c) 2023 Linksort",
+            "name": "Elastic License 2.0",
             "url": "https://github.com/linksort/linksort/blob/main/LICENSE"
         },
         "version": "1.0"

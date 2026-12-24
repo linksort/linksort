@@ -1,6 +1,6 @@
 # Task: Research and prototype better search, keeping the MongoDB + Go stack
 
-You are working on **Linksort**, an open-source bookmarking app (Go API, MongoDB 7 replica set, React frontend, AWS Bedrock for AI). Read `AGENTS.md`, `README.md`, and `PRODUCT.md` first. The product principle that matters here is **"Findability over curation"**: the payoff of saving a link with zero thought is finding it again weeks later.
+You are working on **Linksort**, a source-available bookmarking app (Go API, MongoDB 7 replica set, React frontend, AWS Bedrock for AI). Read `AGENTS.md`, `README.md`, and `PRODUCT.md` first. The product principle that matters here is **"Findability over curation"**: the payoff of saving a link with zero thought is finding it again weeks later.
 
 Search results are generally poor today. Your job is to (1) explain precisely *why* with evidence, (2) research the ways to improve them **without changing the tech stack** (MongoDB stays the datastore and the search engine; Go stays the backend; Bedrock is already in the stack; no Elasticsearch/Meilisearch/Typesense/Postgres/SQLite-FTS sidecars), (3) build a repeatable way to measure search quality, and (4) prototype the quick wins behind the existing API and measure the difference. Write it all up so the owner can decide what to ship.
 

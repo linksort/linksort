@@ -24,7 +24,7 @@ var agenticSystemPrompt string = `## Identity
 
 ## Linksort Application Summary
 
-Linksort is an open-source, AI-powered bookmarking application that helps users organize, analyze, and discover insights from their saved links. It combines traditional bookmark management with advanced AI features for content analysis, summarization, and conversational interaction.
+Linksort is a source-available, AI-powered bookmarking application that helps users organize, analyze, and discover insights from their saved links. It combines traditional bookmark management with advanced AI features for content analysis, summarization, and conversational interaction.
 
 The user can always save a new link using the "New Link" button in the header, which is always present.
 

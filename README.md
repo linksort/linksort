@@ -4,7 +4,7 @@
 
 ![Screenshot](./splash/static/github.jpeg)
 
-Linksort is an open source bookmarking application. This repository contains
+Linksort is a source-available bookmarking application. This repository contains
 the server, web app, native iOS app, browser extension and marketing site. A
 normal clone includes all five components.
 
@@ -334,3 +334,13 @@ mongosh --quiet --eval 'db.getSiblingDB("test").users.updateOne(
 ```
 
 Set the stamp to a time *before* the links you want reviewed were created (links older than the stamp don't count). Using `$unset` instead treats all of the user's links as new (capped at 40).
+
+## License
+
+Copyright 2022-2026 Linksort LLC. Linksort is source available under the
+[Elastic License 2.0](LICENSE). You can read, change and run it yourself. You
+can't offer it to others as a hosted or managed service.
+
+The Inter fonts have their own license, the SIL Open Font License 1.1
+([web](frontend/public/fonts/LICENSE),
+[iOS](ios/LinksortKit/Sources/LinksortKit/Resources/Fonts/Inter-LICENSE.txt)).

@@ -1,6 +1,6 @@
 # Task: "Welcome back" link review + clickable choice prompts in the AI chat
 
-You are implementing a feature in **Linksort**, an open-source bookmarking app (Go backend + React frontend + MongoDB + AWS Bedrock). Read `AGENTS.md` and `README.md` first. You have a browser and can run the app locally (`docker compose up`, or `air` + `cd frontend && yarn start`); all required environment variables (AWS credentials/`LOG_PUTTER`, analyzer keys, etc.) are already set in your environment.
+You are implementing a feature in **Linksort**, a source-available bookmarking app (Go backend + React frontend + MongoDB + AWS Bedrock). Read `AGENTS.md` and `README.md` first. You have a browser and can run the app locally (`docker compose up`, or `air` + `cd frontend && yarn start`); all required environment variables (AWS credentials/`LOG_PUTTER`, analyzer keys, etc.) are already set in your environment.
 
 Work on a git branch. Commit in logical, well-described chunks. Keep the existing code style (Go: `errors.Op`/`errors.E` pattern, controller/handler/model/db layering; React: Chakra UI v1, react-query v3, hooks in `frontend/src/hooks`).
 

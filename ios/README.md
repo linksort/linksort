@@ -1,6 +1,6 @@
 # Linksort for iOS
 
-A native SwiftUI client for [Linksort](https://linksort.com), the open-source,
+A native SwiftUI client for [Linksort](https://linksort.com), the source-available,
 AI-powered bookmarking service. It mirrors the web app feature-for-feature (see
 [`PARITY.md`](PARITY.md)), ships a **Share Extension** for saving links from any
 app, and bundles the **"Save to Linksort" Safari Web Extension**.

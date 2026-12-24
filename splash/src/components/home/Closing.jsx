@@ -71,7 +71,7 @@ export default function Closing() {
               never sold, and there are no tracking cookies, which is why
               there's no cookie banner.
             </Promise>
-            <Promise glyph={<CodeGlyph />} title="Open source">
+            <Promise glyph={<CodeGlyph />} title="Source available">
               The server, the web app, and the iOS app are all on{" "}
               <Link
                 href="https://github.com/linksort/linksort"

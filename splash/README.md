@@ -33,7 +33,7 @@ $ yarn serve
 | `McpSection.jsx` | "Access with MCP": sits between the features grid and the iOS section and announces the MCP server at `/mcp`. A tabbed panel shows the client entry for Claude Code, Cursor, and VS Code (the same snippets as the root README, with a Copy button) above the full tool list from `handler/mcp/tools.go`. Keep both in step with the server when tools or setup change. Links to the account page (API token) and the README setup notes are informational. |
 | `Devices.jsx` | iPhone bezel for the two screenshots in the iOS section. |
 | `MobileSection.jsx` | "Linksort for iPhone and iPad" with two phone screenshots, Share/Safari extension points, and a note that the app requires Plus (price from `prices.js`), with an informational link to pricing (`#get-started`). |
-| `Closing.jsx` | Privacy + open-source promises and the single sign-up call to action. |
+| `Closing.jsx` | Privacy + source-available promises and the single sign-up call to action. |
 
 Images come from `content/assets/`: the hero screenshot and two downscaled iPhone simulator screenshots in `devices/` from `ios/Linksort/scripts/screenshots.sh`. Every raster carries a PNG `tEXt` provenance note.
 
