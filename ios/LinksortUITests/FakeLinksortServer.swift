@@ -8,8 +8,10 @@ import Network
 /// its `Authorization` header so a test can assert *which account* a save
 /// was made with.
 ///
-/// Known accounts: `a@example.com` → `token-a`, `b@example.com` → `token-b`.
-/// Any password works. It also serves `/page`, a plain HTML page to share.
+/// Known accounts: `a@example.com` → `token-a`, `b@example.com` → `token-b`,
+/// both with Linksort Plus, and `free@example.com` → `token-free` on the free
+/// plan; `setPlan` changes an account's plan while the test runs. Any password
+/// works. It also serves `/page`, a plain HTML page to share.
 final class FakeLinksortServer: @unchecked Sendable {
     struct Request: Equatable {
         var method: String
@@ -24,6 +26,18 @@ final class FakeLinksortServer: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [Request] = []
     private var connectionLog: [String] = []
+    private var plans: [String: String] = ["free@example.com": "free"]
+
+    /// The plan the server reports for the account from now on (`"plus"` or `"free"`).
+    func setPlan(_ plan: String, for email: String) {
+        lock.lock(); defer { lock.unlock() }
+        plans[email] = plan
+    }
+
+    private func plan(for email: String) -> String {
+        lock.lock(); defer { lock.unlock() }
+        return plans[email] ?? "plus"
+    }
 
     var requests: [Request] {
         lock.lock(); defer { lock.unlock() }
@@ -146,7 +160,7 @@ final class FakeLinksortServer: @unchecked Sendable {
         return String(authorization.dropFirst("bearer ".count))
     }
 
-    private static let accounts: [String: String] = ["a@example.com": "token-a", "b@example.com": "token-b"]
+    private static let accounts: [String: String] = ["a@example.com": "token-a", "b@example.com": "token-b", "free@example.com": "token-free"]
 
     private func route(_ request: Request) -> (Int, String, Data) {
         lock.lock(); recorded.append(request); lock.unlock()
@@ -165,12 +179,12 @@ final class FakeLinksortServer: @unchecked Sendable {
             guard let email = body["email"] as? String, let token = Self.accounts[email] else {
                 return (400, "application/json", json(["message": "Invalid credentials given."]))
             }
-            return (201, "application/json", json(["user": Self.user(email: email, token: token)]))
+            return (201, "application/json", json(["user": user(email: email, token: token)]))
         case ("DELETE", "/api/users/sessions"):
             return (204, "application/json", Data())
         case ("GET", "/api/users"):
             guard let email, let token else { return unauthorized }
-            return (200, "application/json", json(["user": Self.user(email: email, token: token)]))
+            return (200, "application/json", json(["user": user(email: email, token: token)]))
         case ("GET", "/api/links"):
             guard email != nil else { return unauthorized }
             return (200, "application/json", json(["links": [Self.link(url: pageURL.absoluteString)]]))
@@ -178,7 +192,7 @@ final class FakeLinksortServer: @unchecked Sendable {
             guard let email, let token else { return unauthorized }
             let body = (try? JSONSerialization.jsonObject(with: request.body) as? [String: Any]) ?? [:]
             let link = Self.link(url: body["url"] as? String ?? "", title: body["title"] as? String)
-            return (201, "application/json", json(["link": link, "user": Self.user(email: email, token: token)]))
+            return (201, "application/json", json(["link": link, "user": user(email: email, token: token)]))
         case ("GET", "/api/conversations"):
             guard email != nil else { return unauthorized }
             return (200, "application/json", json(["conversations": []]))
@@ -192,13 +206,17 @@ final class FakeLinksortServer: @unchecked Sendable {
 
     private static let now = "2024-09-04T18:21:07.123Z"
 
-    private static func user(email: String, token: String) -> [String: Any] {
-        [
+    private func user(email: String, token: String) -> [String: Any] {
+        let plan = plan(for: email)
+        let hasPlus = plan != "free"
+        return [
             "id": "u-" + email, "email": email, "firstName": String(email.prefix(1)).uppercased(), "lastName": "Tester",
-            "createdAt": now, "updatedAt": now, "token": token, "hasSeenWelcomeTour": true,
+            "createdAt": Self.now, "updatedAt": Self.now, "token": token, "hasSeenWelcomeTour": true,
             "folderTree": ["id": "root", "name": "root", "children": [["id": "f1", "name": "Long Reads", "children": []]]],
             "tagTree": ["name": "root", "path": "root", "count": 0, "children": []],
             "userTags": [:],
+            "plan": plan,
+            "features": ["assistant": hasPlus, "autoTags": hasPlus, "summaries": hasPlus],
         ]
     }
 

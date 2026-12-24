@@ -8,7 +8,10 @@ import XCTest
 /// only; it persists the origin in the shared app-group defaults). Safari is
 /// driven to share a page from the fake server to Linksort three times:
 /// signed in as A, signed out, and signed in as B. The server records which
-/// bearer token each save used, which is the assertion that matters.
+/// bearer token each save used, which is the assertion that matters. A second
+/// test does the same for the plans: a free account is turned away at sign-in
+/// and an account that loses Plus is signed out, and each time the share sheet
+/// must ask for a sign-in and save nothing.
 ///
 /// Opt in with
 /// `TEST_RUNNER_SHARE_E2E=1 xcodebuild … test -only-testing:LinksortUITests/ShareExtensionUITests`
@@ -57,15 +60,32 @@ final class ShareExtensionUITests: XCTestCase {
     }
 
     private func signIn(as email: String) {
+        submitSignIn(as: email)
+        XCTAssertTrue(app.staticTexts["header-title"].waitForExistence(timeout: 20), "expected the home screen after signing in")
+    }
+
+    private func submitSignIn(as email: String) {
         let field = app.textFields["signin-email"]
         XCTAssertTrue(field.waitForExistence(timeout: 15), "expected the sign-in screen")
-        field.tap()
+        // The form keeps what was typed when an account is turned away. Tap at
+        // the field's trailing end so the caret is after it, then delete it.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        if let existing = field.value as? String, !existing.isEmpty, existing != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        }
         field.typeText(email)
         let password = app.secureTextFields["signin-password"]
         password.tap()
         password.typeText("anything")
         app.buttons["signin-submit"].tap()
-        XCTAssertTrue(app.staticTexts["header-title"].waitForExistence(timeout: 20), "expected the home screen after signing in")
+    }
+
+    private func expectTurnedAway(_ what: String) {
+        let notice = app.staticTexts["signed-out-reason"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 20), "expected the Plus notice on the sign-in screen: \(what)")
+        XCTAssertEqual(notice.label, "This app is for Linksort Plus members. This account doesn't have Linksort Plus.")
+        XCTAssertTrue(app.textFields["signin-email"].exists)
+        XCTAssertFalse(app.staticTexts["header-title"].exists, "the app must not show: \(what)")
     }
 
     private func signOutIfSignedIn() {
@@ -151,10 +171,16 @@ final class ShareExtensionUITests: XCTestCase {
         if share.waitForExistence(timeout: 3) {
             share.tap()
         } else {
-            let more = safari.buttons["MoreMenuButton"]
+            // The "⋯" button lost its `MoreMenuButton` identifier in iOS 26.1.
+            let more = safari.buttons.matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label == 'More'")).firstMatch
             XCTAssertTrue(more.waitForExistence(timeout: 10), "could not find Safari's share button or page menu:\n\(safari.debugDescription)")
-            more.tap()
-            let menuShare = waitFor([.button, .cell, .staticText], "Share…", timeout: 5) ?? waitFor([.button, .cell, .staticText], "Share", timeout: 5)
+            // A fresh Safari first shows a tip about this very menu, and the
+            // first tap only dismisses it.
+            var menuShare: XCUIElement?
+            for _ in 1...3 where menuShare == nil {
+                more.tap()
+                menuShare = waitFor([.button, .cell, .staticText], "Share…", timeout: 5) ?? waitFor([.button, .cell, .staticText], "Share", timeout: 3)
+            }
             XCTAssertNotNil(menuShare, "could not find Share in Safari's page menu:\n\(safari.debugDescription)")
             menuShare?.tap()
         }
@@ -246,6 +272,62 @@ final class ShareExtensionUITests: XCTestCase {
         cell = shareToLinksort()
         waitForSave(count: 2, cell: cell, screenshot: "share-saved-as-b")
         XCTAssertEqual(server.savedLinkTokens, ["token-a", "token-b"], "the share sheet saved to the previously signed-in account")
+
+        let log = XCTAttachment(string: server.connections.joined(separator: "\n"))
+        log.name = "server-connections"
+        log.lifetime = .keepAlways
+        add(log)
+    }
+
+    /// Only accounts with Linksort Plus can use the app, and the extensions
+    /// follow: a refused account leaves no token for them, and an account that
+    /// loses Plus takes its token with it.
+    func testShareSheetIsSignedOutWhenTheAccountDoesNotHavePlus() throws {
+        app.launch()
+        signOutIfSignedIn()
+
+        // 1. A free account is turned away at sign-in…
+        submitSignIn(as: "free@example.com")
+        expectTurnedAway("a free account signing in")
+        attach("free-account-turned-away")
+
+        var loaded = false
+        for attempt in 1...3 where !loaded {
+            XCUIDevice.shared.system.open(server.pageURL)
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15))
+            loaded = safari.staticTexts["Fake page"].waitForExistence(timeout: attempt == 1 ? 20 : 30)
+        }
+        XCTAssertTrue(loaded, "Safari did not load the fake page. Connections: \(server.connections)\n\(safari.debugDescription)")
+
+        // …and has left nothing behind for the share sheet.
+        var cell = shareToLinksort()
+        expectSignedOutCard(cell: cell, screenshot: "share-after-free-account")
+        XCTAssertEqual(server.savedLinkTokens, [], "a refused account must not be able to save")
+
+        // 2. An account with Plus signs in after it, and the share sheet saves.
+        app.activate()
+        signIn(as: "a@example.com")
+        XCTAssertFalse(app.staticTexts["signed-out-reason"].exists)
+        cell = shareToLinksort()
+        waitForSave(count: 1, cell: cell, screenshot: "share-saved-with-plus")
+        XCTAssertEqual(server.savedLinkTokens, ["token-a"])
+
+        // 3. The account loses Plus. Back in the app, the session ends…
+        server.setPlan("free", for: "a@example.com")
+        app.activate()
+        expectTurnedAway("returning to the app after losing Plus")
+        attach("lost-plus")
+
+        // …and the share sheet is signed out with it.
+        cell = shareToLinksort()
+        expectSignedOutCard(cell: cell, screenshot: "share-after-losing-plus")
+        XCTAssertEqual(server.savedLinkTokens, ["token-a"], "nothing may be saved after the session ended")
+
+        // 4. A cold launch with no stored session stays on the sign-in screen.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.textFields["signin-email"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["header-title"].exists)
 
         let log = XCTAttachment(string: server.connections.joined(separator: "\n"))
         log.name = "server-connections"
