@@ -15,7 +15,8 @@ prepared in the repo already is; the rest happens in Xcode and App Store Connect
 | Export compliance — HTTPS only, so `ITSAppUsesNonExemptEncryption = NO` (skips the encryption question on every upload) | `*/Info.plist` |
 | Single version/build number shared by app and extensions (Apple requires them to match) | `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in the project build settings |
 | Account deletion (Guideline 5.1.1(v)) | Account → Danger → Delete account |
-| No in-app account creation, so Sign in with Apple (Guideline 4.8) is not required | sign-in only; users register at linksort.com |
+| Only Linksort's own accounts: no third-party or social login, so Guideline 4.8 does not call for Sign in with Apple. (In-app sign-up is left out of this release by choice; adding Linksort's own sign-up form would not change this.) | sign-in only |
+| Only accounts with Linksort Plus can sign in; no purchasing and no calls to purchase anywhere in the app or its extensions (see "In-app purchase" in section 6: an open review risk) | `User.canUseApp`, `README.md` → *Plans* |
 | iPad support with proper layouts; Dynamic Type; VoiceOver labels | — |
 | Screenshot generator | `scripts/screenshots.sh` |
 | Archive & upload script | `scripts/archive.sh` (+ `scripts/ExportOptions.plist`) |
@@ -40,7 +41,8 @@ prepared in the repo already is; the rest happens in Xcode and App Store Connect
    - The extension bundle IDs do **not** get their own App Store Connect records.
 4. **Agreements, Tax, and Banking** — the free *Apple Developer Program License
    Agreement* must be accepted by the Account Holder (a banner shows if not). The
-   Paid Apps agreement isn't needed for a free app.
+   Paid Apps agreement isn't needed for a free app with no in-app purchases. It
+   would be needed if in-app purchase is added later (see section 6).
 
 ## 2. Build the release
 
@@ -72,7 +74,10 @@ prepared in the repo already is; the rest happens in Xcode and App Store Connect
    teammates (App Store Connect users), enable the build. Internal builds need
    no review.
 2. Install from the TestFlight app on a real iPhone **and** iPad and verify:
-   - sign in, list, detail, chat, graph, account;
+   - sign in with an account that has Linksort Plus: list, detail, chat, graph, account;
+   - sign in with an account on the free plan: it stays on the sign-in screen
+     with "This app is for Linksort Plus members. This account doesn't have
+     Linksort Plus.", and the Share and Safari extensions ask for a sign-in;
    - **Share Extension** from Safari and from another app (Notes/Messages);
    - **Safari extension**: Settings → Apps → Safari → Extensions → Linksort →
      enable, allow on all websites, then save a page from the `aA`/puzzle menu;
@@ -110,6 +115,13 @@ In App Store Connect → the app:
   the first 3 are shown in search results.
 - Promotional text / Description / Keywords (≤100 chars, comma-separated, e.g.
   `bookmarks,read later,links,save,ai,organize,tags,folders,safari extension`).
+  **The description must say that a Linksort Plus account is required**, in its
+  first lines, and must not give a price or say where or how to get Plus. For
+  example: "Linksort for iPhone and iPad is for Linksort Plus members. Sign in
+  with your Linksort Plus account to find, read and organize the links you've
+  saved, and to save new ones from Safari and the share sheet." Keep prices,
+  "subscribe", "upgrade" and links to sign-up or pricing pages out of the
+  description, the promotional text, the screenshots and "What's New".
 - Support URL: `https://linksort.com` (or a contact page); Marketing URL:
   `https://linksort.com`.
 - Copyright: `© 2026 Linksort LLC`.
@@ -118,25 +130,47 @@ In App Store Connect → the app:
   - Contact name/phone/email.
   - *Sign-in required* → **Yes**, and supply the demo account
     details privately in App Store Connect. Never put them in this repository.
-  - Notes for the reviewer (paste and adapt):
-    > Linksort is a companion to the linksort.com bookmarking service. Accounts
-    > are created on the website (there is no in-app registration and no
-    > third-party login, so Sign in with Apple is not applicable). After signing
-    > in with the demo account you will see saved links; tap a card's eye icon
-    > for details, the chat bubble for the AI assistant, and "Graph" in the
-    > sidebar for the tag graph. The app bundles two extensions: a Share
-    > Extension (tap Share in Safari/any app → Linksort) and a Safari Web
-    > Extension (enable under Settings › Apps › Safari › Extensions › Linksort,
-    > then use the aA/puzzle-piece menu in Safari). Both use the account signed
-    > into the app. Account deletion is under the gear menu › Manage account ›
-    > Delete account.
+    **The demo account must have Linksort Plus** (an early-member account, or
+    one with an active subscription that will not lapse during review): an
+    account on the free plan cannot sign in, and the reviewer would be stopped
+    at the first screen. Check it by signing in to a TestFlight build with it
+    shortly before submitting.
+  - Notes for the reviewer (a draft; paste and adapt):
+    > Linksort is a bookmarking service at linksort.com with two plans, Free
+    > and Linksort Plus. This app is for existing Linksort Plus members: it
+    > lets them find, read and organize the links they have saved and save new
+    > ones. Linksort Plus is sold on the linksort.com website only. The app
+    > sells nothing: it has no in-app purchase, no prices, no purchase or
+    > upgrade buttons, no links to a purchase or pricing page, and no
+    > instructions on how or where to buy. An account on the free plan cannot
+    > sign in to the app: it is shown "This app is for Linksort Plus members.
+    > This account doesn't have Linksort Plus." and stays on the sign-in
+    > screen. The demo account provided has Linksort Plus.
+    >
+    > Accounts are Linksort's own (email and password); the app uses no
+    > third-party or social login. Accounts are created on the website; the
+    > app has no registration screen.
+    >
+    > After signing in with the demo account you will see saved links; tap a
+    > card's eye icon for details, the chat bubble for the AI assistant, and
+    > "Graph" in the sidebar for the tag graph. The app bundles two
+    > extensions: a Share Extension (tap Share in Safari/any app → Linksort)
+    > and a Safari Web Extension (enable under Settings › Apps › Safari ›
+    > Extensions › Linksort, then use the aA/puzzle-piece menu in Safari).
+    > Both use the account signed into the app. Account deletion is under the
+    > gear menu › Manage account › Delete account.
+
+    The notes describe the app as it is. They do not claim that it is exempt
+    from in-app purchase; that is for App Review to decide (section 6).
 - Version release: *Manually release* (lets you time the launch) or automatic.
 
 ## 5. Generate the screenshots
 
 Provide `LINKSORT_EMAIL` and `LINKSORT_PASSWORD` through the local environment
-using a dedicated demo account. Do not include credentials in commands,
-screenshots, logs or checked-in files.
+using a dedicated demo account. **The screenshot account must have Linksort
+Plus**: a free account is turned away at sign-in, and every capture would be
+the sign-in screen. Do not include credentials in commands, screenshots, logs
+or checked-in files.
 
 ```bash
 cd ios  # from the repository root
@@ -175,8 +209,41 @@ accepted as-is).
    - **2.1 Performance / crashes** — test the TestFlight build on real devices.
    - **2.1 Information needed** — reviewer can't sign in: double-check the demo
      account works and has links, folders and a chat history.
-   - **4.8 Login services** — not applicable (no third-party login); say so in
-     the notes if asked.
+   - **4.8 Login services** — applies to apps that use a third-party or social
+     login. Linksort uses only its own accounts, so it does not apply; say so
+     if asked. (It is also why adding Linksort's own sign-up form later would
+     not, by itself, require Sign in with Apple.)
+   - **3.1 In-app purchase — open review risk.** The app is free to download
+     and only works with a Linksort Plus account, and Plus is a paid
+     subscription sold on the web. Three guidelines bear on that, and it is
+     not settled how App Review will read them for this app:
+     - *3.1.1 In-App Purchase*: unlocking features or functionality in an app
+       must use in-app purchase. A reviewer may see a paid web subscription
+       that unlocks the whole app as exactly that.
+     - *3.1.3(b) Multiplatform Services*: an app may let people use what they
+       bought on the web, "provided those items are also available as in-app
+       purchases within the app". Linksort Plus is not offered as an in-app
+       purchase.
+     - *3.1.3(f) Free Stand-alone Apps*: a free app that is a stand-alone
+       companion to a paid web-based tool need not use in-app purchase,
+       "provided there is no purchasing inside the app, or calls to action
+       for purchase outside of the app". The app meets the second half (no
+       purchasing, no calls to action). Whether Linksort counts as a "paid
+       web based tool" when it also has a free plan, and the app as a
+       "stand-alone companion" to it, is App Review's call.
+
+     Being Plus-only does **not** make the app exempt, and nothing in the
+     review notes says it does. Be ready for a rejection under 3.1.1 or
+     3.1.3(b). The owner's options then are to argue 3.1.3(f) in the
+     Resolution Center, to add Linksort Plus as an in-app purchase (which
+     needs StoreKit, server-side receipt handling and the Paid Apps
+     agreement), or to let free accounts into the app. In-app purchase and
+     Sign in with Apple were deliberately left for after the first release.
+   - **Links out of the app.** The app links to linksort.com pages that in
+     turn link to sign-up and pricing (the blog, the terms and privacy pages,
+     the API docs, the Safari-extension blog post, and "Sign in with
+     linksort.com"). None is a call to purchase, but a reviewer may follow
+     them; the owner should decide whether to keep each one.
    - **5.1.1 Data collection** — App Privacy answers must match reality
      (email/name/user content, linked, not tracked).
    - **2.5.13 / extensions** — the reviewer must be able to exercise the Safari

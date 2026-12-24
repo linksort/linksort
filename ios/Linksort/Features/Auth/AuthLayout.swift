@@ -6,9 +6,10 @@ enum AuthScreen: Hashable {
 }
 
 /// `AuthLayout.jsx`: logo header with nav, centered content, footer mouse type.
-/// Account creation is intentionally not offered in the app (App Store rules
-/// require Sign in with Apple alongside third-party sign-up); users sign up at
-/// linksort.com.
+/// Account creation is left out of this release. That is a choice, not a
+/// requirement: Linksort uses only its own accounts, so its own sign-up form
+/// would not need Sign in with Apple (Guideline 4.8 is about third-party and
+/// social logins). `APIClient.signUp` remains in the Kit.
 struct AuthFlowView: View {
     @State private var screen: AuthScreen = .signIn
     @Environment(AppState.self) private var app

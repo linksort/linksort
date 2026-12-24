@@ -7,11 +7,30 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 | Web | iOS | Status |
 |---|---|---|
 | Sign in (email, password), inline field errors, `message` on the email field | `SignInView` (`Features/Auth/AuthScreens.swift`) | ✅ |
-| Sign up (first*, last, email*, password* ≥6, helper texts) | **Intentionally omitted** — offering third-party account creation in-app would require Sign in with Apple (App Store Guideline 4.8). Users sign up at linksort.com. `APIClient.signUp` remains in the Kit. | 🚫 |
+| Sign up (first*, last, email*, password* ≥6, helper texts) | **Left out of this release.** This is a choice, not an App Store requirement: Guideline 4.8 applies to apps that use a third-party or social login, and Linksort uses only its own accounts, so its own sign-up form would not need Sign in with Apple. Accounts are created on the web. `APIClient.signUp` remains in the Kit. | 🚫 |
 | Forgot password → "Check your email" | `ForgotPasswordView`, `ForgotPasswordSentView` | ✅ |
 | Cross links ("I forgot my password.", "Go back to sign in", …) | ghost buttons (no sign-up link) | ✅ |
 | Logo header + nav (Blog / Sign in), FloatingPill card (radius 24, soft shadow), max-width 36ch, footer mouse type | `AuthFlowView`, `FloatingPill`, `MouseTypeView` | ✅ |
 | (iOS extra) `ASWebAuthenticationSession` fallback via `/oauth` | "Sign in with linksort.com" | ✅ |
+
+## Plans (`billing/entitlements.go`, `PlanSection.jsx`, `UpgradePrompt.jsx`, `utils/billing.js`)
+
+For the first iOS release **only accounts with Linksort Plus can use the app**. The app sells nothing and says nothing about buying: no prices, no "Upgrade" or "Subscribe" buttons, no StoreKit, no checkout or billing-portal links, and no instructions to get Plus elsewhere. In-app purchase and Sign in with Apple may be revisited after that release.
+
+| Web | iOS | Status |
+|---|---|---|
+| `plan` on the user (`"free"` or `"plus"`; the server has already accounted for early members, trials, late payments and cancellations) | `User.plan`, and the one rule `User.canUseApp`: everyone except `plan == "free"`. A missing or unfamiliar plan is let in. Billing status, dates and `features` are never consulted — tested | ✅ |
+| Free accounts use the web app without the AI features | **Free accounts cannot use the app.** At password sign-in and at the web sign-in callback a free account stays on the sign-in screen with "This app is for Linksort Plus members. This account doesn't have Linksort Plus." (`SignedOutNotice`, announced to VoiceOver); its token never reaches the Keychain (the callback's token is checked with `APIClient.getUser(token:)` before it is stored) | 🚫 |
+| An account that loses Plus keeps its links and loses the AI features | The plan is checked wherever the server sends the user (`Store.user`): at launch, on returning to the foreground, on pull-to-refresh and in every mutation response. A successful response that says `"free"` ends the session the way Sign out does (token removed, caches cleared) and shows the same notice. A network failure, timeout or server error never signs anyone out — tested | 🚫 |
+| `402` with `code: "upgrade_required"` → upgrade prompt | `APIClient.setUpgradeRequiredHandler` → `AppState.handleUpgradeRequired`: refresh the user once; if the plan is now `"free"`, sign out as above; otherwise one neutral toast, "This isn't available right now." The request is not retried and the server's message is never shown — tested | 🟡 |
+| Free-plan messages in chat, summaries, the tag tree, the graph and the tour (`UpgradePrompt`) | Not needed: no account that gets into the app lacks these features | 🚫 |
+| Checkout (`POST /api/billing/checkout`, `?plan=plus` sign-up) | Omitted | 🚫 |
+| Billing portal (`POST /api/billing/portal`) | Omitted | 🚫 |
+| Account → Plan section (`PlanSection.jsx`) | Omitted | 🚫 |
+| (iOS) Safari extension's own sign-in form | `options.js` applies the same rule to the `user.plan` in the sign-in response before `LinksortToken.setToken`, and shows the same message | ✅ |
+| (iOS) Share Extension | Has no sign-in form; once the app has removed the token it says "Please sign in to the Linksort app first." — end-to-end tested | ✅ |
+
+Someone who loses Plus and does not open the app keeps a working token in the Keychain, so the extensions go on saving until the app is next opened. That is accepted for this release (saving links is free on the web); there is no plan check on each save.
 
 ## Home / link list (`Home.jsx`, `LinkItem*.jsx`, `hooks/filters.js`, `hooks/views.js`)
 
@@ -128,7 +147,8 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 
 | Web | iOS | Status |
 |---|---|---|
-| Profile (first, last, email, brand "Update"; "Profile updated") | `ProfileSection` | ✅ |
+| Profile (first, last, email with "We'll never sell your email.", brand "Update"; "Profile updated") | `ProfileSection` | ✅ |
+| Plan (`PlanSection`: current plan, price, checkout and billing portal) | Omitted for this release (see "Plans") | 🚫 |
 | API Access (masked last 4, Show/Hide Key, API Docs) + Copy | `APIAccessSection` | ✅ |
 | Import from Pocket (CSV → multipart → "Import complete") | `ImportPocketSection` (`fileImporter`) | ✅ |
 | Download Your Data (zip → share sheet / Files) | `DownloadDataSection` | ✅ |
@@ -170,14 +190,14 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 | Layers: Kit API/Models/Keychain/Theme; app Features/Store/Filters | ✅ |
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
 | 401 → sign out; connectivity error screen with retry | ✅ |
-| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances) + UI tests with mocks + opt-in share-sheet end-to-end test | ✅ (65 Kit + 21 app unit tests, 10 UI tests + 1 E2E) |
+| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (73 Kit + 40 app unit tests, 16 UI tests + 2 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
 | App Store readiness: alpha-free icon, privacy manifests, `ITSAppUsesNonExemptEncryption`, shared version/build numbers, archive + screenshot scripts | ✅ (`docs/APP_STORE.md`) |
 
 ## Verification
 
 - `xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' build` — succeeds with no warnings in project code (app + both extensions).
-- `xcodebuild … test` — **86 unit tests (65 Kit + 21 app) and 10 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards and link-review choices).
+- `xcodebuild … test` — **113 unit tests (73 Kit + 40 app) and 16 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, a free account turned away at the sign-in form and at the web sign-in callback, a stored session ending at launch and on returning to the app once the account is free, the neutral error for a refused AI request, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards and link-review choices).
 - `scripts/kit-test.sh` / `swift test` — the Kit tests also pass on macOS.
 - `xcodebuild archive` (Release, generic iOS device) succeeds for app + both extensions; builds have been uploaded to App Store Connect (version 1.0, build numbers ≤ 8).
 - Smoke-tested by hand on the iPhone 17 and iPad Pro 13" simulators with the mocked backend (sign-in, all list views, Notes & highlights, sidebar, detail with the Notebook column/sheet and highlights, edit, chat streaming with activity cards, graph, account, extensions, tour, null screens) and against production with the beta account (`scripts/screenshots.sh`, automatic link review + choice buttons).
@@ -187,5 +207,5 @@ Still worth a first pass on a real device / against production:
 
 - Keychain sharing, share-sheet activation and `Action.js` results from Safari have been verified on device (that is how the stale-session bug was found) and are covered by the end-to-end test on the simulator. Still to watch on device: the `openURL:` responder-chain hop to the app, and the Safari extension's native messaging (`sendNativeMessage("application.id", …)`) after an app sign-out — the host process is long-lived, so this is exactly where a cached token would have shown.
 - ⚠️ Forgot-password CSRF scraping against the live site; WKWebView sizing on very long corpora; graph performance with ~1000 nodes.
-- `TEST_RUNNER_SHARE_E2E=1 … -only-testing:LinksortUITests/ShareExtensionUITests` — the real app + Share Extension against an in-runner HTTP server: save as A, sign out → "Please sign in", sign in as B → saved as B. Passes on the iPhone 17 simulator (iOS 26).
+- `TEST_RUNNER_SHARE_E2E=1 … -only-testing:LinksortUITests/ShareExtensionUITests` — the real app + Share Extension against an in-runner HTTP server: save as A, sign out → "Please sign in", sign in as B → saved as B; and for the plans: a free account is turned away → "Please sign in", a Plus account saves, the account loses Plus → the app signs out on return and the sheet says "Please sign in" again. Passes on the iPhone 17 simulator (iOS 26.1).
 - ⚠️ Highlights against real articles: the native edit-menu "Highlight" actions (`buildMenu(with:)`) on a device, selection handles inside the outer `ScrollView`, and anchoring on corpora with unusual markup (the mock corpus is plain paragraphs).
