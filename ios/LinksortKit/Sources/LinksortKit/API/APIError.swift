@@ -10,7 +10,9 @@ public enum APIError: Error, Equatable, Sendable {
     case server(status: Int, fields: [String: String])
     /// 401 — the token is invalid. The client should sign the user out.
     case unauthorized
-    /// 402 with `code == "upgrade_required"` — the feature isn't included in the user's plan.
+    /// 402 with `code == "upgrade_required"`: the account's plan doesn't
+    /// include the feature. The server's `message` tells people to upgrade,
+    /// so it is kept here for logging only and never shown (see `message`).
     case upgradeRequired(feature: String?, message: String)
     /// Transport-level failure (offline, DNS, timeout...).
     case network(String)
@@ -23,6 +25,8 @@ public enum APIError: Error, Equatable, Sendable {
 
     public static let duplicateLinkMessage = "This link has already been saved."
     public static let upgradeRequiredCode = "upgrade_required"
+    /// What the app says instead of the server's upgrade prompt.
+    public static let unavailableMessage = "This isn't available right now."
 
     public var status: Int? {
         if case let .server(status, _) = self { return status }
@@ -52,7 +56,7 @@ public enum APIError: Error, Equatable, Sendable {
         case .unauthorized:
             return "Unauthorized"
         case .upgradeRequired:
-            return "This feature isn't included in your plan."
+            return APIError.unavailableMessage
         case let .network(desc):
             return desc.isEmpty ? "The network connection was lost." : desc
         case let .decoding(desc):

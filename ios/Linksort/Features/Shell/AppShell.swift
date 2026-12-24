@@ -40,6 +40,9 @@ struct AppShell: View {
         .background(Color.white)
         .sheet(isPresented: $router.isChatSheetOpen) {
             ChatView(isSheet: true)
+                // The root's toasts are behind the sheet; show them here too,
+                // above the composer, or a failed message would fail silently.
+                .overlay { ToastOverlay().padding(.bottom, 64) }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }

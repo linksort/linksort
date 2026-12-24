@@ -75,7 +75,8 @@ struct SignInView: View {
         isWebSignInRunning = true
         let session = ASWebAuthenticationSession(url: LinksortConfig.oauthURL, callbackURLScheme: LinksortConfig.urlScheme) { url, err in
             Task { @MainActor in
-                isWebSignInRunning = false
+                // Stay busy until the app has learned whose token came back.
+                defer { isWebSignInRunning = false }
                 if let url {
                     _ = await app.handleOAuthCallback(url: url)
                 } else if let err, (err as? ASWebAuthenticationSessionError)?.code != .canceledLogin {

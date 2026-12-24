@@ -13,45 +13,60 @@ struct AuthFlowView: View {
     @State private var screen: AuthScreen = .signIn
     @Environment(AppState.self) private var app
 
+    private static let noticeID = "signed-out-notice"
+
     var body: some View {
         GeometryReader { geo in
-            ScrollView {
-                VStack(spacing: 0) {
-                    header
-                    Spacer(minLength: 24)
-                    Group {
-                        switch screen {
-                        case .signIn: SignInView(screen: $screen)
-                        case .forgotPassword: ForgotPasswordView(screen: $screen)
-                        case .forgotPasswordSent: ForgotPasswordSentView(screen: $screen)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        header
+                        Spacer(minLength: 24)
+                        // In the page, not over it: at the largest text sizes
+                        // the notice grows and the form scrolls below it.
+                        if let reason = app.signedOutReason {
+                            SignedOutNotice(text: reason)
+                                .frame(maxWidth: Theme.Layout.authFormMaxWidth)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 16)
+                                .transition(.opacity)
+                                .id(AuthFlowView.noticeID)
                         }
+                        Group {
+                            switch screen {
+                            case .signIn: SignInView(screen: $screen)
+                            case .forgotPassword: ForgotPasswordView(screen: $screen)
+                            case .forgotPasswordSent: ForgotPasswordSentView(screen: $screen)
+                            }
+                        }
+                        .frame(maxWidth: Theme.Layout.authFormMaxWidth)
+                        .padding(.horizontal, 16)
+                        .id(screen)
+                        .transition(.opacity)
+                        Spacer(minLength: 24)
+                        footer
                     }
-                    .frame(maxWidth: Theme.Layout.authFormMaxWidth)
-                    .padding(.horizontal, 16)
-                    .id(screen)
-                    .transition(.opacity)
-                    Spacer(minLength: 24)
-                    footer
+                    .frame(minHeight: geo.size.height)
+                    .frame(maxWidth: 1280)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 24)
                 }
-                .frame(minHeight: geo.size.height)
-                .frame(maxWidth: 1280)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
+                .scrollDismissesKeyboard(.interactively)
+                // The notice can appear without anything else on screen
+                // changing (a refused sign-in), and it sits above the form
+                // that was just being typed in, which the keyboard may have
+                // scrolled up. Make sure it is seen: bring it into view and
+                // tell VoiceOver.
+                .onChange(of: app.signedOutReason, initial: true) { _, reason in
+                    guard let reason else { return }
+                    withAnimation { proxy.scrollTo(AuthFlowView.noticeID, anchor: .top) }
+                    AccessibilityNotification.Announcement(reason).post()
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         .background(Color.white)
         .animation(.easeInOut(duration: 0.15), value: screen)
-        .overlay(alignment: .top) {
-            if let reason = app.signedOutReason {
-                Text(reason)
-                    .font(.lsSm)
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.Colors.gray800)
-            }
-        }
+        .animation(.easeInOut(duration: 0.15), value: app.signedOutReason)
     }
 
     private var header: some View {
@@ -75,6 +90,33 @@ struct AuthFlowView: View {
     private var footer: some View {
         MouseTypeView(alignment: .center)
             .frame(height: 128)
+    }
+}
+
+/// Why the app is showing the sign-in screen (`AppState.signedOutReason`): a
+/// quiet bordered note above the form, read by VoiceOver as one element.
+struct SignedOutNotice: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "info.circle.fill")
+                .foregroundStyle(Theme.Colors.gray600)
+            Text(text)
+                .font(.lsBody)
+                .foregroundStyle(Theme.Colors.gray800)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Colors.gray50)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).strokeBorder(Theme.Colors.gray200, lineWidth: 1))
+        // One element that reads as the message itself.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityIdentifier("signed-out-reason")
     }
 }
 

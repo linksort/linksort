@@ -47,7 +47,11 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     public var userTags: [String: Int]
     /// Server-managed timestamp of the last automatic link review (zero/nil if never).
     public var lastLinkReviewAt: Date?
-    /// Plan identifier (`"free"` or `"plus"`). Defaults to `"plus"` for older servers.
+    /// The account's current plan as the server reports it: `"free"` or
+    /// `"plus"`. The server has already accounted for early members who have
+    /// Plus at no charge, trials, late payments and cancelled subscriptions
+    /// (`billing/entitlements.go`). `"plus"` when the field is absent, as it
+    /// is from a server without billing.
     public var plan: String
     /// Feature entitlements. Defaults to `.all` when omitted by older servers.
     public var features: UserFeatures
@@ -65,7 +69,7 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         tagTree: TagNode = .root,
         userTags: [String: Int] = [:],
         lastLinkReviewAt: Date? = nil,
-        plan: String = "plus",
+        plan: String = User.plusPlan,
         features: UserFeatures = .all
     ) {
         self.id = id
@@ -109,9 +113,27 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         } else {
             lastLinkReviewAt = nil
         }
-        plan = try c.decodeIfPresent(String.self, forKey: .plan) ?? "plus"
-        features = try c.decodeIfPresent(UserFeatures.self, forKey: .features) ?? .all
+        // Lenient: a missing, null or unreadable value is treated as absent.
+        plan = (try? c.decodeIfPresent(String.self, forKey: .plan)) ?? User.plusPlan
+        features = (try? c.decodeIfPresent(UserFeatures.self, forKey: .features)) ?? .all
     }
+
+    // MARK: - Who may use the app
+
+    public static let freePlan = "free"
+    public static let plusPlan = "plus"
+
+    /// Shown on the sign-in screen (and in the Safari extension's own sign-in
+    /// form, `SafariExtension/Resources/options.js`) to an account that is
+    /// turned away. It says nothing about buying: the app sells nothing.
+    public static let plusRequiredMessage = "This app is for Linksort Plus members. This account doesn't have Linksort Plus."
+
+    /// The one rule for who may use the app in this release: every account
+    /// except one the server says is on the free plan. Only `plan` decides,
+    /// never the billing status, dates or individual features, and an absent
+    /// or unfamiliar value lets the account in, so an older server or a plan
+    /// added later never locks anyone out.
+    public var canUseApp: Bool { plan != User.freePlan }
 
     /// Personal tags sorted alphabetically for stable display.
     public var sortedUserTags: [String] {

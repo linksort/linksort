@@ -205,6 +205,118 @@ final class LinksortUITests: XCTestCase {
         attach("notebook-after-highlight")
     }
 
+    // MARK: - Plans: only accounts with Linksort Plus can use the app
+
+    private let plusRequired = "This app is for Linksort Plus members. This account doesn't have Linksort Plus."
+
+    /// The sign-in screen is showing the notice, the app is not, and nothing on
+    /// screen talks about buying.
+    private func assertTurnedAway(file: StaticString = #filePath, line: UInt = #line) {
+        let notice = app.staticTexts["signed-out-reason"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10), "the notice is on the sign-in screen", file: file, line: line)
+        XCTAssertEqual(notice.label, plusRequired, file: file, line: line)
+        let email = app.textFields["signin-email"]
+        XCTAssertTrue(email.exists, "still on the sign-in screen", file: file, line: line)
+        XCTAssertTrue(notice.isHittable, "the notice is on screen, not under the keyboard", file: file, line: line)
+        XCTAssertFalse(notice.frame.intersects(email.frame), "the notice doesn't cover the form", file: file, line: line)
+        XCTAssertFalse(app.staticTexts["header-title"].exists, "the app is not showing", file: file, line: line)
+        XCTAssertFalse(app.staticTexts["Mock First Link"].exists, file: file, line: line)
+        assertNothingAboutBuying(file: file, line: line)
+    }
+
+    private func assertNothingAboutBuying(file: StaticString = #filePath, line: UInt = #line) {
+        let words = ["upgrade", "subscribe", "subscription", "price", "pricing", "buy", "purchase", "checkout", "billing", "$"]
+        let format = words.map { _ in "label CONTAINS[c] %@" }.joined(separator: " OR ")
+        let offenders = app.descendants(matching: .any).matching(NSPredicate(format: format, argumentArray: words))
+        XCTAssertEqual(offenders.count, 0, "\(offenders.allElementsBoundByIndex.map(\.label))", file: file, line: line)
+    }
+
+    private func type(_ text: String, into field: XCUIElement) {
+        // At the trailing end, so the caret is after whatever is there.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        if let existing = field.value as? String, !existing.isEmpty, existing != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        }
+        field.typeText(text)
+    }
+
+    /// A free account stays on the sign-in screen with the notice; a Plus
+    /// account can then sign in and the notice is gone.
+    func testFreeAccountIsTurnedAwayAtSignInAndAPlusAccountCanFollow() throws {
+        app.launch()
+        let email = app.textFields["signin-email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 10))
+        type("free@example.com", into: email)
+        type("secret1", into: app.secureTextFields["signin-password"])
+        app.buttons["signin-submit"].tap()
+        assertTurnedAway()
+        attach("free-account-turned-away")
+
+        type("test@example.com", into: email)
+        type("secret1", into: app.secureTextFields["signin-password"])
+        app.buttons["signin-submit"].tap()
+        XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["signed-out-reason"].exists)
+    }
+
+    /// "Sign in with linksort.com" ends in `linksort://oauth-callback?token=…`.
+    /// A free account's token is refused the same way; a Plus account's is not.
+    func testFreeAccountIsTurnedAwayByTheWebSignInCallback() throws {
+        app.launch()
+        XCTAssertTrue(app.textFields["signin-email"].waitForExistence(timeout: 10))
+        app.open(URL(string: "linksort://oauth-callback?token=mock-free-token")!)
+        assertTurnedAway()
+
+        app.open(URL(string: "linksort://oauth-callback?token=mock-token-1234")!)
+        XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["signed-out-reason"].exists)
+    }
+
+    /// A token stored while the account had Plus: at launch the app goes
+    /// straight to the sign-in screen.
+    func testStoredSessionOfAnAccountThatIsNowFreeEndsAtLaunch() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockFreePlan"]
+        app.launch()
+        assertTurnedAway()
+    }
+
+    /// Losing Plus while signed in: back from the background, the app signs
+    /// out with the notice.
+    func testLosingPlusSignsOutOnReturningToTheApp() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockLosesPlus"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["signed-out-reason"].exists)
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.activate()
+        assertTurnedAway()
+        attach("lost-plus")
+    }
+
+    /// A refused AI request (402) from an account that still has Plus: a
+    /// neutral error, nothing about upgrading, and the user stays signed in.
+    func testRefusedAIRequestShowsANeutralError() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockUpgradeRequired", "-MockRoute", "chat?send=hello"]
+        app.launch()
+        let toast = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "This isn't available right now.")).firstMatch
+        XCTAssertTrue(toast.waitForExistence(timeout: 15))
+        assertNothingAboutBuying()
+        XCTAssertTrue(app.buttons["new-chat"].exists, "still signed in, with the chat open")
+        XCTAssertFalse(app.staticTexts["signed-out-reason"].exists)
+        attach("ai-unavailable")
+    }
+
+    /// The same refusal for an account that has lost Plus: the user refresh
+    /// that follows says so, and the app signs out with the notice.
+    func testRefusedAIRequestSignsOutAnAccountThatLostPlus() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockUpgradeRequired", "-MockLosesPlus", "-MockRoute", "chat?send=hello"]
+        app.launch()
+        assertTurnedAway()
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "This isn't available right now.")).firstMatch.exists)
+    }
+
     /// The always-visible sidebar search field filters the list; × clears it.
     func testSidebarSearchFiltersTheList() throws {
         app.launchArguments += ["-MockSignedIn"]

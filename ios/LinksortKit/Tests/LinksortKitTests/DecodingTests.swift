@@ -28,27 +28,59 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(comps.second, 7)
     }
 
+    private func decodeUser(_ fields: String) throws -> User {
+        let json = #"{"user":{"id":"u2","email":"someone@example.com""# + fields + "}}"
+        return try APIClient.decoder.decode(UserEnvelope.self, from: Data(json.utf8)).user
+    }
+
     func testDecodeUserPlanAndFeatures() throws {
-        let freeJSON = #"{"user":{"id":"u2","email":"free@example.com","plan":"free","features":{"assistant":false,"autoTags":false,"summaries":false}}}"#.data(using: .utf8)!
-        let freeUser = try APIClient.decoder.decode(UserEnvelope.self, from: freeJSON).user
+        let freeUser = try decodeUser(#","plan":"free","features":{"assistant":false,"autoTags":false,"summaries":false}"#)
         XCTAssertEqual(freeUser.plan, "free")
         XCTAssertEqual(freeUser.features, .none)
-        XCTAssertFalse(freeUser.features.assistant)
-        XCTAssertFalse(freeUser.features.autoTags)
-        XCTAssertFalse(freeUser.features.summaries)
 
         // A present features object defaults omitted keys to false.
-        let partialJSON = #"{"user":{"id":"u3","email":"p@example.com","plan":"free","features":{"summaries":true}}}"#.data(using: .utf8)!
-        let partialUser = try APIClient.decoder.decode(UserEnvelope.self, from: partialJSON).user
+        let partialUser = try decodeUser(#","plan":"free","features":{"summaries":true}"#)
         XCTAssertFalse(partialUser.features.assistant)
         XCTAssertFalse(partialUser.features.autoTags)
         XCTAssertTrue(partialUser.features.summaries)
 
-        // Absent features object (older server / billing off) allows all features.
-        let legacyJSON = #"{"user":{"id":"u4","email":"old@example.com"}}"#.data(using: .utf8)!
-        let legacyUser = try APIClient.decoder.decode(UserEnvelope.self, from: legacyJSON).user
+        // Absent (older server): Plus with every feature.
+        let legacyUser = try decodeUser("")
         XCTAssertEqual(legacyUser.plan, "plus")
         XCTAssertEqual(legacyUser.features, .all)
+
+        // The server's computed billing object is ignored.
+        let billed = try decodeUser(#","plan":"plus","billing":{"status":"canceled","canManage":false}"#)
+        XCTAssertEqual(billed.plan, "plus")
+    }
+
+    /// Who may use the app: everyone except an account the server says is on
+    /// the free plan.
+    func testOnlyTheFreePlanIsKeptOutOfTheApp() throws {
+        XCTAssertTrue(try decodeUser(#","plan":"plus""#).canUseApp)
+        XCTAssertFalse(try decodeUser(#","plan":"free""#).canUseApp)
+        // Missing (older server), null, not a string, or a plan added later.
+        XCTAssertTrue(try decodeUser("").canUseApp)
+        XCTAssertTrue(try decodeUser(#","plan":null"#).canUseApp)
+        XCTAssertTrue(try decodeUser(#","plan":7"#).canUseApp)
+        XCTAssertTrue(try decodeUser(#","plan":"team""#).canUseApp)
+        XCTAssertTrue(try decodeUser(#","plan":"""#).canUseApp)
+        XCTAssertTrue(try decodeUser(#","plan":"Free""#).canUseApp, "only the server's exact value counts")
+
+        // Only `plan` decides: not the features, and not the billing status.
+        XCTAssertTrue(try decodeUser(#","plan":"plus","features":{"assistant":false,"autoTags":false,"summaries":false},"billing":{"status":"canceled"}"#).canUseApp)
+        XCTAssertFalse(try decodeUser(#","plan":"free","features":{"assistant":true,"autoTags":true,"summaries":true},"billing":{"status":"active"}"#).canUseApp)
+
+        XCTAssertTrue(User(id: "u", email: "a@example.com", firstName: "A", token: "t").canUseApp)
+        XCTAssertFalse(User(id: "u", email: "a@example.com", firstName: "A", token: "t", plan: "free").canUseApp)
+    }
+
+    func testPlusRequiredMessageSaysNothingAboutBuying() {
+        let message = User.plusRequiredMessage
+        XCTAssertEqual(message, "This app is for Linksort Plus members. This account doesn't have Linksort Plus.")
+        for word in ["upgrade", "subscribe", "buy", "price", "$", "linksort.com", "website"] {
+            XCTAssertFalse(message.localizedCaseInsensitiveContains(word), word)
+        }
     }
 
     func testDecodeLinkAndUser() throws {
