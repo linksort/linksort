@@ -119,7 +119,7 @@ export default function About({ data, location }) {
               <WrapItem key="alex" width={["100%", "calc(50% - 2rem)"]}>
                 <Bio
                   name="Alexander Richey"
-                  blurb="Alex is a Principal Engineer at Amazon Web Services. On nights and weekends, he is the founder of Linksort. He holds a bachelors from N.Y.U. and a masters from Columbia University."
+                  blurb="Alex is a Principal Engineer at Amazon Web Services. On nights and weekends, he is the founder of Linksort. He holds a bachelor's from N.Y.U. and a master's from Columbia University."
                   imageSrc={data.alex.childImageSharp.gatsbyImageData}
                 />
               </WrapItem>
