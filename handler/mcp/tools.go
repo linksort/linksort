@@ -180,7 +180,8 @@ func newTools() []*tool {
 				"tag it, add a note or correct its title or description, follow up with update_link.",
 			_adds,
 			object([]string{"url"}, props{
-				"url": str("The URL to save. Must start with http:// or https://.", "maxLength", 2048),
+				"url":  str("The URL to save. Must start with http:// or https://.", "maxLength", 2048),
+				"noAI": boolean("Skip automatic tags for this save only. Page text is still fetched."),
 			}),
 			createLink).openWorld(),
 
@@ -561,11 +562,12 @@ func newCorpusView(corpus string, offset, limit int) *corpusView {
 // the page and turns to what it is given only when the page yields nothing,
 // so the tool does not offer them.
 type createLinkArgs struct {
-	URL string `json:"url" validate:"required,url,startswith=http,max=2048"`
+	URL  string    `json:"url" validate:"required,url,startswith=http,max=2048"`
+	NoAI link.NoAI `json:"noAI"`
 }
 
 func createLink(ctx context.Context, s *config, u *model.User, args *createLinkArgs) (result, error) {
-	l, _, err := s.LinkController.CreateLink(ctx, u, &link.CreateLinkRequest{URL: html.UnescapeString(args.URL)})
+	l, _, err := s.LinkController.CreateLink(ctx, u, &link.CreateLinkRequest{URL: html.UnescapeString(args.URL), NoAI: args.NoAI})
 
 	return linkResult(l, err)
 }

@@ -129,6 +129,10 @@ func (u *User) UpdateUser(ctx context.Context, usr *model.User, req *handler.Upd
 	return usr, nil
 }
 
+func (u *User) SetAIConsent(ctx context.Context, usr *model.User, allowed bool) error {
+	return u.Store.SetAIConsent(ctx, usr, allowed)
+}
+
 func (u *User) DeleteUser(ctx context.Context, usr *model.User) error {
 	op := errors.Opf("controller.DeleteUser(%q)", usr.Email)
 

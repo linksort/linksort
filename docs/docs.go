@@ -235,6 +235,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/payload.Error"
                         }
                     },
+                    "403": {
+                        "description": "ai_consent_declined: AI is turned off",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -251,7 +257,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Starts an automatic review of the links saved since the user's last review. Responds 204 when the user is not eligible (fewer than 3 new links or last review less than 4 hours ago).",
+                "description": "Starts an automatic review of the links saved since the user's last review. Responds 204 when AI is turned off, there are fewer than 3 new links or the last review was less than 4 hours ago.",
                 "summary": "StartLinkReview",
                 "responses": {
                     "201": {
@@ -382,6 +388,12 @@ const docTemplate = `{
                     },
                     "402": {
                         "description": "upgrade_required: the feature needs Linksort Plus",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "ai_consent_declined: AI is turned off",
                         "schema": {
                             "$ref": "#/definitions/payload.Error"
                         }
@@ -1079,6 +1091,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/payload.Error"
                         }
                     },
+                    "403": {
+                        "description": "ai_consent_declined: AI is turned off",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -1111,6 +1129,59 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/ai-consent": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "summary": "Record or change the account's answer on sharing content with AI providers",
+                "parameters": [
+                    {
+                        "description": "Allow or decline AI",
+                        "name": "answer",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/user.AIConsentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/user.UpdateUserResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/payload.Error"
                         }
@@ -1432,6 +1503,10 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 512
                 },
+                "noAI": {
+                    "description": "NoAI skips automatic tags for this save only. Page text is still fetched.\nLater summaries, reviews and assistant requests use the account's current answer.",
+                    "type": "boolean"
+                },
                 "site": {
                     "type": "string",
                     "maxLength": 512
@@ -1561,6 +1636,17 @@ const docTemplate = `{
                 },
                 "user": {
                     "$ref": "#/definitions/model.User"
+                }
+            }
+        },
+        "model.AIConsent": {
+            "type": "object",
+            "properties": {
+                "allowed": {
+                    "type": "boolean"
+                },
+                "answeredAt": {
+                    "type": "string"
                 }
             }
         },
@@ -1903,6 +1989,9 @@ const docTemplate = `{
         "model.User": {
             "type": "object",
             "properties": {
+                "aiConsent": {
+                    "$ref": "#/definitions/model.AIConsent"
+                },
                 "billing": {
                     "$ref": "#/definitions/model.BillingView"
                 },
@@ -1972,6 +2061,17 @@ const docTemplate = `{
                 }
             }
         },
+        "user.AIConsentRequest": {
+            "type": "object",
+            "required": [
+                "allowed"
+            ],
+            "properties": {
+                "allowed": {
+                    "type": "boolean"
+                }
+            }
+        },
         "user.GetUserResponse": {
             "type": "object",
             "properties": {
@@ -1985,6 +2085,14 @@ const docTemplate = `{
             "properties": {
                 "imported": {
                     "type": "integer"
+                }
+            }
+        },
+        "user.UpdateUserResponse": {
+            "type": "object",
+            "properties": {
+                "user": {
+                    "$ref": "#/definitions/model.User"
                 }
             }
         }

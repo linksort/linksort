@@ -22,6 +22,7 @@ type Config struct {
 		GetUserBySessionID(context.Context, string) (*model.User, error)
 		GetUserByToken(context.Context, string) (*model.User, error)
 		UpdateUser(context.Context, *model.User, *UpdateUserRequest) (*model.User, error)
+		SetAIConsent(context.Context, *model.User, bool) error
 		DeleteUser(context.Context, *model.User) error
 		ForgotPassword(context.Context, *ForgotPasswordRequest) error
 		ChangePassword(context.Context, *ChangePasswordRequest) (*model.User, error)
@@ -66,6 +67,7 @@ func Handler(c *Config) *mux.Router {
 	t.Use(middleware.WithUser(c.AuthController, c.CSRF))
 	t.HandleFunc("/api/users", cc.GetUser).Methods("GET")
 	t.HandleFunc("/api/users", cc.UpdateUser).Methods("PATCH")
+	t.HandleFunc("/api/users/ai-consent", cc.SetAIConsent).Methods("PUT")
 	t.HandleFunc("/api/users", cc.DeleteUser).Methods("DELETE")
 	t.HandleFunc("/api/users/download", cc.DownloadUserData).Methods("GET")
 	t.HandleFunc("/api/users/import-pocket", cc.ImportPocket).Methods("POST")
@@ -242,6 +244,39 @@ func (s *config) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		payload.WriteError(w, r, errors.E(op, err))
 
+		return
+	}
+
+	payload.Write(w, r, &UpdateUserResponse{u}, http.StatusOK)
+}
+
+type AIConsentRequest struct {
+	Allowed *bool `json:"allowed" validate:"required"`
+}
+
+// SetAIConsent godoc
+//
+//	@Summary	Record or change the account's answer on sharing content with AI providers
+//	@Param		answer	body		AIConsentRequest	true	"Allow or decline AI"
+//	@Success	200		{object}	UpdateUserResponse
+//	@Failure	400		{object}	payload.Error
+//	@Failure	401		{object}	payload.Error
+//	@Failure	403		{object}	payload.Error
+//	@Failure	500		{object}	payload.Error
+//	@Security	ApiKeyAuth
+//	@Router	/users/ai-consent	[put]
+func (s *config) SetAIConsent(w http.ResponseWriter, r *http.Request) {
+	op := errors.Op("handler.SetAIConsent")
+	ctx := r.Context()
+	u := middleware.UserFromContext(ctx)
+	req := new(AIConsentRequest)
+	if err := payload.ReadValid(req, r); err != nil {
+		payload.WriteError(w, r, errors.E(op, err))
+		return
+	}
+
+	if err := s.UserController.SetAIConsent(ctx, u, *req.Allowed); err != nil {
+		payload.WriteError(w, r, errors.E(op, err))
 		return
 	}
 

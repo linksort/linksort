@@ -184,10 +184,9 @@ func (s *UserStore) DeleteUser(ctx context.Context, u *model.User) error {
 	return nil
 }
 
-// serverManagedFields are the user document's fields that UpdateUser leaves
-// as they are stored: the subscription state of each store, which has its own
-// writers.
-var serverManagedFields = []string{"billing", "appStore"}
+// UpdateUser preserves the stored subscription states and AI consent because
+// they have their own writers.
+var serverManagedFields = []string{"billing", "appStore", "aiConsent"}
 
 // userDocWithoutServerManaged encodes the user as it is stored, minus
 // serverManagedFields.

@@ -64,6 +64,7 @@ type CreateConversationResponse struct {
 //	@Failure	400				{object}	payload.Error
 //	@Failure	401				{object}	payload.Error
 //	@Failure	402				{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
+//	@Failure	403				{object}	payload.Error	"ai_consent_declined: AI is turned off"
 //	@Failure	500				{object}	payload.Error
 //	@Security	ApiKeyAuth
 //	@Router	/conversations			[post]
@@ -95,7 +96,7 @@ type StartLinkReviewResponse struct {
 // StartLinkReview godoc
 //
 //	@Summary	StartLinkReview
-//	@Description	Starts an automatic review of the links saved since the user's last review. Responds 204 when the user is not eligible (fewer than 3 new links or last review less than 4 hours ago).
+//	@Description	Starts an automatic review of the links saved since the user's last review. Responds 204 when AI is turned off, there are fewer than 3 new links or the last review was less than 4 hours ago.
 //	@Success	201	{object}	StartLinkReviewResponse
 //	@Success	204
 //	@Failure	401	{object}	payload.Error
@@ -213,6 +214,7 @@ type ConverseRequest struct {
 //	@Failure	400			{object}	payload.Error
 //	@Failure	401			{object}	payload.Error
 //	@Failure	402			{object}	payload.Error	"upgrade_required: the feature needs Linksort Plus"
+//	@Failure	403			{object}	payload.Error	"ai_consent_declined: AI is turned off"
 //	@Failure	404			{object}	payload.Error
 //	@Failure	500			{object}	payload.Error
 //	@Security	ApiKeyAuth

@@ -302,6 +302,23 @@ Every link can carry a free-form **note** (`annotation`) and any number of **hig
 
 ## AI Chat Features
 
+### AI Consent
+
+`user.aiConsent` is `null` until the user answers. The authenticated
+`PUT /api/users/ai-consent` accepts `{"allowed":true}` or `{"allowed":false}`
+and returns the updated user with `aiConsent.allowed` and the server's
+`aiConsent.answeredAt` timestamp. The answer applies across clients.
+
+- **Unanswered or allowed**: existing plan checks apply. Consent never grants Plus.
+- **Declined**: generation is disabled, even with billing off. Direct requests
+  from eligible accounts get `403 ai_consent_declined`; automatic reviews
+  return `204`. Saved summaries and conversations remain readable.
+- **Saving**: when consent is declined or a client passes `"noAI":true` to
+  `POST /api/links` or MCP `create_link`, skip automatic tagging. Page text is still
+  fetched, including through configured external providers, and previews
+  still work. The flag affects only this save, not later
+  summary requests, reviews or assistant tools.
+
 ### Automatic Link Reviews
 
 When a user returns to the app **with the AI chat pane visible** (the desktop chat column: a viewport of at least 1536px with the panel toggled on), the frontend calls `POST /api/conversations/review`. If the chat pane is hidden or the viewport is too narrow, no request is made and nothing is consumed — the review simply happens on a later visit when the pane is visible.

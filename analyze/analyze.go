@@ -48,6 +48,8 @@ type Request struct {
 	// SkipClassify skips automatic tagging, for users whose plan does not
 	// include it.
 	SkipClassify bool
+	// Recheck consent after fetching the page, just before tagging it.
+	CanClassify func(context.Context) bool
 }
 
 type Response struct {
@@ -355,7 +357,7 @@ func (c *Client) Do(ctx context.Context, req *Request) (*Response, error) {
 
 	ld = mergeRequest(req, urlobj, ld)
 
-	if !req.SkipClassify {
+	if !req.SkipClassify && (req.CanClassify == nil || req.CanClassify(nctx)) {
 		done := log.Step(nctx, "classification")
 		ld, err = c.classifer.Classify(nctx, ld)
 		if err != nil && !errors.Is(err, errTooFewTokens) {
