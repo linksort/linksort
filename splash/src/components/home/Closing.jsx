@@ -66,9 +66,10 @@ export default function Closing() {
         <Container maxWidth="7xl" px={6} py={{ base: 16, md: 24 }}>
           <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6}>
             <Promise glyph={<LockGlyph />} title="Private by construction">
-              We store the links you choose to save and nothing else. Data is
-              encrypted at rest, never sold, and there are no tracking cookies,
-              which is why there's no cookie banner.
+              We store what you save and write in Linksort, your chats with the
+              assistant, and your account details. Data is encrypted at rest,
+              never sold, and there are no tracking cookies, which is why
+              there's no cookie banner.
             </Promise>
             <Promise glyph={<CodeGlyph />} title="Open source">
               The server, the web app, and the iOS app are all on{" "}

@@ -196,8 +196,9 @@ export default function AssistantDemo() {
               AI organizes your links.
             </Heading>
             <Text fontSize={{ base: "md", md: "lg" }} color="gray.700" mb={4}>
-              When you return, Linksort's AI assistant looks at what you saved,
-              notices what belongs together, and offers to file your links.
+              When you come back after saving a few links and have the chat
+              open, Linksort's AI assistant looks them over and offers to
+              organize them.
             </Text>
             <Text fontSize={{ base: "md", md: "lg" }} color="gray.700" mb={4}>
               Ask it anything else, too: summarize a long read, compare two
