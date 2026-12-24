@@ -90,19 +90,20 @@ func (s *LinkStore) GetLinksByUser(
 		primitive.E{Key: "highlights.note", Value: 1},
 	}
 
+	if text, ok := m["$text"].(bson.M); ok {
+		delete(m, "$text")
+		delete(m, "sort") // Results are ordered by relevance.
+
+		links, err := s.searchLinks(ctx, bson.M(m), text["$search"].(string), p, projection)
+		if err != nil {
+			return nil, errors.E(op, err)
+		}
+
+		return links, nil
+	}
+
 	var sort bson.M
-	if _, ok := m["$text"]; ok {
-		// if we're searching...
-		// Sorting by text score requires the same $meta expression in the
-		// projection. It must be a real document; MongoDB 4.x rejects anything
-		// else with "must have $meta projection for all $meta sort keys".
-		sort = bson.M{"score": bson.M{"$meta": "textScore"}}
-		projection = append(projection, primitive.E{
-			Key:   "score",
-			Value: bson.M{"$meta": "textScore"},
-		})
-		delete(m, "sort")
-	} else if val, ok := m["sort"]; ok {
+	if val, ok := m["sort"]; ok {
 		sort = bson.M{"createdat": val.(int64)}
 		delete(m, "sort")
 	} else {
