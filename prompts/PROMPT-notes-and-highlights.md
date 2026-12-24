@@ -1,6 +1,6 @@
 # Task: Redo Notes and add Highlights (highlight article text, optionally attach a note)
 
-You are working on **Linksort**, an open-source bookmarking app: Go API + MongoDB (replica set, transactions) backend; React 17 + Chakra UI v1 + react-query v3 frontend. Read `AGENTS.md`, `README.md`, `PRODUCT.md`, and `DESIGN.md` first, and read `prompts/PROMPT-login-link-review.md` as an example of how features are specified and verified in this repo.
+You are working on **Linksort**, a source-available bookmarking app: Go API + MongoDB (replica set, transactions) backend; React 17 + Chakra UI v1 + react-query v3 frontend. Read `AGENTS.md`, `README.md`, `PRODUCT.md`, and `DESIGN.md` first, and read `prompts/PROMPT-login-link-review.md` as an example of how features are specified and verified in this repo.
 
 This is a two-part feature that should be designed and built together:
 

@@ -1,6 +1,6 @@
 # Task: Add an "AI summaries" FeatureTile to the splash page's FeatureBox
 
-You are working on **Linksort**, an open-source bookmarking app. This task is confined to the marketing site in `splash/` (Gatsby 5, React 18, Chakra UI v2). Read `AGENTS.md`, `PRODUCT.md`, `DESIGN.md`, and `splash/README.md` before touching anything; they define the voice, the design system ("The Index Card Box"), and what may and may not be claimed on marketing surfaces.
+You are working on **Linksort**, a source-available bookmarking app. This task is confined to the marketing site in `splash/` (Gatsby 5, React 18, Chakra UI v2). Read `AGENTS.md`, `PRODUCT.md`, `DESIGN.md`, and `splash/README.md` before touching anything; they define the voice, the design system ("The Index Card Box"), and what may and may not be claimed on marketing surfaces.
 
 ## Environment and workflow
 
