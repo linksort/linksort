@@ -15,6 +15,8 @@ By accessing the website at [https://linksort.com](https://linksort.com), you ar
   - transfer the materials to another person or "mirror" the materials on any other server.
 - This license shall automatically terminate if you violate any of these restrictions and may be terminated by Linksort at any time. Upon terminating your viewing of these materials or upon the termination of this license, you must destroy any downloaded materials in your possession whether in electronic or printed format.
 
+Linksort's source code on GitHub is covered by [its own license](https://github.com/linksort/linksort/blob/main/LICENSE), not by this section.
+
 ## 3. Disclaimer
 
 The materials on Linksort's website are provided on an 'as is' basis. Linksort makes no warranties, expressed or implied, and hereby disclaims and negates all other warranties including, without limitation, implied warranties or conditions of merchantability, fitness for a particular purpose, or non-infringement of intellectual property or other violation of rights.
