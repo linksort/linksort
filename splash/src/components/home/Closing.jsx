@@ -8,6 +8,7 @@ import {
   SimpleGrid,
 } from "@chakra-ui/react"
 import Pricing from "./Pricing"
+import { HEADER_HEIGHT } from "../../theme/theme"
 
 function LockGlyph(props) {
   return (
@@ -90,7 +91,13 @@ export default function Closing() {
       </Box>
 
       {/* No bottom padding: the footer's margin closes this section. */}
-      <Box as="section" id="get-started" position="relative" zIndex={1}>
+      <Box
+        as="section"
+        id="get-started"
+        position="relative"
+        zIndex={1}
+        scrollMarginTop={HEADER_HEIGHT}
+      >
         <Container maxWidth="7xl" px={6} pt={{ base: 16, md: 24 }}>
           <Pricing />
         </Container>
