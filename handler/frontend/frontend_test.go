@@ -2,11 +2,13 @@ package frontend
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/linksort/linksort/errors"
@@ -185,6 +187,7 @@ func TestWith404Handler(t *testing.T) {
 		{"existing file", "/app.js", "console.log(1)", http.StatusOK},
 		{"missing file", "/missing.js", "not found page", http.StatusNotFound},
 		{"path below a file", "/app.js/app.js.map", "not found page", http.StatusNotFound},
+		{"name too long", "/" + strings.Repeat("a", 300), "not found page", http.StatusNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -198,4 +201,38 @@ func TestWith404Handler(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWith404HandlerConcurrentRequests(t *testing.T) {
+	assets := t.TempDir()
+	page := strings.Repeat("0123456789abcdef", 8192)
+	if err := os.WriteFile(filepath.Join(assets, "404.html"), []byte(page), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(with404Handler(assets, "404.html")(http.FileServer(http.Dir(assets))))
+	defer srv.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				resp, err := http.Get(srv.URL + "/missing.js")
+				if err != nil {
+					t.Errorf("GET /missing.js: %v", err)
+					return
+				}
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || resp.StatusCode != http.StatusNotFound || string(body) != page {
+					t.Errorf("GET /missing.js: got status %d, %d bytes, error %v; want 404 with the whole %d-byte page",
+						resp.StatusCode, len(body), err, len(page))
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

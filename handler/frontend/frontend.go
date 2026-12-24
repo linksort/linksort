@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/gorilla/handlers"
 	"github.com/gorilla/mux"
@@ -154,12 +153,10 @@ func (c *Config) withIndexHandler() mux.MiddlewareFunc {
 }
 
 func with404Handler(assetsPath, notFoundPath string) mux.MiddlewareFunc {
-	notFoundFile, err := os.OpenFile(filepath.Join(assetsPath, notFoundPath), os.O_RDONLY, 0700)
+	notFoundPage, err := os.ReadFile(filepath.Join(assetsPath, notFoundPath))
 	if err != nil {
 		panic(err)
 	}
-
-	lastModified := time.Now()
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -178,11 +175,15 @@ func with404Handler(assetsPath, notFoundPath string) mux.MiddlewareFunc {
 			path = filepath.Join(assetsPath, path)
 
 			// check whether a file exists at the given path. ENOTDIR means the path
-			// continues below a file, such as /app.js/app.js.map.
+			// continues below a file, such as /app.js/app.js.map, and ENAMETOOLONG
+			// means a part of it is longer than a file name can be.
 			_, err = os.Stat(path)
-			if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+			if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(http.StatusNotFound)
-				http.ServeContent(w, r, "404.html", lastModified, notFoundFile)
+				if _, err := w.Write(notFoundPage); err != nil {
+					log.FromRequest(r).Print(err)
+				}
 
 				return
 			} else if err != nil {
