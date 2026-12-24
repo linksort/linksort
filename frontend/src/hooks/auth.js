@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useHistory } from "react-router-dom";
 
+import { SIGNUP_EVENT, trackEvent } from "../utils/analytics";
 import apiFetch from "../utils/apiFetch";
 
 const USER_SHAPE = {
@@ -78,6 +79,7 @@ export function useSignUp() {
       }),
     {
       onSuccess: (data) => {
+        trackEvent(SIGNUP_EVENT);
         queryClient.setQueryData("user", data.user);
         // AuthRoute redirects once there is a user.
       },

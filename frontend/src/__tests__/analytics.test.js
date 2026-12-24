@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 
+import { trackEvent } from "../utils/analytics";
+
 const html = fs.readFileSync(
   path.join(__dirname, "../../public/index.html"),
   "utf8"
@@ -10,6 +12,7 @@ const html = fs.readFileSync(
 function loadHead(address) {
   window.history.replaceState(null, "", address);
   document.head.innerHTML = "";
+  delete window.plausible;
 
   const page = new DOMParser().parseFromString(html, "text/html");
   const inline = [...page.querySelectorAll("script:not([src])")].find((s) =>
@@ -34,6 +37,7 @@ describe("analytics in index.html", () => {
       expect(head.static).toBeNull();
       expect(head.analytics).toBeNull();
       expect(head.referrer.content).toBe("no-referrer");
+      expect(() => trackEvent("Signup")).not.toThrow();
     }
   );
 
@@ -46,4 +50,11 @@ describe("analytics in index.html", () => {
       expect(head.referrer).toBeNull();
     }
   );
+
+  it("holds events until the script has loaded", () => {
+    loadHead("/sign-up");
+    trackEvent("Signup");
+
+    expect(window.plausible.q.map((args) => [...args])).toEqual([["Signup"]]);
+  });
 });
