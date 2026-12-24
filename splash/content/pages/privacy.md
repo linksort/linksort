@@ -17,7 +17,7 @@ We don't sell your personal information, and we don't share it publicly. We shar
 - **Mailgun** delivers the emails we send you, such as password resets.
 - **Zoho** hosts our mailboxes, so it holds any email you send us.
 - **Sentry** receives error reports so we can fix bugs. A report can include your email address.
-- **Plausible** counts visits to our site without using cookies.
+- **Plausible** counts visits, sign-ups and purchases without using cookies.
 
 We do not use any tracking cookies or any cookies not required for application functionality, which is why you don't see any annoying cookie banners on Linksort.
 
