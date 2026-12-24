@@ -2,6 +2,7 @@ import React from "react"
 import { Phone } from "./Devices"
 import CheckGlyph from "./CheckGlyph"
 import { FADE } from "./fade"
+import { PLUS } from "./prices"
 import {
   Box,
   Flex,
@@ -13,8 +14,6 @@ import {
   List,
   ListItem,
 } from "@chakra-ui/react"
-
-const APP_STORE_URL = "https://apps.apple.com/app/id1595209987"
 
 const POINTS = [
   "Share any link from any app.",
@@ -55,10 +54,10 @@ export default function MobileSection({ images }) {
               color="white"
               mb={4}
             >
-              Now on iPhone and iPad.
+              Linksort for iPhone and iPad.
             </Heading>
             <Text fontSize={{ base: "md", md: "lg" }} color="whiteAlpha.900" mb={6}>
-              A native iOS app with everything the web app does. It's on its way to the App Store now.
+              A native app for Linksort Plus members. Coming soon to the App Store.
             </Text>
             <Stack as={List} spacing={3} mb={8}>
               {POINTS.map((p) => (
@@ -71,10 +70,10 @@ export default function MobileSection({ images }) {
               ))}
             </Stack>
             <Text fontSize="sm" color="whiteAlpha.900">
-              Sign up on the web first, then sign in on your phone.{" "}
+              Requires {PLUS.name}, ${PLUS.price} a year plus any tax.{" "}
               <Link
-                href={APP_STORE_URL}
-                isExternal
+                href="#get-started"
+                whiteSpace="nowrap"
                 color="white"
                 fontWeight="semibold"
                 textDecoration="underline"
@@ -82,9 +81,9 @@ export default function MobileSection({ images }) {
                 textDecorationColor="whiteAlpha.600"
                 _hover={{ textDecorationColor: "white" }}
               >
-                Find Linksort on the App Store
-              </Link>
-              .
+                Get Plus
+              </Link>{" "}
+              on the web, then sign in on your iPhone or iPad. Early members already have it free.
             </Text>
           </Box>
 
