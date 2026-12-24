@@ -294,14 +294,11 @@ func (c *Conversation) Converse(
 	outC := make(chan *model.ConverseEvent)
 
 	// Process assistant output in a goroutine
+	actResult := make(chan error, 1)
 	go func() {
-		// Start the assistant
-		err := asst.Act(ctx, func() error {
+		actResult <- asst.Act(ctx, func() error {
 			return currentAIConsent(ctx, c.UserStore, usr)
 		})
-		if err != nil && !errors.Is(err, errAIDeclined) {
-			log.AlarmWithContext(ctx, errors.Strf("error calling assistant.Act: %v", err))
-		}
 	}()
 
 	// Stream events to the client in a separate goroutine
@@ -348,6 +345,15 @@ func (c *Conversation) Converse(
 				// Unknown event type, log it
 				log.AlarmWithContext(ctx, errors.Strf("unknown event type from assistant stream: %T", event))
 			}
+		}
+
+		// A stopped turn ends with a user message or tool result. Only save
+		// complete pairs so the next request resumes at the last reply.
+		if err := <-actResult; err != nil {
+			if !errors.Is(err, errAIDeclined) {
+				log.AlarmWithContext(ctx, errors.Strf("error calling assistant.Act: %v", err))
+			}
+			return
 		}
 
 		_, err = c.ConversationStore.PutMessages(ctx, conversation, messages)
