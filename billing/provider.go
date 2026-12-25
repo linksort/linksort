@@ -20,6 +20,9 @@ type Provider interface {
 	CreateCustomer(ctx context.Context, p *CustomerParams) (string, error)
 	// CreateCheckoutSession returns the URL of a hosted checkout page.
 	CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (string, error)
+	// ExpireCheckouts closes the customer's open checkout pages, so that they
+	// can't be paid anymore.
+	ExpireCheckouts(ctx context.Context, customerID string) error
 	// CreatePortalSession returns the URL of the hosted customer portal.
 	CreatePortalSession(ctx context.Context, customerID, returnURL string) (string, error)
 	// ListSubscriptions returns all of the customer's subscriptions, in

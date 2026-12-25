@@ -65,7 +65,8 @@ type fakeCustomer struct {
 type fakeCheckout struct {
 	ID string
 	*CheckoutParams
-	Completed bool
+	// Closed means paid or expired.
+	Closed bool
 }
 
 type fakePortal struct {
@@ -139,6 +140,23 @@ func (f *Fake) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (st
 	}
 
 	return FakePathPrefix + "checkout/" + s.ID, nil
+}
+
+func (f *Fake) ExpireCheckouts(ctx context.Context, customerID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.failWith != nil {
+		return f.failWith
+	}
+
+	for _, s := range f.checkouts {
+		if s.CustomerID == customerID {
+			s.Closed = true
+		}
+	}
+
+	return nil
 }
 
 func (f *Fake) CreatePortalSession(ctx context.Context, customerID, returnURL string) (string, error) {
@@ -266,13 +284,13 @@ func (f *Fake) CompleteCheckout(ctx context.Context, sessionID string) (string, 
 	f.mu.Lock()
 
 	s, ok := f.checkouts[sessionID]
-	if !ok || s.Completed {
+	if !ok || s.Closed {
 		f.mu.Unlock()
 
 		return "", errors.Strf("fake: no open checkout session %q", sessionID)
 	}
 
-	s.Completed = true
+	s.Closed = true
 	now := time.Now().UTC()
 	sub := &Subscription{
 		ID:               "sub_fake_" + fakeID(16),
