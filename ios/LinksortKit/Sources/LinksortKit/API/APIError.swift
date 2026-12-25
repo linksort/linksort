@@ -31,6 +31,8 @@ public enum APIError: Error, Equatable, Sendable {
     public static let upgradeRequiredCode = "upgrade_required"
     public static let aiConsentDeclinedCode = "ai_consent_declined"
     public static let aiConsentDeclinedMessage = "AI is turned off for this account."
+    /// A chat reply that ended in `{"error":true}`. Its tools may have run.
+    public static let interruptedReplyMessage = "The reply was interrupted. Some changes may already have been made."
     /// Stands in for the server's upgrade message wherever an error is shown
     /// as text.
     public static let unavailableMessage = "This isn't available right now."

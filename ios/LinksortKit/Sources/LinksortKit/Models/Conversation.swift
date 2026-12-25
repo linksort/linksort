@@ -217,10 +217,14 @@ public struct ToolUseDelta: Codable, Equatable, Sendable {
 public struct ConverseEvent: Codable, Equatable, Sendable {
     public var textDelta: String?
     public var toolUseDelta: ToolUseDelta?
+    /// `true` on the last line of a reply that failed halfway. The status is
+    /// already 200 by then.
+    public var error: Bool?
 
-    public init(textDelta: String? = nil, toolUseDelta: ToolUseDelta? = nil) {
+    public init(textDelta: String? = nil, toolUseDelta: ToolUseDelta? = nil, error: Bool? = nil) {
         self.textDelta = textDelta
         self.toolUseDelta = toolUseDelta
+        self.error = error
     }
 }
 
