@@ -287,7 +287,8 @@ private struct DangerSection: View {
     @State private var confirming = false
     /// Apple goes on billing after the account is gone, and only the
     /// subscriber can stop it.
-    @State private var warning = false
+    @State private var isWarning = false
+    @State private var warning = PlusPurchases.DeletionWarning.billing
     @State private var isManaging = false
     @State private var isDeleting = false
 
@@ -312,26 +313,29 @@ private struct DangerSection: View {
         } message: {
             Text("This action cannot be reversed and it will not be possible to recover your data.")
         }
-        .alert("Apple will keep billing you", isPresented: $warning) {
-            Button("Manage subscription") { isManaging = true }
+        .alert(warning == .billing ? "Apple will keep billing you" : "Apple may still bill you", isPresented: $isWarning) {
+            if warning == .billing { Button("Manage subscription") { isManaging = true } }
             Button("Delete anyway", role: .destructive) { delete() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Deleting your account doesn't cancel your App Store subscription. Cancel it first if you don't want to be charged again. Deleting can't be reversed, and your data can't be recovered.")
+            Text(warning == .billing
+                ? "Deleting your account doesn't cancel your App Store subscription. Cancel it first if you don't want to be charged again. Deleting can't be reversed, and your data can't be recovered."
+                : "You asked to buy Linksort Plus. Deleting your account doesn't withdraw the request. If it's approved later, Apple will charge for it. Deleting can't be reversed, and your data can't be recovered.")
         }
         .refreshingManageSubscriptions(isPresented: $isManaging)
     }
 
     /// The subscription may have changed elsewhere, so ask before choosing the
-    /// question. A payment the server doesn't know about yet counts too.
+    /// question.
     private func confirm() {
         isDeleting = true
         Task {
             _ = try? await store.refreshUser()
             isDeleting = false
             guard app.isSignedIn else { return }
-            if purchases.isUnconfirmed || store.user?.billing?.appStore?.willBeBilledAgain == true {
-                warning = true
+            if let warning = purchases.deletionWarning {
+                self.warning = warning
+                isWarning = true
             } else {
                 confirming = true
             }
