@@ -403,6 +403,61 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
     }
 
+    // MARK: - Old transactions
+
+    /// StoreKit reports an expired one while the user can't be loaded. That is
+    /// tried again, but nobody has just paid, and Plus can still be bought.
+    func testAnExpiredTransactionIsNotCalledAPayment() async {
+        let app = await launchWithOffer()
+        app.purchases.retryDelays = [.milliseconds(50)]
+        BillingServer.set { $0.acceptingGivesPlus = false; $0.userStatus = 500 }
+        let asked = BillingServer.count("/api/users")
+        appStore.deliver(for: BillingServer.tokenA, isCurrent: false)
+        await eventually("the user is asked for again") { BillingServer.count("/api/users") >= asked + 3 }
+        XCTAssertEqual(appStore.finished, [1])
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+
+        BillingServer.set { $0.acceptingGivesPlus = true; $0.userStatus = 200 }
+        await app.purchases.buy()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+    }
+
+    /// The server can't be reached: only a current transaction is a payment.
+    func testOnlyACurrentTransactionWaitsForConfirmation() async {
+        for isCurrent in [false, true] {
+            BillingServer.reset()
+            appStore = FakeAppStore(products: [product])
+            let app = await launchWithOffer()
+            BillingServer.set { $0.transactionStatus = 0 }
+            appStore.deliver(for: BillingServer.tokenA, isCurrent: isCurrent)
+            await eventually("it is sent") { BillingServer.sent.count == 1 }
+            await settle()
+            XCTAssertEqual(app.purchases.isUnconfirmed, isCurrent)
+            XCTAssertEqual(appStore.finished, [])
+            // Sent again on return either way.
+            BillingServer.set { $0.transactionStatus = 204 }
+            await app.refreshOnForeground()
+            XCTAssertEqual(appStore.finished, [1])
+            XCTAssertFalse(app.purchases.isUnconfirmed)
+        }
+    }
+
+    /// A subscription in its grace period can be restored although its
+    /// transaction has expired. A tap always gets an answer.
+    func testRestoringAnExpiredTransactionWithoutTheUserSaysSo() async {
+        appStore.entitlements = [appStore.makeTransaction(for: BillingServer.tokenA, isCurrent: false)]
+        let app = await launchWithOffer()
+        BillingServer.set { $0.userStatus = 500 }
+        await app.purchases.restore()
+        XCTAssertEqual(app.purchases.phase, .failed("We couldn't reach Linksort. Please try again."))
+        BillingServer.set { $0.userStatus = 200 }
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+    }
+
     // MARK: - Reported again
 
     /// StoreKit reports the original purchase again when it has expired. It is
