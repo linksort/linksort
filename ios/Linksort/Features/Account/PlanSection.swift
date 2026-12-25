@@ -55,7 +55,9 @@ struct PlanSection: View {
                 .accessibilityIdentifier("manage-subscription")
         }
         if plan.canBuy {
-            PurchaseNotice()
+            // Only the paywall says that a request was sent. On iPad this shows
+            // behind it.
+            if purchases.phase != .requestSent { PurchaseNotice() }
             if purchases.offer != nil, !purchases.isUnconfirmed {
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     Button(PlusPrompt.buttonTitle) { isPaywallOpen = true }

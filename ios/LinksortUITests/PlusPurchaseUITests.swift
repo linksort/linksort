@@ -149,15 +149,19 @@ final class PlusPurchaseUITests: XCTestCase {
         attach("paywall-failed")
     }
 
-    func testWaitingForApproval() throws {
+    func testARequestToBuyIsSaidOnce() throws {
         launch("account", "-MockPurchase", "waits")
         openThePaywall()
         subscribe()
-        XCTAssertTrue(app.staticTexts["purchase-waiting"].firstMatch.waitForExistence(timeout: 10))
-        attach("paywall-waiting")
+        XCTAssertTrue(app.staticTexts["purchase-requested"].firstMatch.waitForExistence(timeout: 10))
+        attach("paywall-requested")
         app.buttons["paywall-close"].tap()
         XCTAssertTrue(paywall.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["purchase-waiting"].exists, "Account says so too")
+        XCTAssertTrue(openPaywall.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["purchase-requested"].exists, "Account doesn't say so")
+        openThePaywall()
+        XCTAssertFalse(app.staticTexts["purchase-requested"].exists, "said once")
+        XCTAssertTrue(app.buttons["paywall-subscribe"].isEnabled)
     }
 
     func testAPaymentIsConfirmedOnReturn() throws {
@@ -189,12 +193,12 @@ final class PlusPurchaseUITests: XCTestCase {
     /// their room: they keep the size they had without it. (A label that is cut
     /// off still reads in full here, so the size is what tells.)
     func testMessagesFitAtTheLargestTextSize() throws {
-        let states = [(message: "purchase-waiting", arguments: ["-MockPurchase", "waits"]), (message: "purchase-unconfirmed", arguments: ["-MockConfirmFails"])]
+        let states = [(message: "purchase-requested", arguments: ["-MockPurchase", "waits"]), (message: "purchase-unconfirmed", arguments: ["-MockConfirmFails"])]
         for state in states {
             app.launchArguments = ["-UITestMock", "-MockSignedIn", "-MockRoute", "account", "-MockFreePlan", "-MockAppStore", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + state.arguments
             app.launch()
             openThePaywall()
-            let sells = state.message == "purchase-waiting"
+            let sells = state.message == "purchase-requested"
             var controls = ["Terms of service", "Privacy policy"].map { paywall.descendants(matching: .any)[$0].firstMatch }
             if sells { controls = [app.buttons["paywall-subscribe"], paywall.buttons["restore-purchases"]] + controls }
             let sizes = controls.map(\.frame.size)

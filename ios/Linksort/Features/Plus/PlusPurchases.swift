@@ -18,7 +18,9 @@ final class PlusPurchases {
         case restoring
         /// Trying again to have a payment confirmed, after a tap.
         case confirming
-        case waitingForApproval
+        /// Ask to Buy. Said once, on the paywall: StoreKit never reports that a
+        /// request was declined, so it must not look like a lasting state.
+        case requestSent
         case failed(String)
     }
 
@@ -60,6 +62,9 @@ final class PlusPurchases {
     private var payments: Set<UInt64> = []
     /// Refused by the server. Not sent again by themselves in this session.
     private var refused: Set<UInt64> = []
+    /// A request to buy was sent in this session. If it is approved and then
+    /// refused by the server, the account must hear about it.
+    @ObservationIgnored private var mayBeApproved = false
     /// Accepted, but the user hasn't been loaded since.
     private var needsRefresh = false
     /// How many transactions were accepted. A refresh that began before the
@@ -139,6 +144,7 @@ final class PlusPurchases {
         unconfirmed = []
         payments = []
         refused = []
+        mayBeApproved = false
         needsRefresh = false
         announcesPlus = false
     }
@@ -217,7 +223,13 @@ final class PlusPurchases {
         let result = await purchase(offer)
         guard session == self.session else { return }
         phase = result
+        if result == .requestSent { mayBeApproved = true }
         if needsRetry { scheduleRetry() }
+    }
+
+    /// The paywall opens or closes.
+    func clearRequestNote() {
+        if phase == .requestSent { phase = .idle }
     }
 
     private func purchase(_ shown: PlusProduct) async -> Phase {
@@ -248,7 +260,7 @@ final class PlusPurchases {
         guard session == self.session else { return .idle }
         switch outcome {
         case .cancelled: return .idle
-        case .pending: return .waitingForApproval
+        case .pending: return .requestSent
         case .unverified: return .failed(Self.unverifiedMessage)
         case let .purchased(transaction):
             let result = await deliver(transaction)
@@ -342,7 +354,7 @@ final class PlusPurchases {
 
     private func handle(_ transactions: [StoreTransaction]) async {
         let session = self.session
-        let wasWaiting = isUnconfirmed || phase == .waitingForApproval
+        let wasWaiting = isUnconfirmed || mayBeApproved
         var refusal: String?
         for transaction in transactions where !refused.contains(transaction.id) {
             let result = await deliver(transaction)
@@ -357,7 +369,9 @@ final class PlusPurchases {
         guard phase != .buying, phase != .restoring else { return }
         if hasPlus {
             phase = .idle
+            mayBeApproved = false
         } else if let refusal, wasWaiting {
+            mayBeApproved = false
             phase = .failed(refusal)
         }
     }

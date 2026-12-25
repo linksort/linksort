@@ -22,7 +22,7 @@ struct PaywallView: View {
             content
                 .onChange(of: purchases.notice) { _, notice in
                     guard everythingScrolls, notice != nil else { return }
-                    withAnimation { scroll.scrollTo("title", anchor: .top) }
+                    withAnimation { scroll.scrollTo("top", anchor: .top) }
                 }
         }
         .background(Color.white)
@@ -44,6 +44,8 @@ struct PaywallView: View {
         .onChange(of: store.user?.hasPlus == true, initial: true) { _, hasPlus in
             if hasPlus { dismiss() }
         }
+        .onAppear { purchases.clearRequestNote() }
+        .onDisappear { purchases.clearRequestNote() }
     }
 
     private var content: some View {
@@ -54,7 +56,6 @@ struct PaywallView: View {
                         .font(.lsHeadingMd)
                         .foregroundStyle(Theme.Colors.gray800)
                         .accessibilityAddTraits(.isHeader)
-                        .id("title")
                     if everythingScrolls { PurchaseNotice() }
                     if let offer = purchases.offer { price(offer) }
                     VStack(alignment: .leading, spacing: 12) {
@@ -66,6 +67,7 @@ struct PaywallView: View {
                     if everythingScrolls { VStack(spacing: 12) { actions } }
                 }
                 .padding(24)
+                .id("top")
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -143,7 +145,7 @@ struct RestoreButton: View {
 
 extension PlusPurchases {
     enum Notice: Equatable {
-        case unconfirmed, waitingForApproval
+        case unconfirmed, requestSent
         case failed(String)
     }
 
@@ -151,7 +153,7 @@ extension PlusPurchases {
     var notice: Notice? {
         switch phase {
         case .buying, .restoring: nil
-        case .waitingForApproval: .waitingForApproval
+        case .requestSent: .requestSent
         case .idle, .confirming: isUnconfirmed ? .unconfirmed : nil
         case let .failed(message): isUnconfirmed ? .unconfirmed : .failed(message)
         }
@@ -176,9 +178,9 @@ struct PurchaseNotice: View {
                 .accessibilityIdentifier("purchase-confirm")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        case .waitingForApproval:
-            text("Waiting for approval. Linksort Plus will turn on once the purchase is approved.")
-                .accessibilityIdentifier("purchase-waiting")
+        case .requestSent:
+            text("Request sent. Linksort Plus will turn on if it's approved.")
+                .accessibilityIdentifier("purchase-requested")
         case let .failed(message):
             text(message, color: Theme.Colors.red800)
                 .accessibilityIdentifier("purchase-error")

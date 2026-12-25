@@ -257,8 +257,9 @@ from StoreKit; the app has neither of its own.
   `Transaction.updates` is read from launch, but a transaction is only sent if
   its token is the signed-in account's (`AppAccountTokens`). "Restore purchases"
   sends what the Apple Account has whatever its token, and the server decides.
-- **Ask to Buy** leaves the purchase waiting. The approval arrives in
-  `Transaction.updates`, or at the next launch.
+- **Ask to Buy** sends a request. The paywall says so once and buying stays
+  possible, because StoreKit never reports that a request was declined. An
+  approval arrives in `Transaction.updates`, or at the next launch.
 - **Deleting the account** doesn't stop Apple's billing. If Apple will charge
   again, or a payment is unconfirmed, the app says so first and offers "Manage
   subscription".
