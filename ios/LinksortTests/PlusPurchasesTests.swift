@@ -213,6 +213,31 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(appStore.finished, [1])
     }
 
+    /// Otherwise nothing says why Subscribe is disabled.
+    func testTheRequestNoteStaysWhenRestoringFindsNothing() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.notice, .requestSent(error: nil))
+        await app.purchases.restore()
+        XCTAssertEqual(app.purchases.notice, .requestSent(error: "We didn't find a Linksort Plus subscription on this Apple Account."))
+    }
+
+    func testClosingThePaywallClearsOnlyARestoreThatFoundNothing() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        await app.purchases.restore()
+        app.purchases.clearRequest()
+        XCTAssertNil(app.purchases.notice)
+
+        BillingServer.set { $0.transactionStatus = 409 }
+        appStore.answer = .buys
+        await app.purchases.buy()
+        app.purchases.clearRequest()
+        XCTAssertEqual(app.purchases.notice, .failed("Refused."), "it is about a payment")
+    }
+
     /// A request that is still open can be approved, and billed, after the
     /// account is gone. Closing the paywall doesn't withdraw it.
     func testDeletingTheAccountWarnsOfAnOpenRequest() async {

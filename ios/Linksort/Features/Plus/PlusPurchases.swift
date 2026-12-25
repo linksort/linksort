@@ -249,8 +249,12 @@ final class PlusPurchases {
         if needsRetry { scheduleRetry() }
     }
 
-    /// The paywall opens or closes.
-    func clearRequest() { isRequestSent = false }
+    /// The paywall opens or closes. A restore that came to nothing is over
+    /// then, too. Other errors may be about a payment, so they stay.
+    func clearRequest() {
+        isRequestSent = false
+        if phase == .failed(Self.nothingFoundMessage) || phase == .failed(Self.appStoreUnreachableMessage) { phase = .idle }
+    }
 
     private func purchase(_ shown: PlusProduct) async -> Phase {
         let session = self.session
@@ -310,11 +314,11 @@ final class PlusPurchases {
             do {
                 guard try await appStore.sync() else { return .idle }
             } catch {
-                return .failed("We couldn't reach the App Store. Please try again.")
+                return .failed(Self.appStoreUnreachableMessage)
             }
             found = await appStore.currentEntitlements()
         }
-        guard !found.isEmpty else { return .failed("We didn't find a Linksort Plus subscription on this Apple Account.") }
+        guard !found.isEmpty else { return .failed(Self.nothingFoundMessage) }
         var results: [Delivery] = []
         for transaction in found {
             guard session == self.session else { return .idle }
@@ -486,6 +490,8 @@ final class PlusPurchases {
         }
     }
 
+    private static let nothingFoundMessage = "We didn't find a Linksort Plus subscription on this Apple Account."
+    private static let appStoreUnreachableMessage = "We couldn't reach the App Store. Please try again."
     private static let unverifiedMessage = "We couldn't verify this purchase. Please contact us and we'll sort it out."
 }
 
