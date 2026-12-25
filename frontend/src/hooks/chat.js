@@ -205,6 +205,7 @@ export function useConverse() {
 
       const reader = httpResponse.body.getReader()
       const decoder = new TextDecoder()
+      let pending = ''
       let content = []
       let currentTextContent = ''
       let accumulatedText = ''
@@ -213,22 +214,17 @@ export function useConverse() {
       while (true) {
         const { done, value } = await reader.read()
 
-        if (done) {
-          // Add final text content if any
-          if (currentTextContent) {
-            content = [...content, { type: 'text', content: currentTextContent }]
-          }
-          setResponse({ content, text: accumulatedText, toolUses })
-          setStatus('done')
-          break
-        }
-
-        const chunk = decoder.decode(value, { stream: true })
-        const lines = chunk.split('\n').filter(line => line.trim())
+        // A network chunk can end in the middle of any event, even the error.
+        const lines = (pending + decoder.decode(value, { stream: !done })).split('\n')
+        pending = done ? '' : lines.pop()
 
         for (const line of lines) {
+          if (!line.trim()) continue
           try {
             const event = JSON.parse(line)
+            if (event.error) {
+              throw new Error('The reply was interrupted. Some changes may already have been made.')
+            }
 
             if (event.textDelta) {
               currentTextContent += event.textDelta
@@ -309,14 +305,24 @@ export function useConverse() {
               setResponse({ content, text: accumulatedText, toolUses })
             }
           } catch (parseError) {
+            if (!(parseError instanceof SyntaxError)) throw parseError
             console.warn('Failed to parse SSE event:', line, parseError)
           }
+        }
+        if (done) {
+          if (currentTextContent) {
+            content = [...content, { type: 'text', content: currentTextContent }]
+          }
+          setResponse({ content, text: accumulatedText, toolUses })
+          setStatus('done')
+          break
         }
       }
 
       queryClient.setQueryData(
         ["conversations", "detail", conversationId],
         (oldConversation) => {
+          if (!oldConversation) return oldConversation
           return {
             ...oldConversation,
             messages: [...(oldConversation.messages || []), ...convertToMessages(content)]
@@ -335,6 +341,7 @@ export function useConverse() {
       } else {
         setError(err.message)
         setStatus('error')
+        throw err
       }
     }
   }, [status, queryClient, pageContext])
@@ -495,8 +502,8 @@ export function useChat() {
       if (!canUseAssistant) {
         return null
       }
+      let conversationId = activeConversationId
       try {
-        let conversationId = activeConversationId
 
         // Create a new conversation if none is selected
         if (!conversationId) {
@@ -541,8 +548,8 @@ export function useChat() {
         return result
       } catch (error) {
         // Rollback optimistic update on error
-        if (activeConversationId) {
-          queryClient.invalidateQueries(['conversations', 'detail', activeConversationId])
+        if (conversationId) {
+          queryClient.invalidateQueries(['conversations', 'detail', conversationId])
         }
 
         if (isUpgradeRequiredError(error)) {
@@ -565,7 +572,7 @@ export function useChat() {
           duration: 5000,
           isClosable: true,
         })
-        throw error
+        return { failed: true }
       }
     }
 

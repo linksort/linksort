@@ -22,10 +22,11 @@ export default function MessageInput({
 
     try {
       const result = await onSendMessage(messageText);
-      if (result?.upgradeRequired) {
-        setMessage(messageText);
+      if (result?.failed || result?.upgradeRequired || result?.aiConsentDeclined) {
+        setMessage((current) => current || message);
       }
     } catch (error) {
+      setMessage((current) => current || message);
       // Error handling is done in the hook
       console.error("Failed to send message:", error);
     }

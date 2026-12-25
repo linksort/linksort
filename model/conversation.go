@@ -75,6 +75,8 @@ func (m *Message) GetTextAsString() *string {
 type ConverseEvent struct {
 	TextDelta    *string       `json:"textDelta,omitempty"`
 	ToolUseDelta *ToolUseDelta `json:"toolUseDelta,omitempty"`
+	// Error ends the stream without a completed turn. Details stay on the server.
+	Error bool `json:"error,omitempty"`
 }
 
 type ToolUseDelta struct {

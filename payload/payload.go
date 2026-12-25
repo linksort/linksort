@@ -67,7 +67,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, e error) {
 		return
 	}
 
-	writeInternalServerError(w)
+	WriteInternalServerError(w)
 }
 
 // ReportError logs the given error and tells whether it is one that the
@@ -129,7 +129,7 @@ func Write(w http.ResponseWriter, r *http.Request, payload interface{}, status i
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		log.AlarmWithContext(r.Context(), errors.E(op, err))
-		writeInternalServerError(w)
+		WriteInternalServerError(w)
 	} else {
 		w.Header().Add("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -236,12 +236,12 @@ func ReadValid(dst interface{}, r *http.Request) error {
 	return nil
 }
 
-// writeInternalServerError writes a 500 response with a default message.
-func writeInternalServerError(w http.ResponseWriter) {
+// WriteInternalServerError writes a generic 500 for an already reported error.
+func WriteInternalServerError(w http.ResponseWriter) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
 
 	if _, err := w.Write(encodedErrResp); err != nil {
-		panic(errors.E(errors.Op("payload.writeInternalServerError"), err))
+		panic(errors.E(errors.Op("payload.WriteInternalServerError"), err))
 	}
 }

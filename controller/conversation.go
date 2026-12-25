@@ -353,12 +353,14 @@ func (c *Conversation) Converse(
 			if !errors.Is(err, errAIDeclined) {
 				log.AlarmWithContext(ctx, errors.Strf("error calling assistant.Act: %v", err))
 			}
+			outC <- &model.ConverseEvent{Error: true}
 			return
 		}
 
 		_, err = c.ConversationStore.PutMessages(ctx, conversation, messages)
 		if err != nil {
 			log.AlarmWithContext(ctx, errors.Strf("failed to update assistant message: %v", err))
+			outC <- &model.ConverseEvent{Error: true}
 		}
 	}()
 
