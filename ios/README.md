@@ -6,8 +6,8 @@ AI-powered bookmarking service. It mirrors the web app feature-for-feature (see
 app, and bundles the **"Save to Linksort" Safari Web Extension**.
 
 Free accounts can use the app and its extensions. The AI features come with
-Linksort Plus (see *Plans*). The app sells nothing and has no prices, purchase
-buttons or purchase links.
+Linksort Plus (see *Plans*). The app sells it as an App Store subscription while
+the server has that turned on, and otherwise says nothing about buying.
 
 Publishing steps live in [`docs/APP_STORE.md`](docs/APP_STORE.md).
 Agents: read [`AGENTS.md`](AGENTS.md).
@@ -46,8 +46,8 @@ ios/
 │   ├── Filters/    FilterState (+ UserDefaults persistence per folder+tag context)
 │   ├── Navigation/ Router
 │   ├── Components/ form inputs
-│   ├── Features/   Auth, Shell (header, menus), Sidebar, Links (list, detail, article + highlights, Notebook), Chat, Graph, Account, Extensions, Tour
-│   ├── Testing/    MockServer (in-process fake API used by -UITestMock)
+│   ├── Features/   Auth, Shell (header, menus), Sidebar, Links (list, detail, article + highlights, Notebook), Chat, Graph, Account, Plus (prompt, paywall, App Store purchases), Extensions, Tour
+│   ├── Testing/    MockServer (in-process fake API used by -UITestMock), FakeAppStore (stands in for StoreKit)
 │   ├── Info.plist, PrivacyInfo.xcprivacy, Linksort.entitlements
 │   └── Assets.xcassets (AppIcon1024.png must stay alpha-free)
 ├── ShareExtension/                   # ShareViewController + SwiftUI card + Action.js preprocessor
@@ -92,6 +92,17 @@ with `swift test` inside `LinksortKit/` or `scripts/kit-test.sh`. The UI tests
 launch the app with `-UITestMock`, which swaps the network layer for an
 in-process fake server (`Linksort/Testing/MockServer.swift`) and an in-memory
 keychain, so they need no network or credentials.
+
+`StoreKitPurchaseTests` buys, renews, refunds and restores with StoreKitTest and
+`LinksortTests/Linksort.storekit`. Some simulator versions offer no products to
+tests started by `xcodebuild` (iOS 26.4 and 26.5; 26.1 and 26.2 are reported to
+work), and there the tests skip. To make sure they ran:
+
+```bash
+TEST_RUNNER_STOREKIT_REQUIRED=1 xcodebuild -scheme Linksort \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -parallel-testing-enabled NO test -only-testing:LinksortTests/StoreKitPurchaseTests
+```
 
 CI turns password AutoFill off in its simulator, because the offer to save a
 password can cover what a test taps next. That also hides problems with typing a
@@ -138,6 +149,12 @@ signing files, account details, archives and screenshots out of Git.
 | `-MockSavesInBackground` | With `-UITestMock`: `l3` ("Mock Shared Link") is saved elsewhere when the app goes to the background. |
 | `-MockChatFails` | With `-UITestMock`: `converse` answers 500. |
 | `-MockCoverImages` | With `-UITestMock`: replaces the mock links with six (`c1`–`c6`) whose covers overflow their frame, two with a very tall image and two with a very wide one, generated locally and loaded from `file://` URLs. Used by `TileHitAreaUITests`. |
+| `-MockAppStore` | With `-UITestMock`: the server sells through the App Store, for $10.00 a year. Without it `start` answers 404, as production does while purchases are off. The next five need it. |
+| `-MockPurchase cancels\|fails\|waits` | How buying goes; `waits` is Ask to Buy. |
+| `-MockConfirmFails`, `-MockConfirmRefused` | The server answers a paid transaction with 500 until the app has been in the background, or with 409. |
+| `-MockHasEntitlement` | There is a subscription to restore. |
+| `-MockPlanElsewhere` | The account got Plus on another device after launch: `start` answers 409. |
+| `-MockBilling '<json>'` | With `-UITestMock`: replaces `user.billing`, to see a plan in Account. |
 | `-MockRoute "<route>"` | Jump to a screen after launch (also as `linksort://mock/<route>`). Routes: `home`, `detail[?id=l1\|?index=0]`, `edit?id=l1`, `graph`, `account`, `extensions`, `sidebar`, `chat[?send=…]`, `newlink`, `tour`, `view?setting=condensed\|tall\|tiles`, `filters?favorite=1&search=…&tag=…&folder=…&page=…&group=day`. Honoured with `-UITestMock` or `-ScreenshotMode`. |
 | `-ScreenshotMode -ScreenshotEmail e -ScreenshotPassword p` | Real backend, in-memory keychain, signs in with the given account, no tour or AI consent sheet (use an account that has allowed AI), honours `-MockRoute`. Used by `scripts/screenshots.sh`. Skips the automatic link review unless `-ScreenshotLinkReview` is also passed. |
 
@@ -186,8 +203,8 @@ for early members, trials, late payments and cancelled subscriptions
   signed-in user). Nothing else is consulted, in particular not `plan`,
   `billing` or dates. A server with billing off reports every feature as on,
   and one too old to send `features` counts as the same.
-- **The prompt** is one view, `PlusPrompt`. It says what Plus includes and
-  nothing about buying: no price, no button, no mention of the web.
+- **The prompt** is one view, `PlusPrompt`. It says what Plus includes. While
+  Plus can be bought it has a button that opens the paywall.
 - **Chat.** Old chats stay readable. Without `assistant` no chat is created and
   no link review is started. Sending shows the prompt above the composer and
   keeps the draft (`ChatModel.draft`).
@@ -205,10 +222,71 @@ for early members, trials, late payments and cancelled subscriptions
   The request is not retried and the server's message is never shown.
 - **Extensions.** Saving is part of the free plan. The server leaves out the auto
   tags when the account doesn't include them; the device doesn't check the plan.
-- **Nothing about buying.** No prices, "Upgrade" or "Subscribe" buttons,
-  StoreKit, checkout or billing-portal links, or instructions to get Plus
-  elsewhere, in the app or either extension. The web's Plan section on the
-  Account page is not ported.
+- **Account** describes the plan from `user.billing` (`PlanSummary`), the only
+  use of `billing` besides the warning before deleting the account.
+- **Never about buying on the web**: no checkout or billing-portal links and no
+  hint that Plus is sold elsewhere (Guideline 3.1.1). An account that pays on
+  linksort.com is told only that it can manage the plan there. The extensions
+  say nothing about buying at all.
+
+### App Store purchases
+
+`PlusPurchases` (`Features/Plus/`) does the buying, `StoreKitClient` is the only
+code that calls StoreKit to buy, and `PaywallView` is the one paywall, opened
+from the prompt and from Account. The product comes from the server and the price
+from StoreKit; the app has neither of its own.
+
+1. `POST /api/billing/apple/start` returns the product ID and the account's
+   token. It is asked once per session, when something that offers Plus first
+   appears, and again right before buying. A `404` means the server doesn't sell
+   through the App Store, and the app shows no price, no button and no restore.
+   Any other failure hides them quietly until the next return to the app. A
+   `409` means the account has a plan, so the user is loaded again before Account
+   says which.
+2. StoreKit buys the product with that token.
+3. The signed transaction goes to `POST /api/billing/apple/transactions`.
+4. Only when the server has accepted it is the transaction finished, and the user
+   is loaded again.
+
+- **Paid but not confirmed.** Until step 4 StoreKit keeps the transaction. The
+  app says that the payment went through and tries again after 5, 15 and 60
+  seconds, then every five minutes, on every return to the app and at the next
+  launch. A transaction the server refuses (400 or 409) isn't sent again until
+  the next session, and isn't finished either.
+- **Whose purchase it is.** People can share an Apple Account or a device.
+  `Transaction.updates` is read from launch, but a transaction is only sent if
+  its token is the signed-in account's (`AppAccountTokens`). "Restore purchases"
+  sends what the Apple Account has whatever its token, and the server decides.
+- **Ask to Buy** leaves the purchase waiting. The approval arrives in
+  `Transaction.updates`, or at the next launch.
+- **Deleting the account** doesn't stop Apple's billing. If Apple will charge
+  again, or a payment is unconfirmed, the app says so first and offers "Manage
+  subscription".
+
+To try the paywall alone, use the mock: `-UITestMock -MockSignedIn -MockFreePlan
+-MockAppStore -MockRoute account`.
+
+For a whole purchase on one Mac, without Apple, the server has to trust Xcode's
+signature. It can, but refuses to start that way with `PRODUCTION=1`:
+
+1. Open `LinksortTests/Linksort.storekit` in Xcode and choose Editor > Save Public
+   Certificate.
+2. Make a throwaway key for the App Store Server API, which is never called:
+   `openssl ecparam -genkey -name prime256v1 -noout | openssl pkcs8 -topk8 -nocrypt`.
+3. Run the server from the repository root with `PRODUCTION=0`,
+   `BILLING_PROVIDER=fake`, `BILLING_GRANDFATHER_BEFORE=2025-01-01T00:00:00Z`,
+   `APPLE_BUNDLE_ID=com.linksort.Linksort`, `APPLE_APP_ID=1`,
+   `APPLE_PRODUCT_IDS=com.linksort.plus.yearly`, `APPLE_ACCEPT_SANDBOX=false`,
+   `APPLE_TEST_CERTIFICATE_FILE` (step 1), `APPLE_IAP_PRIVATE_KEY` (step 2), and
+   any `APPLE_IAP_ISSUER_ID` and `APPLE_IAP_KEY_ID`.
+4. Run the scheme **Linksort Local Store** in Xcode with
+   `-BaseURLOverride http://localhost:8080`, and sign up.
+
+Debug > StoreKit > Manage Transactions renews, refunds and approves. The server
+learns only what the app sends it, so it never sees a renewal status: such a plan
+says "Ends on", and deleting the account doesn't warn. A real iPhone with a
+sandbox Apple Account shows the rest: Apple's own sheets, the server asking
+Apple, server notifications, and restoring after a reinstall.
 
 ### AI consent
 
