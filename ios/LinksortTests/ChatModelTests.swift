@@ -225,4 +225,68 @@ final class ChatModelTests: XCTestCase {
         XCTAssertFalse(chat.isPlusPromptShown)
         XCTAssertEqual(chat.draft, "Tidy my links")
     }
+
+    // MARK: - A turn that fails
+
+    private func conversation(messages: [String] = []) -> Data {
+        let stamp = "2024-09-04T18:21:07Z"
+        return json(["conversation": ["id": "c1", "createdAt": stamp, "updatedAt": stamp, "length": messages.count, "messages": messages.enumerated().map { i, text in
+            ["id": "m\(i)", "role": "user", "text": text, "createdAt": stamp, "sequenceNumber": i, "isToolUse": false] as [String: Any]
+        }] as [String: Any]])
+    }
+
+    /// Sends "Tidy my links" in a chat where that was already said once. The
+    /// turn answers 500; afterwards the server has `messages`.
+    private func sendAndFail(typing newer: String? = nil, savedAfterwards messages: [String]) async -> ChatModel {
+        let chat = makeChat()
+        var turns = 0
+        FakeProtocol.handler = { [self] req in
+            switch (req.httpMethod, req.url!.path) {
+            case ("POST", "/api/conversations"): return (201, conversation())
+            case ("GET", "/api/conversations/c1"): return (200, conversation(messages: turns == 0 ? ["Tidy my links"] : messages))
+            case ("PUT", "/api/conversations/c1/converse"):
+                turns += 1
+                return (500, json(["message": "Oops"]))
+            default: return (404, Data())
+            }
+        }
+        _ = await chat.createConversation()
+        await chat.select("c1")
+        chat.draft = "Tidy my links"
+        chat.sendDraft(pageContext: PageContext(route: "/"))
+        XCTAssertEqual(chat.draft, "", "on its way")
+        if let newer { chat.draft = newer }
+        for _ in 0..<100 where chat.streamingStatus != .error { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(chat.toasts.toasts.map(\.title), ["Failed to send message"])
+        XCTAssertEqual(chat.messages.compactMap(\.text), messages, "the optimistic message is rolled back")
+        return chat
+    }
+
+    func testAFailedMessageGoesBackToTheComposer() async {
+        let chat = await sendAndFail(savedAfterwards: ["Tidy my links"])
+        XCTAssertEqual(chat.draft, "Tidy my links")
+    }
+
+    func testAFailedMessageDoesNotReplaceWhatWasTypedSince() async {
+        let chat = await sendAndFail(typing: "Never mind", savedAfterwards: ["Tidy my links"])
+        XCTAssertEqual(chat.draft, "Never mind")
+    }
+
+    /// The connection can drop after the server got the message.
+    func testAMessageThatTheServerHasDoesNotGoBackToTheComposer() async {
+        let chat = await sendAndFail(savedAfterwards: ["Tidy my links", "Tidy my links"])
+        XCTAssertEqual(chat.draft, "")
+    }
+
+    func testAMessageGoesBackToTheComposerWhenNoChatCanBeCreated() async {
+        let chat = makeChat()
+        FakeProtocol.handler = { _ in (500, Data()) }
+        chat.draft = "Tidy my links"
+        chat.sendDraft(pageContext: PageContext(route: "/"))
+        for _ in 0..<100 where chat.toasts.toasts.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(chat.draft, "Tidy my links")
+        XCTAssertFalse(chat.isPlusPromptShown)
+    }
 }

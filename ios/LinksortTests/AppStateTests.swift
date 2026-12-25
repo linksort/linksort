@@ -447,4 +447,47 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.chat.draft, "")
         XCTAssertFalse(app.chat.isPlusPromptShown)
     }
+
+    func testSigningOutWhileAMessageFailsLeavesNoDraft() async throws {
+        let (app, _) = await signedInApp()
+        FakeProtocol.handler = { _ in (500, Data()) }
+        FakeProtocol.delay = { _ in 0.1 }
+        app.chat.draft = "Tidy my links"
+        app.chat.sendDraft(pageContext: PageContext(route: "/", query: [:]))
+        await waitUntil("the message is on its way") { FakeProtocol.count("POST", "/api/conversations") == 1 }
+        app.signOut()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(app.chat.draft, "")
+    }
+
+    // MARK: - Links saved outside the app
+
+    /// The list on screen, with its search and filters, is fetched again; the
+    /// others wait until they are shown.
+    func testReturningToTheForegroundRefreshesTheListOnScreen() async throws {
+        let (app, _) = await signedInApp()
+        var ids = ["a"]
+        FakeProtocol.handler = { [self] req in
+            guard route(req) == "GET /api/links" else { return (200, user()) }
+            return (200, json(["links": ids.map { ["id": $0, "url": "https://e.com/\($0)", "title": $0] }]))
+        }
+        let shown = LinkQuery(search: "e", favorite: true)
+        await app.store.fetchLinks(LinkQuery())
+        await app.store.fetchLinks(shown)
+        app.store.activeQuery = shown
+
+        ids = ["b", "a"]
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.links(for: shown)?.map(\.id), ["b", "a"])
+        XCTAssertEqual(FakeProtocol.count("GET", "/api/links"), 3)
+        let query = FakeProtocol.last("GET", "/api/links")?.url?.query ?? ""
+        XCTAssertTrue(query.contains("search=e") && query.contains("favorite=1"), query)
+        XCTAssertTrue(app.store.isStale(LinkQuery()))
+
+        // Without a connection, the list stays as it was.
+        FakeProtocol.handler = { _ in nil }
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.links(for: shown)?.map(\.id), ["b", "a"])
+        XCTAssertEqual(app.session, .signedIn)
+    }
 }

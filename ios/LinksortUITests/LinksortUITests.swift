@@ -322,9 +322,7 @@ final class LinksortUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
 
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
-        app.activate()
+        leaveAndReturn()
         XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.textFields["signin-email"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["signed-out-reason"].exists)
@@ -348,6 +346,66 @@ final class LinksortUITests: XCTestCase {
         app.launch()
         assertPlusPrompt(contains: "Linksort Plus includes AI summaries")
         XCTAssertFalse(element(containing: "This isn't available right now.").exists)
+    }
+
+    private func leaveAndReturn() {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.activate()
+    }
+
+    /// The account gets Plus while the page of a refused summary is open.
+    func testGettingPlusWithTheLinkPageOpenAddsTheSummary() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockUpgradeRequired", "-MockLosesPlus", "-MockRegainsPlus", "-MockRoute", "detail?id=l2"]
+        app.launch()
+        assertPlusPrompt(contains: "Linksort Plus includes AI summaries")
+        leaveAndReturn()
+        let summary = app.descendants(matching: .any)["summary-card"].webViews.staticTexts["A fresh summary."]
+        XCTAssertTrue(summary.waitForExistence(timeout: 15))
+        XCTAssertFalse(plusPrompt.exists)
+        attach("summary-after-getting-plus")
+    }
+
+    func testFreeAccountWithoutAutoTagsHasAGraph() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockFreePlan", "-MockNoAutoTags", "-MockRoute", "graph"]
+        app.launch()
+        XCTAssertTrue(element(containing: "Graph of 2 links").waitForExistence(timeout: 15))
+        attach("graph-folders-and-personal-tags")
+
+        app.terminate()
+        app.launchArguments += ["-MockUnsorted"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Nothing to connect yet."].waitForExistence(timeout: 15))
+        assertNothingAboutBuying()
+        attach("graph-empty")
+    }
+
+    /// Saved from the share sheet or Safari: the link is there on return, and
+    /// the search is still on.
+    func testALinkSavedOutsideTheAppShowsOnReturn() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockSavesInBackground", "-MockRoute", "filters?search=Link"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 15))
+        let title = app.staticTexts["header-title"].label
+        XCTAssertTrue(title.contains("Link"), title)
+        leaveAndReturn()
+        XCTAssertTrue(app.staticTexts["Mock Shared Link"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["header-title"].label, title)
+        attach("list-after-saving-elsewhere")
+    }
+
+    func testAFailedChatMessageGoesBackToTheComposer() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockChatFails", "-MockRoute", "chat"]
+        app.launch()
+        let input = app.textViews["chat-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 15))
+        input.tap()
+        input.typeText("Tidy my links")
+        app.buttons["chat-send"].tap()
+        XCTAssertTrue(element(containing: "Failed to send message").waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "value == 'Tidy my links'"), evaluatedWith: input)
+        waitForExpectations(timeout: 10)
+        attach("failed-chat-message")
     }
 
     /// A tap just inside a control's trailing edge belongs to that control,

@@ -2,7 +2,8 @@ import Foundation
 import CoreGraphics
 import LinksortKit
 
-/// A node in the tag/link graph (`determineNodesAndEdges` in Graph.jsx).
+/// A node in the graph of links and what they have in common
+/// (`determineNodesAndEdges` in Graph.jsx).
 struct GraphNode: Identifiable, Equatable {
     enum Shape { case dot, triangle }
     let id: String
@@ -18,47 +19,87 @@ struct GraphEdge: Equatable {
     let to: Int
 }
 
+struct Graph: Equatable {
+    var nodes: [GraphNode]
+    var edges: [GraphEdge]
+}
+
 enum GraphBuilder {
-    /// Builds nodes/edges exactly like the web app: one dot per link with
-    /// `tagPaths` (group = top-level segment of the highest-confidence tag), one
-    /// triangle per unique tag path (+ a `None` node); edges tag→link and
-    /// parent-tag→child-tag.
-    static func build(from links: [Link]) -> (nodes: [GraphNode], edges: [GraphEdge]) {
+    /// Something links have in common, drawn as a triangle.
+    private struct Topic {
+        let id: String
+        let label: String
+        let group: String
+        var parent: String?
+    }
+
+    /// Links with auto tags make the same graph as on the web: one dot per link
+    /// with `tagPaths` (group = top-level segment of the highest-confidence
+    /// tag), one triangle per unique tag path (+ a `None` node); edges tag→link
+    /// and parent-tag→child-tag.
+    ///
+    /// When no link has auto tags, the graph connects the links through their
+    /// folders and personal tags instead. It has no edges when there are none
+    /// of those either.
+    static func build(from links: [Link], folders: Folder) -> Graph {
+        let tagged = links.filter { !$0.tagPaths.isEmpty }
+        guard tagged.isEmpty else {
+            var graph = build(from: tagged, topics: autoTags, group: \.primaryTagGroup)
+            graph.nodes.append(GraphNode(id: "None", label: "None", shape: .triangle, group: "None", linkId: nil))
+            return graph
+        }
+        let topics = { (link: Link) in folder(of: link, in: folders) + personalTags(of: link) }
+        return build(from: links, topics: topics, group: { topics($0).first?.group ?? "None" })
+    }
+
+    private static func build(from links: [Link], topics: (Link) -> [Topic], group: (Link) -> String) -> Graph {
         var nodes: [GraphNode] = []
         var index: [String: Int] = [:]
-        var tagOrder: [String] = []
-        var tagSet = Set<String>()
+        var topicOrder: [Topic] = []
+        var topicSet = Set<String>()
         var rawEdges: [(String, String)] = []
 
         for link in links {
-            for p in link.tagPaths {
-                if tagSet.insert(p).inserted { tagOrder.append(p) }
-                rawEdges.append((p, link.id))
+            for t in topics(link) {
+                if topicSet.insert(t.id).inserted { topicOrder.append(t) }
+                rawEdges.append((t.id, link.id))
             }
-            if !link.tagPaths.isEmpty {
-                index[link.id] = nodes.count
-                nodes.append(GraphNode(id: link.id, label: link.displayTitle, shape: .dot, group: link.primaryTagGroup, linkId: link.id))
-            }
+            index[link.id] = nodes.count
+            nodes.append(GraphNode(id: link.id, label: link.displayTitle, shape: .dot, group: group(link), linkId: link.id))
         }
 
-        for t in tagOrder {
-            let split = t.split(separator: "/").map(String.init)
-            if split.count > 1 {
-                let parent = split.dropLast().joined(separator: "/")
-                rawEdges.append((parent, t))
-            }
-            index[t] = nodes.count
-            nodes.append(GraphNode(id: t, label: split.last ?? t, shape: .triangle, group: split.first ?? t, linkId: nil))
+        for t in topicOrder {
+            if let parent = t.parent { rawEdges.append((parent, t.id)) }
+            index[t.id] = nodes.count
+            nodes.append(GraphNode(id: t.id, label: t.label, shape: .triangle, group: t.group, linkId: nil))
         }
-
-        index["None"] = nodes.count
-        nodes.append(GraphNode(id: "None", label: "None", shape: .triangle, group: "None", linkId: nil))
 
         let edges = rawEdges.compactMap { (a, b) -> GraphEdge? in
             guard let i = index[a], let j = index[b] else { return nil }
             return GraphEdge(from: i, to: j)
         }
-        return (nodes, edges)
+        return Graph(nodes: nodes, edges: edges)
+    }
+
+    private static func autoTags(of link: Link) -> [Topic] {
+        link.tagPaths.map { path in
+            let split = path.split(separator: "/").map(String.init)
+            return Topic(id: path, label: split.last ?? path, group: split.first ?? path,
+                         parent: split.count > 1 ? split.dropLast().joined(separator: "/") : nil)
+        }
+    }
+
+    /// The link's folder, colored like the top-level folder it is in.
+    private static func folder(of link: Link, in folders: Folder) -> [Topic] {
+        guard link.isInFolder, let folder = folders.find(id: link.folderId) else { return [] }
+        let parent = folders.parent(of: folder.id).flatMap { $0.isRoot ? nil : $0 }
+        var top = parent ?? folder
+        while let next = folders.parent(of: top.id), !next.isRoot { top = next }
+        return [Topic(id: "folder:\(folder.id)", label: folder.name, group: "folder:\(top.id)", parent: parent.map { "folder:\($0.id)" })]
+    }
+
+    private static func personalTags(of link: Link) -> [Topic] {
+        link.userTags.map { Topic(id: "tag:\($0)", label: $0, group: "tag:\($0)") }
     }
 }
 

@@ -124,6 +124,13 @@ final class Store {
         for key in linkLists.keys where key != keep { staleLists.insert(key) }
     }
 
+    /// Refetches the list on screen, and the others when they are next shown.
+    /// The list stays up meanwhile, so nothing moves unless it changed.
+    func refreshLists() async {
+        invalidateLists()
+        if linkLists[activeQuery] != nil { await fetchLinks(activeQuery, force: true) }
+    }
+
     /// react-query `invalidateQueries(["links"])`: marks every cached list/detail
     /// stale and immediately refetches the ones on screen.
     func invalidateAllLinks() {

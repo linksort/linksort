@@ -126,6 +126,10 @@ signing files, account details, archives and screenshots out of Git.
 | `-MockFreePlan` | With `-UITestMock`: the stored session's account is on the free plan: every feature is off, one old chat exists, and `l2` has no summary yet. |
 | `-MockLosesPlus` | With `-UITestMock -MockSignedIn`: the account has Plus at launch and is on the free plan from the moment the app goes to the background (or an AI request is refused, with `-MockUpgradeRequired`). It stays signed in. |
 | `-MockUpgradeRequired` | With `-UITestMock`: the AI endpoints (conversations, converse, review, summarize) answer `402 upgrade_required`. The app shows the Plus prompt. Alone, the user refresh that follows still reports the features as on; with `-MockLosesPlus` it reports them as off. |
+| `-MockRegainsPlus` | With `-UITestMock`: from the moment the app goes to the background, the account has Plus and nothing is refused. |
+| `-MockNoAutoTags`, `-MockUnsorted` | With `-UITestMock`: no link has auto tags; with `-MockUnsorted`, no folders or personal tags either. |
+| `-MockSavesInBackground` | With `-UITestMock`: `l3` ("Mock Shared Link") is saved elsewhere when the app goes to the background. |
+| `-MockChatFails` | With `-UITestMock`: `converse` answers 500. |
 | `-MockCoverImages` | With `-UITestMock`: replaces the mock links with six (`c1`–`c6`) whose covers overflow their frame, two with a very tall image and two with a very wide one, generated locally and loaded from `file://` URLs. Used by `TileHitAreaUITests`. |
 | `-MockRoute "<route>"` | Jump to a screen after launch (also as `linksort://mock/<route>`). Routes: `home`, `detail[?id=l1\|?index=0]`, `edit?id=l1`, `graph`, `account`, `extensions`, `sidebar`, `chat[?send=…]`, `newlink`, `tour`, `view?setting=condensed\|tall\|tiles`, `filters?favorite=1&search=…&tag=…&folder=…&page=…&group=day`. Honoured with `-UITestMock` or `-ScreenshotMode`. |
 | `-ScreenshotMode -ScreenshotEmail e -ScreenshotPassword p` | Real backend, in-memory keychain, signs in with the given account, no tour, honours `-MockRoute`. Used by `scripts/screenshots.sh`. Skips the automatic link review unless `-ScreenshotLinkReview` is also passed. |
@@ -401,6 +405,7 @@ drawn from their SVG path data (`SVGPath.swift`). Light theme only, like the web
   web app's `.prose` CSS embedded; assistant Markdown is rendered natively.
 - The graph is a native `Canvas` + force simulation (pan, pinch, tap, drag nodes)
   with the web's pastel cluster palette (one colour per top-level tag).
+  When no link has auto tags, folders and personal tags connect the links instead.
 - A container's `accessibilityIdentifier` in SwiftUI overrides its children's
   unless the container is an accessibility element itself; containers that
   carry an identifier use `.accessibilityElement(children: .contain)` first.

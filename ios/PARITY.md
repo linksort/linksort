@@ -24,7 +24,7 @@ Free accounts can use the app; the AI features come with Linksort Plus. The app 
 | An account that loses Plus keeps its links and loses the AI features | Same: old chats, summaries and auto tags stay, and the screens follow the refreshed user. Nobody is signed out — tested | ✅ |
 | `402` with `code: "upgrade_required"` → upgrade prompt | The screen that asked shows `PlusPrompt`; a refused chat message goes back to the composer. `AppState.handleUpgradeRequired` refreshes the user once. The request is not retried and the server's message is never shown — tested | ✅ |
 | Free-plan messages in chat, summaries, the tag tree, the link editor and the tour (`UpgradePrompt`) | `PlusPrompt` in chat (after sending; the web replaces the composer) and on the link page; adapted text elsewhere. No button or price | 🟡 |
-| Graph: a Plus message when no link is tagged | The graph is shown as usual, with unconnected dots | 🟡 |
+| Graph: a Plus message when no link is tagged | The graph connects the links through folders and personal tags — tested | 🟡 |
 | Checkout (`POST /api/billing/checkout`, `?plan=plus` sign-up) | Omitted | 🚫 |
 | Billing portal (`POST /api/billing/portal`) | Omitted | 🚫 |
 | Account → Plan section (`PlanSection.jsx`) | Omitted | 🚫 |
@@ -57,7 +57,7 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Loading skeletons & error screen | `LoadingScreen`, `ErrorScreen` (+ Retry) | ✅ |
 | Welcome tour once, then `PATCH hasSeenWelcomeTour` | `WelcomeTourView` (4 steps sheet) | 🟡 |
 | Fade-in staggered by index*0.03s | `LinkItemView` | ✅ |
-| Pull-to-refresh; refetch user on foreground | `HomeView.refreshable`, `AppState.refreshOnForeground` | ✅ |
+| Pull-to-refresh; refetch user and links on foreground | `HomeView.refreshable`, `AppState.refreshOnForeground` | ✅ |
 
 ## Sidebar (`Sidebar.jsx`, `SidebarFolderTree.jsx`, `SidebarTagTree.jsx`, `SidebarTagCluster.jsx`, `SidebarCollapsableSection.jsx`)
 
@@ -139,7 +139,8 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Web | iOS | Status |
 |---|---|---|
 | Fetch up to 1000 links with current filters | `GraphView` (`size=1000`) | ✅ |
-| Nodes: dot per link w/ tagPaths (group = top segment of max-confidence tag), triangle per tag path + `None`; edges tag→link, parent→child | `GraphBuilder` (exact port) | ✅ |
+| Nodes: dot per link w/ tagPaths (group = top segment of max-confidence tag), triangle per tag path + `None`; edges tag→link, parent→child | `GraphBuilder` (same graph — tested) | ✅ |
+| (iOS) No link has auto tags | Triangles are folders and personal tags; without those, "Nothing to connect yet." | ✅ |
 | Interactive force-directed graph, pan/zoom, tap to select | native `Canvas` + `GraphSimulation` (drag nodes too) | 🟡 |
 | One pastel per top-level tag (`CLUSTER_COLORS`, `None` = #aaaaaa), no node strokes, 1px edges at 45% inheriting the source colour, 13px Inter labels in gray.700, 2px Linksort Blue border only on the selected node; `calc(100vh - 4rem)` | `GraphPalette.color(for:groups:)`, `GraphCanvas.draw` | ✅ |
 | Info panel: "Choose a link…" → cover, title, description ≤256, favicon+site, View / Visit | `GraphInfoPanel` | ✅ |
@@ -192,14 +193,14 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
 | Dark theme following the system setting (web only so far; the app is fixed to light in `LinksortApp.swift`) | Not implemented yet |
 | 401 → sign out; connectivity error screen with retry | ✅ |
-| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (72 Kit + 45 app unit tests, 23 UI tests + 2 E2E) |
+| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (72 Kit + 54 app unit tests, 27 UI tests + 2 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
 | App Store readiness: alpha-free icon, privacy manifests, `ITSAppUsesNonExemptEncryption`, shared version/build numbers, archive + screenshot scripts | ✅ (`docs/APP_STORE.md`) |
 
 ## Verification
 
 - `xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' build` — succeeds with no warnings in project code (app + both extensions).
-- `xcodebuild … test` — **117 unit tests (72 Kit + 45 app) and 21 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, a free account's sign-in, list, link pages, old chat, kept draft, graph and sidebar, losing Plus while signed in, the Plus prompt for a refused AI request, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
+- `xcodebuild … test` — **126 unit tests (72 Kit + 54 app) and 25 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, a free account's sign-in, list, link pages, old chat, kept draft, graph and sidebar, losing Plus while signed in, the Plus prompt for a refused AI request, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
 - `scripts/kit-test.sh` / `swift test` — the Kit tests also pass on macOS.
 - `xcodebuild archive` (Release, generic iOS device) succeeds for app + both extensions; builds have been uploaded to App Store Connect (version 1.0, build numbers ≤ 8).
 - Smoke-tested by hand on the iPhone 17 and iPad Pro 13" simulators with the mocked backend (sign-in, all list views, Notes & highlights, sidebar, detail with the Notebook column/sheet and highlights, edit, chat streaming with activity cards, graph, account, extensions, tour, null screens) and against production with the beta account (`scripts/screenshots.sh`, automatic link review + choice buttons).

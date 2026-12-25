@@ -130,7 +130,8 @@ final class AppState {
         }
     }
 
-    /// Refetch the user when the app returns to the foreground. A failed
+    /// Refetch the user and the links when the app returns to the foreground:
+    /// links may have been saved from the share sheet or Safari. A failed
     /// refresh changes nothing: only a 401 can end the session.
     func refreshOnForeground() async {
         guard session == .signedIn else {
@@ -138,6 +139,7 @@ final class AppState {
             return
         }
         _ = try? await store.refreshUser()
+        await store.refreshLists()
     }
 
     // MARK: - Plan
