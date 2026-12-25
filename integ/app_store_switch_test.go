@@ -171,6 +171,16 @@ func TestAppStoreSwitchAccount(t *testing.T) {
 		e.expectMoved(t, a, b)
 	})
 
+	t.Run("the ended period is refunded after the purchase", func(t *testing.T) {
+		a, old := e.had(t, appstore.Production, expired)
+		b, _ := testutil.NewUser(t, ctx)
+		e.store.SetSubscription(with(old, func(s *appstore.Subscription) {
+			s.Transaction.RevocationDate.Time = time.Now().Add(time.Minute).Truncate(time.Millisecond)
+		}))
+		e.send(t, b, e.resubscribe(t, b, old), http.StatusNoContent)
+		e.expectMoved(t, a, b)
+	})
+
 	t.Run("in the sandbox", func(t *testing.T) {
 		before := sales()
 		a, old := e.had(t, appstore.Sandbox, expired)
