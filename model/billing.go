@@ -69,6 +69,12 @@ const (
 	AppStoreStatusRevoked      AppStoreStatus = 5
 )
 
+// The values of AppStoreState.Environment that a production server can store.
+const (
+	AppStoreProduction = "Production"
+	AppStoreSandbox    = "Sandbox"
+)
+
 // AppStoreState is the user's App Store subscription as last synced from
 // Apple. Like BillingState it is server-managed: UpdateUser never writes it
 // and it is not part of the user's JSON. Nil means the user has never started
@@ -107,6 +113,32 @@ type BillingView struct {
 	CurrentPeriodEnd  *time.Time    `json:"currentPeriodEnd"`
 	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`
 	Price             *Price        `json:"price"`
+	// Sources lists what gives the user the paid plan. It and AppStore are left
+	// out unless App Store purchases are configured.
+	Sources  []PlanSource  `json:"sources,omitempty"`
+	AppStore *AppStoreView `json:"appStore,omitempty"`
+}
+
+// PlanSource is something that gives a user the paid plan.
+type PlanSource string
+
+const (
+	PlanSourceGrandfathered PlanSource = "grandfathered"
+	PlanSourceStripe        PlanSource = "stripe"
+	PlanSourceAppStore      PlanSource = "apple"
+)
+
+// AppStoreView describes the user's App Store subscription to clients. The other
+// fields of BillingView are about Stripe.
+type AppStoreView struct {
+	// Status is active, grace_period, billing_retry, expired or revoked.
+	Status string `json:"status"`
+	// AutoRenew means that Apple will charge the user again. We can't stop
+	// that, so clients must warn her before she deletes her account.
+	AutoRenew bool       `json:"autoRenew"`
+	ExpiresAt *time.Time `json:"expiresAt"`
+	// Sandbox marks a test purchase, for which nobody paid.
+	Sandbox bool `json:"sandbox"`
 }
 
 // BillingUserStore is the part of the user store that the billing
@@ -121,6 +153,16 @@ type BillingUserStore interface {
 	// state of the user with the given customer ID, leaving the customer ID
 	// alone.
 	UpdateUserBilling(ctx context.Context, customerID string, state *BillingState) error
+	AppStoreUserStore
+}
+
+// AppStoreUserStore finds and writes App Store subscriptions.
+type AppStoreUserStore interface {
+	GetUserByAppStoreTransaction(ctx context.Context, originalTransactionID string) (*User, error)
+	GetUserByAppStoreToken(ctx context.Context, token string) (*User, error)
+	EnsureAppStoreToken(ctx context.Context, key primitive.ObjectID, token string) (string, error)
+	SaveAppStore(ctx context.Context, key primitive.ObjectID, replaces string, state *AppStoreState) (before *User, err error)
+	ListAppStoreUsers(ctx context.Context, environments []string) ([]*User, error)
 }
 
 // BillingEventStore remembers which provider events have been processed.

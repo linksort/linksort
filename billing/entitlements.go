@@ -44,6 +44,12 @@ type Entitlements struct {
 	GrandfatherBefore time.Time
 	// Prices supplies the cached price shown to clients. Optional.
 	Prices interface{ Price() *model.Price }
+	// AppStore is set when App Store purchases are configured. Only then are
+	// they described to clients.
+	AppStore bool
+	// RefuseSandbox stops sandbox purchases that were accepted before from
+	// granting the paid plan.
+	RefuseSandbox bool
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
 }
@@ -64,7 +70,7 @@ func (e *Entitlements) enabled() bool {
 // She has it if she is grandfathered or if either Stripe or the App Store
 // grants it. The status only ever describes grandfathering and the Stripe
 // subscription, so it can be "none" or "canceled" for a user whose paid plan
-// comes from the App Store (see appStoreActive). The rules, in order:
+// comes from the App Store (see AppStoreActive). The rules, in order:
 //
 //   - Billing off: everyone has the paid plan.
 //   - Created before GrandfatherBefore: "grandfathered", paid plan.
@@ -99,17 +105,17 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 
 	status, paid := e.subscriptionStatus(u.BillingState)
 
-	return status, paid || e.appStoreActive(u.AppStore)
+	return status, paid || e.AppStoreActive(u.AppStore)
 }
 
-// appStoreActive reports whether the App Store subscription grants the paid
+// AppStoreActive reports whether the App Store subscription grants the paid
 // plan: while Apple says it is active or in the billing grace period. As with
 // Stripe, one that is due to renew keeps access past the end of its period,
 // in case the news of the renewal is late, but one that won't renew does not.
 // The grace period ends on time either way. Billing retry without a grace
 // period, expired, revoked and unknown statuses grant nothing.
-func (e *Entitlements) appStoreActive(st *model.AppStoreState) bool {
-	if st == nil {
+func (e *Entitlements) AppStoreActive(st *model.AppStoreState) bool {
+	if st == nil || e.refused(st) {
 		return false
 	}
 
@@ -121,6 +127,54 @@ func (e *Entitlements) appStoreActive(st *model.AppStoreState) bool {
 	default:
 		return false
 	}
+}
+
+func (e *Entitlements) refused(st *model.AppStoreState) bool {
+	return e != nil && e.RefuseSandbox && st.Environment == model.AppStoreSandbox
+}
+
+// appStoreView returns nil if the user never bought in the App Store.
+func (e *Entitlements) appStoreView(st *model.AppStoreState) *model.AppStoreView {
+	if st == nil || st.OriginalTransactionID == "" || e.refused(st) {
+		return nil
+	}
+
+	v := &model.AppStoreView{AutoRenew: st.AutoRenew, Sandbox: st.Environment == model.AppStoreSandbox}
+	if !st.ExpiresAt.IsZero() {
+		t := st.ExpiresAt.UTC()
+		v.ExpiresAt = &t
+	}
+
+	switch active := e.AppStoreActive(st); {
+	case st.Status == model.AppStoreStatusActive && active:
+		v.Status = "active"
+	case st.Status == model.AppStoreStatusGracePeriod && active:
+		v.Status = "grace_period"
+	case st.Status == model.AppStoreStatusGracePeriod, st.Status == model.AppStoreStatusBillingRetry:
+		v.Status = "billing_retry"
+	case st.Status == model.AppStoreStatusRevoked:
+		v.Status, v.AutoRenew = "revoked", false
+	default:
+		v.Status, v.AutoRenew = "expired", false
+	}
+
+	return v
+}
+
+// sources returns what gives the user the paid plan.
+func (e *Entitlements) sources(u *model.User, status model.BillingStatus) []model.PlanSource {
+	var out []model.PlanSource
+	if status == model.BillingStatusGrandfathered {
+		out = append(out, model.PlanSourceGrandfathered)
+	}
+	if _, paid := e.subscriptionStatus(u.BillingState); paid {
+		out = append(out, model.PlanSourceStripe)
+	}
+	if e.AppStoreActive(u.AppStore) {
+		out = append(out, model.PlanSourceAppStore)
+	}
+
+	return out
 }
 
 func (e *Entitlements) subscriptionStatus(st *model.BillingState) (model.BillingStatus, bool) {
@@ -237,6 +291,11 @@ func (e *Entitlements) Decorate(u *model.User) {
 			t := st.CurrentPeriodEnd.UTC()
 			u.Billing.CurrentPeriodEnd = &t
 		}
+	}
+
+	if e.AppStore {
+		u.Billing.Sources = e.sources(u, status)
+		u.Billing.AppStore = e.appStoreView(u.AppStore)
 	}
 
 	if e.Prices != nil {

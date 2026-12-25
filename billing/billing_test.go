@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -158,6 +159,57 @@ func TestStatusCombinesSources(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestDecorateAppStore(t *testing.T) {
+	stored := func(env string) *model.User {
+		return &model.User{CreatedAt: now, AppStore: &model.AppStoreState{
+			OriginalTransactionID: "1", Status: model.AppStoreStatusActive, AutoRenew: true, Environment: env,
+		}}
+	}
+	decorated := func(u *model.User, change func(*billing.Entitlements)) *model.BillingView {
+		e := on()
+		change(e)
+		e.Decorate(u)
+
+		return u.Billing
+	}
+	configured := func(e *billing.Entitlements) { e.AppStore = true }
+	refusing := func(e *billing.Entitlements) { e.AppStore, e.RefuseSandbox = true, true }
+
+	if v := decorated(stored(model.AppStoreProduction), func(*billing.Entitlements) {}); v.AppStore != nil || v.Sources != nil {
+		t.Errorf("clients must see nothing unless configured, got %+v", v)
+	}
+	if v := decorated(&model.User{CreatedAt: now, AppStore: &model.AppStoreState{AccountToken: "t"}}, configured); v.AppStore != nil || v.Sources != nil {
+		t.Errorf("a token isn't a purchase, got %+v", v)
+	}
+
+	for _, c := range []struct {
+		Env       string
+		Configure func(*billing.Entitlements)
+		Shown     bool
+	}{
+		{model.AppStoreProduction, configured, true},
+		{model.AppStoreProduction, refusing, true},
+		{model.AppStoreSandbox, configured, true},
+		{model.AppStoreSandbox, refusing, false},
+	} {
+		v := decorated(stored(c.Env), c.Configure)
+		if (v.AppStore != nil) != c.Shown || (len(v.Sources) == 1) != c.Shown {
+			t.Errorf("%s: want shown %t, got %+v", c.Env, c.Shown, v)
+		}
+		if v.AppStore != nil && v.AppStore.Sandbox != (c.Env == model.AppStoreSandbox) {
+			t.Errorf("%s: wrong sandbox mark", c.Env)
+		}
+	}
+
+	old := stored(model.AppStoreProduction)
+	old.CreatedAt = cutoff.Add(-time.Hour)
+	old.BillingState = &model.BillingState{CustomerID: "cus_1", Status: "active"}
+	want := []model.PlanSource{model.PlanSourceGrandfathered, model.PlanSourceStripe, model.PlanSourceAppStore}
+	if v := decorated(old, configured); !reflect.DeepEqual(v.Sources, want) {
+		t.Errorf("got %v, want %v", v.Sources, want)
 	}
 }
 
@@ -322,6 +374,11 @@ func (s *stripeStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"id":"cus_123","object":"customer"}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/checkout/sessions":
 		io.WriteString(w, `{"id":"cs_123","object":"checkout.session","url":"https://checkout.stripe.com/c/pay/cs_123"}`)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/checkout/sessions":
+		io.WriteString(w, `{"object":"list","url":"/v1/checkout/sessions","has_more":false,"data":[
+			{"id":"cs_1","object":"checkout.session"},{"id":"cs_2","object":"checkout.session"}]}`)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/expire"):
+		io.WriteString(w, `{"id":"cs_1","object":"checkout.session","status":"expired"}`)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/billing_portal/sessions":
 		io.WriteString(w, `{"id":"bps_123","object":"billing_portal.session","url":"https://billing.stripe.com/p/session/123"}`)
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/subscriptions":
@@ -451,6 +508,30 @@ func TestStripe(t *testing.T) {
 			if got := stub.last().Form.Get("managed_payments[enabled]"); got != want {
 				t.Errorf("managed_payments[enabled] = %q, want %q", got, want)
 			}
+		}
+	})
+
+	t.Run("expire checkouts", func(t *testing.T) {
+		stub.mu.Lock()
+		stub.requests = nil
+		stub.mu.Unlock()
+		if err := s.ExpireCheckouts(ctx, "cus_123"); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range stub.requests {
+			got = append(got, r.Method+" "+r.Path)
+		}
+		want := []string{"GET /v1/checkout/sessions", "POST /v1/checkout/sessions/cs_1/expire", "POST /v1/checkout/sessions/cs_2/expire"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if form := stub.requests[0].Form; form.Get("customer") != "cus_123" || form.Get("status") != "open" {
+			t.Errorf("must list the customer's open sessions only, got %v", form)
+		}
+
+		if err := s.ExpireCheckouts(ctx, "cus_unknown"); err != nil {
+			t.Errorf("a customer that is gone has no open checkouts, got %v", err)
 		}
 	})
 

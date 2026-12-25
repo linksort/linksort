@@ -100,6 +100,29 @@ func (s *Stripe) CreateCheckoutSession(ctx context.Context, p *CheckoutParams) (
 	return sess.URL, nil
 }
 
+func (s *Stripe) ExpireCheckouts(ctx context.Context, customerID string) error {
+	params := &stripe.CheckoutSessionListParams{
+		Customer: stripe.String(customerID),
+		Status:   stripe.String(string(stripe.CheckoutSessionStatusOpen)),
+	}
+
+	for sess, err := range s.client.V1CheckoutSessions.List(ctx, params).All(ctx) {
+		if err != nil {
+			if err = s.customerError(ctx, customerID, err); errors.Is(err, ErrCustomerMissing) {
+				return nil
+			}
+
+			return err
+		}
+
+		if _, err := s.client.V1CheckoutSessions.Expire(ctx, sess.ID, nil); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (s *Stripe) CreatePortalSession(ctx context.Context, customerID, returnURL string) (string, error) {
 	sess, err := s.client.V1BillingPortalSessions.Create(ctx, &stripe.BillingPortalSessionCreateParams{
 		Customer:  stripe.String(customerID),
