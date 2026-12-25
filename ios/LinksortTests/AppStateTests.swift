@@ -158,6 +158,20 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(keychain.hasToken())
     }
 
+    func testOnlyErrorsAboutWhatWasTypedShowUnderEmail() {
+        let refused = APIError.server(status: 400, fields: ["message": "Invalid credentials given."])
+        XCTAssertEqual(refused.emailFieldError, "Invalid credentials given.")
+        XCTAssertNil(refused.formError)
+        let taken = APIError.server(status: 400, fields: ["email": "This email has already been registered."])
+        XCTAssertEqual(taken.emailFieldError, "This email has already been registered.")
+        XCTAssertNil(taken.formError)
+
+        for error in [APIError.network("Offline."), .unknown("Offline."), .server(status: 502, fields: ["message": "Offline."])] {
+            XCTAssertNil(error.emailFieldError)
+            XCTAssertEqual(error.formError, "Offline.")
+        }
+    }
+
     func testFreeAccountSignsInByWebSignIn() async throws {
         let (app, keychain) = makeApp()
         FakeProtocol.handler = { [self] _ in (200, user("u2", plan: "free", token: "token-free")) }

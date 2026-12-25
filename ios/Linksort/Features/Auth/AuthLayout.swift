@@ -10,6 +10,9 @@ enum AuthScreen: Hashable {
 /// in with Apple (Guideline 4.8 is about third-party and social logins).
 struct AuthFlowView: View {
     @State private var screen: AuthScreen = .signIn
+    /// Shared by the forms and the header, so the header can't replace a form
+    /// that is waiting for an answer with a new one.
+    @State private var isBusy = false
     @Environment(AppState.self) private var app
 
     private static let noticeID = "signed-out-notice"
@@ -33,9 +36,9 @@ struct AuthFlowView: View {
                         }
                         Group {
                             switch screen {
-                            case .signIn: SignInView(screen: $screen)
-                            case .signUp: SignUpView(screen: $screen)
-                            case .forgotPassword: ForgotPasswordView(screen: $screen)
+                            case .signIn: SignInView(screen: $screen, isBusy: $isBusy)
+                            case .signUp: SignUpView(screen: $screen, isBusy: $isBusy)
+                            case .forgotPassword: ForgotPasswordView(screen: $screen, isBusy: $isBusy)
                             case .forgotPasswordSent: ForgotPasswordSentView(screen: $screen)
                             }
                         }
@@ -52,6 +55,11 @@ struct AuthFlowView: View {
                     .padding(.horizontal, 24)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // The page scrolls behind the status bar; keep its text from
+                // showing through the clock.
+                .overlay(alignment: .top) {
+                    Color.white.ignoresSafeArea(edges: .top).frame(height: 0)
+                }
                 // The notice can appear without anything else on screen
                 // changing (a refused sign-in), and it sits above the form
                 // that was just being typed in, which the keyboard may have
@@ -80,6 +88,7 @@ struct AuthFlowView: View {
                     .foregroundStyle(Theme.Colors.gray800)
                 Button(screen == .signIn ? "Sign up" : "Sign in") { screen = screen == .signIn ? .signUp : .signIn }
                     .buttonStyle(.ls(.ghost))
+                    .disabled(isBusy)
             }
         }
         .frame(height: Theme.Layout.headerHeight)

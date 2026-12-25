@@ -2,10 +2,17 @@ import SwiftUI
 import AuthenticationServices
 import LinksortKit
 
-private extension APIError {
+extension APIError {
     /// Web: `mutation.error?.message || mutation.error?.email`
     var emailFieldError: String? {
-        if case let .server(_, fields) = self { return fields["message"] ?? fields["email"] }
+        guard formError == nil, case let .server(_, fields) = self else { return nil }
+        return fields["message"] ?? fields["email"]
+    }
+
+    /// An error that isn't about what was typed: no connection, or a server
+    /// that failed. It shows above the submit button, not under a field.
+    var formError: String? {
+        if case let .server(status, _) = self, status < 500 { return nil }
         return message
     }
 }
@@ -14,11 +21,12 @@ private extension APIError {
 
 struct SignInView: View {
     @Binding var screen: AuthScreen
+    /// A request is running, so nothing may leave this form or send another.
+    @Binding var isBusy: Bool
     @Environment(AppState.self) private var app
 
     @State private var email = ""
     @State private var password = ""
-    @State private var isSubmitting = false
     @State private var error: APIError?
     @State private var isWebSignInRunning = false
 
@@ -37,14 +45,18 @@ struct SignInView: View {
                     .accessibilityIdentifier("signin-password")
             }
             .padding(.bottom, 32)
-            SubmitButton(title: "Submit", isLoading: isSubmitting, action: submit)
+            FormError(text: error?.formError)
+            SubmitButton(title: "Submit", isLoading: isBusy && !isWebSignInRunning, action: submit)
+                .disabled(isBusy)
                 .accessibilityIdentifier("signin-submit")
                 .padding(.bottom, 16)
             Button("I forgot my password.") { screen = .forgotPassword }
                 .buttonStyle(.ls(.ghost, fullWidth: true))
+                .disabled(isBusy)
                 .padding(.bottom, 8)
             Button("Don't have an account? Sign up.") { screen = .signUp }
                 .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
+                .disabled(isBusy)
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 8)
             Button {
@@ -53,17 +65,17 @@ struct SignInView: View {
                 if isWebSignInRunning { ProgressView() } else { Text("Sign in with linksort.com").foregroundStyle(Theme.Colors.gray600) }
             }
             .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
-            .disabled(isWebSignInRunning)
+            .disabled(isBusy)
         }
     }
 
     private func submit() {
-        guard !isSubmitting else { return }
+        guard !isBusy else { return }
         guard !email.isEmpty, !password.isEmpty else {
             error = .server(status: 400, fields: ["message": "Please enter your email and password."])
             return
         }
-        isSubmitting = true
+        isBusy = true
         error = nil
         Task {
             do {
@@ -73,17 +85,19 @@ struct SignInView: View {
             } catch {
                 self.error = .unknown(error.localizedDescription)
             }
-            isSubmitting = false
+            isBusy = false
         }
     }
 
     /// Fallback OAuth-ish flow via `ASWebAuthenticationSession`.
     private func startWebSignIn() {
+        isBusy = true
         isWebSignInRunning = true
+        error = nil
         let session = ASWebAuthenticationSession(url: LinksortConfig.oauthURL, callbackURLScheme: LinksortConfig.urlScheme) { url, err in
             Task { @MainActor in
                 // Stay busy until the app has learned whose token came back.
-                defer { isWebSignInRunning = false }
+                defer { webSignInEnded() }
                 if let url {
                     _ = await app.handleOAuthCallback(url: url)
                 } else if let err, (err as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
@@ -93,7 +107,12 @@ struct SignInView: View {
         }
         session.presentationContextProvider = WebAuthPresentationContext.shared
         session.prefersEphemeralWebBrowserSession = false
-        if !session.start() { isWebSignInRunning = false }
+        if !session.start() { webSignInEnded() }
+    }
+
+    private func webSignInEnded() {
+        isWebSignInRunning = false
+        isBusy = false
     }
 }
 
@@ -110,13 +129,14 @@ final class WebAuthPresentationContext: NSObject, ASWebAuthenticationPresentatio
 /// The server checks the form, so its messages show under the fields.
 struct SignUpView: View {
     @Binding var screen: AuthScreen
+    /// A request is running, so nothing may leave this form or send another.
+    @Binding var isBusy: Bool
     @Environment(AppState.self) private var app
 
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var email = ""
     @State private var password = ""
-    @State private var isSubmitting = false
     @State private var error: APIError?
 
     @FocusState private var isLastNameFocused: Bool
@@ -128,7 +148,7 @@ struct SignUpView: View {
             AuthHeading(text: "Sign up")
             fields
                 // Also puts the keyboard away, which could cover an error.
-                .disabled(isSubmitting)
+                .disabled(isBusy)
             Text(.init("By signing up, you agree to the [Terms of service](\(LinksortConfig.termsURL.absoluteString)) and [Privacy policy](\(LinksortConfig.privacyURL.absoluteString))."))
                 .font(.lsSm)
                 .foregroundStyle(Theme.Colors.gray600)
@@ -136,11 +156,13 @@ struct SignUpView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("signup-terms")
                 .padding(.bottom, 24)
-            SubmitButton(title: "Submit", isLoading: isSubmitting, action: submit)
+            FormError(text: error?.formError)
+            SubmitButton(title: "Submit", isLoading: isBusy, action: submit)
                 .accessibilityIdentifier("signup-submit")
                 .padding(.bottom, 16)
             Button("Already have an account? Sign in.") { screen = .signIn }
                 .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
+                .disabled(isBusy)
                 .multilineTextAlignment(.center)
         }
     }
@@ -171,8 +193,8 @@ struct SignUpView: View {
     }
 
     private func submit() {
-        guard !isSubmitting else { return }
-        isSubmitting = true
+        guard !isBusy else { return }
+        isBusy = true
         error = nil
         let trimmed = { (text: String) in text.trimmingCharacters(in: .whitespaces) }
         Task {
@@ -183,7 +205,7 @@ struct SignUpView: View {
             } catch {
                 self.error = .unknown(error.localizedDescription)
             }
-            isSubmitting = false
+            isBusy = false
         }
     }
 }
@@ -192,29 +214,32 @@ struct SignUpView: View {
 
 struct ForgotPasswordView: View {
     @Binding var screen: AuthScreen
+    /// A request is running, so nothing may leave this form or send another.
+    @Binding var isBusy: Bool
     @Environment(AppState.self) private var app
 
     @State private var email = ""
-    @State private var isSubmitting = false
     @State private var error: APIError?
 
     var body: some View {
         FloatingPill {
             AuthHeading(text: "Forgot password")
-            FormField(label: "Email address", error: error.map { $0.field("email") ?? $0.message }, helper: "We'll send an email with a link that allows you to reset your password, if your address is in our records.") {
-                LSTextField(placeholder: "", text: $email, isInvalid: error != nil, keyboard: .emailAddress, contentType: .username, autocapitalization: .never, submitLabel: .go, onSubmit: submit)
+            FormField(label: "Email address", error: error?.emailFieldError, helper: "We'll send an email with a link that allows you to reset your password, if your address is in our records.") {
+                LSTextField(placeholder: "", text: $email, isInvalid: error?.emailFieldError != nil, keyboard: .emailAddress, contentType: .username, autocapitalization: .never, submitLabel: .go, onSubmit: submit)
             }
             .padding(.bottom, 24)
-            SubmitButton(title: "Submit", isLoading: isSubmitting, action: submit)
+            FormError(text: error?.formError)
+            SubmitButton(title: "Submit", isLoading: isBusy, action: submit)
                 .padding(.bottom, 16)
             Button("Go back to sign in") { screen = .signIn }
                 .buttonStyle(.ls(.ghost, fullWidth: true))
+                .disabled(isBusy)
         }
     }
 
     private func submit() {
-        guard !isSubmitting, !email.isEmpty else { return }
-        isSubmitting = true
+        guard !isBusy, !email.isEmpty else { return }
+        isBusy = true
         error = nil
         Task {
             do {
@@ -225,7 +250,7 @@ struct ForgotPasswordView: View {
             } catch {
                 self.error = .unknown(error.localizedDescription)
             }
-            isSubmitting = false
+            isBusy = false
         }
     }
 }

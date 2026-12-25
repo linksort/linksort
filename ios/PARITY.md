@@ -6,7 +6,7 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 
 | Web | iOS | Status |
 |---|---|---|
-| Sign in (email, password), inline field errors, `message` on the email field | `SignInView` (`Features/Auth/AuthScreens.swift`) | ✅ |
+| Sign in (email, password), inline field errors, `message` on the email field | `SignInView` (`Features/Auth/AuthScreens.swift`). Unlike the web, a connection error or a failed server (5xx) shows above the submit button in all three forms, and nothing leaves a form while its request runs — tested | ✅ |
 | Sign up (first*, last, email*, password* ≥6, helper texts), signs in and shows the tour | `SignUpView`; the server checks the form and its messages show under the fields. Adds a line with the terms and privacy policy. Doesn't need Sign in with Apple: Guideline 4.8 applies to third-party and social logins, and Linksort uses only its own accounts — tested | ✅ |
 | Forgot password → "Check your email" | `ForgotPasswordView`, `ForgotPasswordSentView` | ✅ |
 | Cross links ("I forgot my password.", "Go back to sign in", …) | ghost buttons | ✅ |
@@ -203,14 +203,14 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
 | Dark theme following the system setting (web only so far; the app is fixed to light in `LinksortApp.swift`) | Not implemented yet |
 | 401 → sign out; connectivity error screen with retry | ✅ |
-| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (81 Kit + 68 app unit tests, 37 UI tests + 2 E2E) |
+| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (81 Kit + 69 app unit tests, 41 UI tests + 2 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
 | App Store readiness: alpha-free icon, privacy manifests, `ITSAppUsesNonExemptEncryption`, shared version/build numbers, archive + screenshot scripts | ✅ (`docs/APP_STORE.md`) |
 
 ## Verification
 
 - `xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' build` — succeeds with no warnings in project code (app + both extensions).
-- `xcodebuild … test` — **149 unit tests (81 Kit + 68 app) and 35 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, sign-up, a free account's sign-in, list, link pages, old chat, kept draft, graph and sidebar, losing Plus while signed in, the Plus prompt for a refused AI request, the AI consent sheet and prompts and changing the answer in Account, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
+- `xcodebuild … test` — **150 unit tests (81 Kit + 69 app) and 39 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, sign-up, a free account's sign-in, list, link pages, old chat, kept draft, graph and sidebar, losing Plus while signed in, the Plus prompt for a refused AI request, the AI consent sheet and prompts and changing the answer in Account, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
 - `scripts/kit-test.sh` / `swift test` — the Kit tests also pass on macOS.
 - `xcodebuild archive` (Release, generic iOS device) succeeds for app + both extensions; builds have been uploaded to App Store Connect (version 1.0, build numbers ≤ 8).
 - Smoke-tested by hand on the iPhone 17 and iPad Pro 13" simulators with the mocked backend (sign-in, all list views, Notes & highlights, sidebar, detail with the Notebook column/sheet and highlights, edit, chat streaming with activity cards, graph, account, extensions, tour, null screens) and against production with the beta account (`scripts/screenshots.sh`, automatic link review + choice buttons).

@@ -164,7 +164,9 @@ The API origin is a single constant, `LinksortConfig.baseURL`
    `LinksortConfig.baseURLOverride = URL(string: "http://localhost:8080")`
    — or, in a DEBUG build, launch the app once with
    `-BaseURLOverride http://localhost:8080` (empty string clears it).
-   Extensions read the same value; both `Info.plist`s allow local networking.
+   The Share Extension reads the same value; both `Info.plist`s allow local
+   networking. The Safari extension ignores it and **always talks to
+   production** (see "Testing the Safari Web Extension").
 
 Run the backend from the [repository root](../README.md) with
 `docker compose up` or `air`. `NSAllowsLocalNetworking` is enabled in the app's `Info.plist`, so
@@ -387,9 +389,10 @@ accounts alike.
 
 `options.js`, `popover.js` and `manifest.json` have `https://linksort.com`
 hard-coded (the Safari copy is not built from `LinksortConfig`), so
-`-BaseURLOverride` does not reach them. To try the extension against a local
-backend, change those three origins by hand for the session and **do not
-commit the change**. Never test against production.
+`-BaseURLOverride` does not reach them: even when the app uses a local
+backend, a link saved in Safari goes to the production site. To try the
+extension against a local backend, change those three origins by hand for the
+session and **do not commit the change**. Never test against production.
 
 Because the extension's `token.js` asks the native handler
 (`SafariWebExtensionHandler`) for the token via `browser.runtime.sendNativeMessage`,
