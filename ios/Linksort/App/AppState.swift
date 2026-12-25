@@ -102,10 +102,10 @@ final class AppState {
         api.setUpgradeRequiredHandler { [weak self] in
             Task { @MainActor in await self?.handleUpgradeRequired() }
         }
-        api.setAIConsentDeclinedHandler { [weak self] in
+        api.setAIConsentDeclinedHandler { [weak self] known in
             Task { @MainActor in
                 guard let self, self.isSignedIn else { return }
-                self.store.noteAIDeclined()
+                self.store.noteAIDeclined(after: known)
             }
         }
     }

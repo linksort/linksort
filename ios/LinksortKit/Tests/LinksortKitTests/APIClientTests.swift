@@ -266,7 +266,7 @@ final class APIClientTests: XCTestCase {
         MockURLProtocol.handler = { _ in .init(status: 403, body: Data(#"{"code":"ai_consent_declined","message":"AI is turned off for this account."}"#.utf8)) }
         let client = makeClient()
         let calls = Locked(0)
-        client.setAIConsentDeclinedHandler { calls.withValue { $0 += 1 } }
+        client.setAIConsentDeclinedHandler { _ in calls.withValue { $0 += 1 } }
         do {
             _ = try await client.createConversation()
             XCTFail("expected error")

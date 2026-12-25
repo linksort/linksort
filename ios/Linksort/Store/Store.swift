@@ -30,6 +30,7 @@ final class Store {
         set {
             storedUser = newValue?.keepingNewestAIConsent(from: storedUser)
             consentRecord.update(for: storedUser)
+            api.setKnownAIConsent(storedUser?.aiConsent)
         }
     }
     private var storedUser: User?
@@ -104,10 +105,11 @@ final class Store {
 
     /// The server refused an AI request with `403 ai_consent_declined`: AI was
     /// turned off on another client. The refusal doesn't say when, so this
-    /// counts as just after the last known answer: a late response can't undo
-    /// it, and any real answer since then replaces it.
-    func noteAIDeclined() {
-        user?.aiConsent = AIConsent(allowed: false, answeredAt: user?.aiConsent?.answeredAt?.addingTimeInterval(0.001))
+    /// counts as just after the answer that was `known` when the request was
+    /// made: a late response can't undo it, and any real answer since then,
+    /// here or elsewhere, stands.
+    func noteAIDeclined(after known: AIConsent?) {
+        user?.aiConsent = AIConsent(allowed: false, answeredAt: known?.answeredAt?.addingTimeInterval(0.001))
     }
 
     /// Link reads need the stored token. Signing out removes it while the old
@@ -337,6 +339,7 @@ final class Store {
     func summarize(linkId: String) async {
         guard access(to: .summaries) == .allowed else { return }
         refusedSummaries.remove(linkId)
+        let asker = user
         do {
             let link = try await api.summarizeLink(id: linkId)
             linkDetails[linkId] = link
@@ -347,7 +350,7 @@ final class Store {
             refusedSummaries.insert(linkId)
         } catch APIError.aiConsentDeclined {
             // The link page shows the AI prompt.
-            noteAIDeclined()
+            if user?.id == asker?.id { noteAIDeclined(after: asker?.aiConsent) }
         } catch {
             // Marked as summarized either way, so the page doesn't ask again.
             if var l = linkDetails[linkId] {

@@ -642,6 +642,63 @@ final class AppStateTests: XCTestCase {
         }
     }
 
+    private let declinedBody = Data(#"{"code":"ai_consent_declined","message":"AI is turned off for this account."}"#.utf8)
+
+    /// The two ways an AI request is refused: by the chat and by a link page.
+    private var aiRequests: [(route: String, send: @MainActor (AppState) async -> Void)] {
+        [("POST /api/conversations", { _ = await $0.chat.createConversation() }),
+         ("POST /api/links/l1/summarize", { await $0.store.summarize(linkId: "l1") })]
+    }
+
+    /// Turned off elsewhere, and allowed again here before the refusal of an
+    /// earlier request arrives.
+    func testALateRefusalDoesNotUndoANewerYes() async throws {
+        for request in aiRequests {
+            let app = await openedApp(aiAllowed: true)
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] req in
+                route(req) == request.route ? (403, declinedBody) : (200, user(aiAllowed: true, answeredAt: "2026-01-02T03:05:00Z"))
+            }
+            FakeProtocol.delay = { [self] req in route(req) == request.route ? 0.6 : 0 }
+            let late = Task { @MainActor in await request.send(app) }
+            await waitUntil("the request is sent") { FakeProtocol.recorded.contains { route($0) == request.route } }
+            try await app.store.setAIConsent(allowed: true)
+            await late.value
+            await settle()
+            XCTAssertEqual(app.store.access(to: .assistant), .allowed, request.route)
+        }
+    }
+
+    /// A refusal can arrive after someone else has signed in. It is about the
+    /// account that asked.
+    func testALateRefusalLeavesTheNextAccountAlone() async throws {
+        for (status, body) in [(402, upgradeBody), (403, declinedBody)] {
+            for request in aiRequests {
+                let what = "\(status) \(request.route)"
+                let app = await openedApp(aiAllowed: true)
+                FakeProtocol.reset()
+                FakeProtocol.handler = { [self] req in
+                    switch route(req) {
+                    case request.route: return (status, body)
+                    case "POST /api/users/sessions": return (201, user("u9", token: "token-other"))
+                    case "GET /api/users": return (200, user("u9", token: "token-other"))
+                    default: return (204, Data())
+                    }
+                }
+                FakeProtocol.delay = { [self] req in route(req) == request.route ? 0.6 : 0 }
+                let late = Task { @MainActor in await request.send(app) }
+                await waitUntil("the request is sent") { FakeProtocol.recorded.contains { route($0) == request.route } }
+                app.signOut()
+                try await app.signIn(email: "other@example.com", password: "secret1")
+                await late.value
+                await settle()
+                XCTAssertEqual(app.store.user?.id, "u9", what)
+                XCTAssertEqual(app.store.access(to: .assistant), .allowed, what)
+                XCTAssertEqual(FakeProtocol.count("GET", "/api/users"), 0, "nothing to refresh: \(what)")
+            }
+        }
+    }
+
     /// AI was turned off on another client: the message comes back, and the
     /// chat says why instead of showing an error.
     func testAChatMessageRefusedForWantOfConsentGoesBackToTheComposer() async throws {
