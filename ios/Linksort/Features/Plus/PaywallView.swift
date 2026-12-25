@@ -145,16 +145,19 @@ struct RestoreButton: View {
 
 extension PlusPurchases {
     enum Notice: Equatable {
-        case unconfirmed, requestSent
+        case unconfirmed
+        /// And what went wrong since, when restoring.
+        case requestSent(error: String?)
         case failed(String)
     }
 
     /// What `PurchaseNotice` says.
     var notice: Notice? {
         switch phase {
-        case .buying, .restoring: nil
-        case .idle, .confirming: isUnconfirmed ? .unconfirmed : isRequestSent ? .requestSent : nil
-        case let .failed(message): isUnconfirmed ? .unconfirmed : .failed(message)
+        case .buying: nil
+        case .restoring: isRequestSent ? .requestSent(error: nil) : nil
+        case .idle, .confirming: isUnconfirmed ? .unconfirmed : isRequestSent ? .requestSent(error: nil) : nil
+        case let .failed(message): isUnconfirmed ? .unconfirmed : isRequestSent ? .requestSent(error: message) : .failed(message)
         }
     }
 }
@@ -177,15 +180,22 @@ struct PurchaseNotice: View {
                 .accessibilityIdentifier("purchase-confirm")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        case .requestSent:
-            text("Request sent. Linksort Plus will turn on if it's approved.")
-                .accessibilityIdentifier("purchase-requested")
+        case let .requestSent(message):
+            VStack(alignment: .leading, spacing: 12) {
+                text("Request sent. Linksort Plus will turn on if it's approved.")
+                    .accessibilityIdentifier("purchase-requested")
+                if let message { error(message) }
+            }
         case let .failed(message):
-            text(message, color: Theme.Colors.red800)
-                .accessibilityIdentifier("purchase-error")
+            error(message)
         case nil:
             EmptyView()
         }
+    }
+
+    private func error(_ message: String) -> some View {
+        text(message, color: Theme.Colors.red800)
+            .accessibilityIdentifier("purchase-error")
     }
 
     private func text(_ message: String, color: Color = Theme.Colors.gray800) -> some View {
