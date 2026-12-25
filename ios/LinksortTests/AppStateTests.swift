@@ -492,6 +492,34 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(app.chat.conversationDetails.isEmpty)
     }
 
+    // MARK: - The token changes during launch
+
+    /// The Share and Safari extensions use the same Keychain item, so it can
+    /// change before the first answer arrives, whatever that answer is.
+    func testLaunchGoesOnWhenTheTokenChanges() async {
+        for status in [200, 401] {
+            for replacement in [nil, "token-new"] as [String?] {
+                let what = "\(status), \(replacement ?? "removed")"
+                let (app, keychain) = makeApp(token: "token-old")
+                FakeProtocol.reset()
+                FakeProtocol.handler = { [self] req in
+                    req.value(forHTTPHeaderField: "Authorization") == "Bearer token-new"
+                        ? (200, user("u2", plan: "free"))
+                        : (status, status == 200 ? user() : Data())
+                }
+                FakeProtocol.delay = { req in req.value(forHTTPHeaderField: "Authorization") == "Bearer token-old" ? 0.3 : 0 }
+                let launch = Task { @MainActor in await app.bootstrap() }
+                await waitUntil("the user is asked for") { FakeProtocol.count("GET", "/api/users") == 1 }
+                if let replacement { keychain.saveToken(replacement) } else { keychain.deleteToken() }
+                await launch.value
+                XCTAssertEqual(app.session, replacement == nil ? .signedOut : .signedIn, what)
+                XCTAssertEqual(app.store.user?.id, replacement == nil ? nil : "u2", what)
+                XCTAssertEqual(keychain.getToken(), replacement, what)
+                XCTAssertEqual(FakeProtocol.count("GET", "/api/users"), replacement == nil ? 1 : 2, what)
+            }
+        }
+    }
+
     // MARK: - Late answers within one session
 
     /// Every answer has the whole user. One that was read before a change must
