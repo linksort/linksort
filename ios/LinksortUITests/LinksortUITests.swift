@@ -598,6 +598,15 @@ final class LinksortUITests: XCTestCase {
         XCTAssertEqual(status.label, "AI is off in this app until you choose.")
     }
 
+    func testTheQuestionWaitsForTheSidebarToClose() throws {
+        launchUnanswered("sidebar")
+        XCTAssertTrue(app.textFields["sidebar-search"].waitForExistence(timeout: 15))
+        XCTAssertFalse(allowButton.waitForExistence(timeout: 3))
+        // Beside the drawer.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 10))
+    }
+
     func testALinkPageAsksBeforeTheFirstSummary() throws {
         launchUnanswered("detail?id=l2")
         swipeConsentAway()
