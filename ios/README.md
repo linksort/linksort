@@ -257,9 +257,11 @@ from StoreKit; the app has neither of its own.
   `Transaction.updates` is read from launch, but a transaction is only sent if
   its token is the signed-in account's (`AppAccountTokens`). "Restore purchases"
   sends what the Apple Account has whatever its token, and the server decides.
-- **Ask to Buy** sends a request. The paywall says so once and buying stays
-  possible, because StoreKit never reports that a request was declined. An
-  approval arrives in `Transaction.updates`, or at the next launch.
+- **Ask to Buy** sends a request. The paywall says so, and nothing more can be
+  bought until it is closed: a second request that is also approved can become a
+  second subscription. Both end when it closes, because StoreKit never reports
+  that a request was declined. An approval arrives in `Transaction.updates`, or
+  at the next launch.
 - **Deleting the account** doesn't stop Apple's billing. If Apple will charge
   again, or a payment is unconfirmed, the app says so first and offers "Manage
   subscription".
@@ -283,9 +285,15 @@ signature. It can, but refuses to start that way with `PRODUCTION=1`:
 4. Run the scheme **Linksort Local Store** in Xcode with
    `-BaseURLOverride http://localhost:8080`, and sign up.
 
+Delete the test accounts of earlier runs first. StoreKit's local transaction IDs
+can start at 0 again, and an old account that still owns the same ID makes the
+server answer "This subscription belongs to another Linksort account".
+
 Debug > StoreKit > Manage Transactions renews, refunds and approves. The server
-learns only what the app sends it, so it never sees a renewal status: such a plan
-says "Ends on", and deleting the account doesn't warn. A real iPhone with a
+learns only what the app sends it, and an Xcode purchase comes without renewal
+information. `autoRenew` is then false, so such a plan says "Ends on", and
+deleting the account doesn't warn that Apple's billing continues. The mock shows
+"Renews on" and that warning. A real iPhone with a
 sandbox Apple Account shows the rest: Apple's own sheets, the server asking
 Apple, server notifications, and restoring after a reinstall.
 

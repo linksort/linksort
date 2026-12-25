@@ -18,9 +18,6 @@ final class PlusPurchases {
         case restoring
         /// Trying again to have a payment confirmed, after a tap.
         case confirming
-        /// Ask to Buy. Said once, on the paywall: StoreKit never reports that a
-        /// request was declined, so it must not look like a lasting state.
-        case requestSent
         case failed(String)
     }
 
@@ -62,6 +59,11 @@ final class PlusPurchases {
     private var payments: Set<UInt64> = []
     /// Refused by the server. Not sent again by themselves in this session.
     private var refused: Set<UInt64> = []
+    /// Ask to Buy, on the open paywall. Said there once: StoreKit never reports
+    /// that a request was declined, so it must not look like a lasting state.
+    /// Meanwhile nothing can be bought, since each tap would send another
+    /// request, and two that are approved can become two subscriptions.
+    private(set) var isRequestSent = false
     /// A request to buy was sent in this session. If it is approved and then
     /// refused by the server, the account must hear about it.
     @ObservationIgnored private var mayBeApproved = false
@@ -144,6 +146,7 @@ final class PlusPurchases {
         unconfirmed = []
         payments = []
         refused = []
+        isRequestSent = false
         mayBeApproved = false
         needsRefresh = false
         announcesPlus = false
@@ -217,20 +220,17 @@ final class PlusPurchases {
     // MARK: - Buying
 
     func buy() async {
-        guard let offer, !isBusy, !isUnconfirmed else { return }
+        guard let offer, !isBusy, !isUnconfirmed, !isRequestSent else { return }
         let session = self.session
         phase = .buying
         let result = await purchase(offer)
         guard session == self.session else { return }
         phase = result
-        if result == .requestSent { mayBeApproved = true }
         if needsRetry { scheduleRetry() }
     }
 
     /// The paywall opens or closes.
-    func clearRequestNote() {
-        if phase == .requestSent { phase = .idle }
-    }
+    func clearRequest() { isRequestSent = false }
 
     private func purchase(_ shown: PlusProduct) async -> Phase {
         let session = self.session
@@ -260,7 +260,10 @@ final class PlusPurchases {
         guard session == self.session else { return .idle }
         switch outcome {
         case .cancelled: return .idle
-        case .pending: return .requestSent
+        case .pending:
+            isRequestSent = true
+            mayBeApproved = true
+            return .idle
         case .unverified: return .failed(Self.unverifiedMessage)
         case let .purchased(transaction):
             let result = await deliver(transaction)
@@ -369,8 +372,10 @@ final class PlusPurchases {
         guard phase != .buying, phase != .restoring else { return }
         if hasPlus {
             phase = .idle
+            isRequestSent = false
             mayBeApproved = false
         } else if let refusal, wasWaiting {
+            isRequestSent = false
             mayBeApproved = false
             phase = .failed(refusal)
         }
