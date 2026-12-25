@@ -33,6 +33,12 @@ final class ToastCenter {
 
     func error(_ title: String, description: String? = nil) { show(title, description: description, status: .error, duration: 6) }
 
+    /// Says what failed, and why.
+    func error(_ title: String, because error: Error) {
+        if (error as? APIError) == .cancelled { return }
+        self.error(title, description: (error as? APIError)?.message ?? error.localizedDescription)
+    }
+
     func error(_ error: Error) {
         if let api = error as? APIError {
             if api == .cancelled { return }

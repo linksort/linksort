@@ -277,6 +277,37 @@ final class ChatModelTests: XCTestCase {
         XCTAssertTrue(chat.streamingResponse.isEmpty)
     }
 
+    /// The person didn't ask for the review, so there is nothing to tell them.
+    func testALinkReviewThatFailsShowsNoError() async {
+        let interrupted = #"{"textDelta":"You saved"}"# + "\n" + #"{"error":true}"# + "\n"
+        for (status, body) in [(200, interrupted), (500, #"{"message":"Oops"}"#)] {
+            let chat = makeChat()
+            var turns = 0
+            FakeProtocol.handler = { [self] req in
+                switch (req.httpMethod, req.url!.path) {
+                case ("POST", "/api/conversations/review"):
+                    var review = try! JSONSerialization.jsonObject(with: conversation()) as! [String: Any]
+                    review["newLinkCount"] = 3
+                    return (201, json(review))
+                case ("GET", "/api/conversations/c1"): return (200, conversation())
+                case ("PUT", "/api/conversations/c1/converse"):
+                    turns += 1
+                    return (status, Data(body.utf8))
+                default: return (404, Data())
+                }
+            }
+            await chat.startLinkReviewIfDue(pageContext: PageContext(route: "/"))
+            XCTAssertEqual(turns, 1, "\(status)")
+            XCTAssertTrue(chat.toasts.toasts.isEmpty, "\(status)")
+            XCTAssertNil(chat.streamingError, "\(status)")
+            XCTAssertEqual(chat.streamingStatus, .idle, "\(status)")
+            XCTAssertTrue(chat.streamingResponse.isEmpty, "\(status)")
+            XCTAssertEqual(chat.activeConversationId, "c1", "\(status)")
+            XCTAssertTrue(chat.messages.isEmpty, "\(status)")
+            XCTAssertEqual(chat.draft, "", "\(status)")
+        }
+    }
+
     func testAFailedMessageDoesNotReplaceWhatWasTypedSince() async {
         let chat = await sendAndFail(typing: "Never mind", savedAfterwards: ["Tidy my links"])
         XCTAssertEqual(chat.draft, "Never mind")

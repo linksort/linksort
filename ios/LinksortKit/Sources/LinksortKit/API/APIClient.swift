@@ -33,6 +33,9 @@ public final class Locked<Value>: @unchecked Sendable {
 /// Every authenticated request carries `Authorization: Bearer <token>`, which makes
 /// the server skip CSRF checks. A `401` on any request invokes `onUnauthorized`
 /// (used by the app to clear the Keychain and return to sign-in).
+///
+/// An answer that arrives after its session ended is dropped, whatever it says:
+/// the request throws `APIError.cancelled`.
 public final class APIClient: Sendable {
     public let baseURL: URL
     public let session: URLSession
@@ -75,20 +78,22 @@ public final class APIClient: Sendable {
         knownAIConsent.set(consent)
     }
 
-    /// Tells the handlers about a failed response, unless a different token has
-    /// been stored since: a late answer to the previous session's request says
-    /// nothing about the new one.
+    /// Whether the token that `request` was sent with is no longer the stored
+    /// one: the person has signed out since, or someone else has signed in. The
+    /// answer is about the old account and must not reach the app.
+    private static func hasSessionEnded(for request: URLRequest, tokenProvider: TokenProviding) -> Bool {
+        guard let sent = request.value(forHTTPHeaderField: "Authorization") else { return false }
+        return sent != "Bearer \(tokenProvider.currentToken() ?? "")"
+    }
+
+    /// Tells the handlers about a failed response.
     private static func report(
         _ error: APIError,
-        for request: URLRequest,
-        tokenProvider: TokenProviding,
         unauthorized: Locked<(@Sendable () -> Void)?>,
         upgradeRequired: Locked<(@Sendable () -> Void)?>,
         aiConsentDeclined: Locked<(@Sendable (AIConsent?) -> Void)?>,
         knownAIConsent: AIConsent?
     ) {
-        if let token = tokenProvider.currentToken(), !token.isEmpty,
-           request.value(forHTTPHeaderField: "Authorization") != "Bearer \(token)" { return }
         switch error {
         case .unauthorized: unauthorized.get()?()
         case .upgradeRequired: upgradeRequired.get()?()
@@ -164,13 +169,16 @@ public final class APIClient: Sendable {
     /// transport and HTTP errors to `APIError`.
     @discardableResult
     public func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try await perform(request, reportingFailures: true)
+        try await perform(request, isForStoredSession: true)
     }
 
-    /// `reportingFailures: false` keeps a failure away from the handlers, for
-    /// a request that is not made on behalf of the stored session.
-    private func perform(_ request: URLRequest, reportingFailures: Bool) async throws -> (Data, HTTPURLResponse) {
+    /// `isForStoredSession: false` is for a request made with another token
+    /// than the stored one. Its failures don't reach the handlers.
+    private func perform(_ request: URLRequest, isForStoredSession: Bool) async throws -> (Data, HTTPURLResponse) {
         let knownAIConsent = self.knownAIConsent.get()
+        func hasSessionEnded() -> Bool {
+            isForStoredSession && APIClient.hasSessionEnded(for: request, tokenProvider: tokenProvider)
+        }
         let data: Data
         let response: URLResponse
         do {
@@ -180,15 +188,17 @@ public final class APIClient: Sendable {
         } catch is CancellationError {
             throw APIError.cancelled
         } catch {
+            if hasSessionEnded() { throw APIError.cancelled }
             throw APIError.network(error.localizedDescription)
         }
+        if hasSessionEnded() { throw APIError.cancelled }
         guard let http = response as? HTTPURLResponse else {
             throw APIError.unknown("Invalid response")
         }
         if http.statusCode >= 400 {
             let err = APIError.from(status: http.statusCode, data: data)
-            if reportingFailures {
-                APIClient.report(err, for: request, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler, aiConsentDeclined: aiConsentDeclinedHandler, knownAIConsent: knownAIConsent)
+            if isForStoredSession {
+                APIClient.report(err, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler, aiConsentDeclined: aiConsentDeclinedHandler, knownAIConsent: knownAIConsent)
             }
             throw err
         }
@@ -269,7 +279,7 @@ public final class APIClient: Sendable {
     /// `onUnauthorized`.
     public func getUser(token: String) async throws -> User {
         let req = makeRequest(.GET, "/api/users", token: token)
-        let (data, _) = try await perform(req, reportingFailures: false)
+        let (data, _) = try await perform(req, isForStoredSession: false)
         return try decode(UserEnvelope.self, from: data).user
     }
 
@@ -433,12 +443,13 @@ public final class APIClient: Sendable {
             let task = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: req)
+                    if APIClient.hasSessionEnded(for: req, tokenProvider: tokenProvider) { throw APIError.cancelled }
                     guard let http = response as? HTTPURLResponse else { throw APIError.unknown("Invalid response") }
                     if http.statusCode >= 400 {
                         var data = Data()
                         for try await b in bytes { data.append(b) }
                         let err = APIError.from(status: http.statusCode, data: data)
-                        APIClient.report(err, for: req, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler, aiConsentDeclined: aiConsentDeclinedHandler, knownAIConsent: knownAIConsent)
+                        APIClient.report(err, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler, aiConsentDeclined: aiConsentDeclinedHandler, knownAIConsent: knownAIConsent)
                         throw err
                     }
                     var buffer = NDJSONLineBuffer()
@@ -473,7 +484,8 @@ public final class APIClient: Sendable {
                 } catch let apiError as APIError {
                     continuation.finish(throwing: apiError)
                 } catch {
-                    continuation.finish(throwing: APIError.network(error.localizedDescription))
+                    let hasEnded = APIClient.hasSessionEnded(for: req, tokenProvider: tokenProvider)
+                    continuation.finish(throwing: hasEnded ? APIError.cancelled : APIError.network(error.localizedDescription))
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

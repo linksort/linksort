@@ -91,6 +91,7 @@ private struct ProfileSection: View {
         Task {
             do {
                 try await store.updateUser(UpdateUserRequest(email: email.trimmingCharacters(in: .whitespaces), firstName: firstName.trimmingCharacters(in: .whitespaces), lastName: lastName.trimmingCharacters(in: .whitespaces)))
+            } catch APIError.cancelled {
             } catch let e as APIError {
                 error = e
                 store.toasts.error("Whoops. That didn't work.")
@@ -232,7 +233,7 @@ private struct ImportPocketSection: View {
                 store.invalidateAllLinks()
                 _ = try? await store.refreshUser()
             } catch {
-                store.toasts.error("Import failed", description: (error as? APIError)?.message ?? error.localizedDescription)
+                store.toasts.error("Import failed", because: error)
             }
         }
     }

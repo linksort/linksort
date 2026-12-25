@@ -27,6 +27,12 @@ final class AppStateTests: XCTestCase {
             return recorded.filter { $0.httpMethod == method && $0.url?.path == path }.count
         }
 
+        /// `route` is a method and a path, such as "GET /api/users".
+        static func count(_ route: String) -> Int {
+            let parts = route.split(separator: " ")
+            return count(String(parts[0]), String(parts[1]))
+        }
+
         static func last(_ method: String, _ path: String) -> URLRequest? {
             lock.lock(); defer { lock.unlock() }
             return recorded.last { $0.httpMethod == method && $0.url?.path == path }
@@ -79,7 +85,7 @@ final class AppStateTests: XCTestCase {
 
     /// A user as the server sends it, with every feature or none depending on
     /// the plan. `plan: nil` leaves both fields out.
-    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true, answeredAt: String = "2026-01-02T03:04:05Z", seenTour: Bool = true) -> Data {
+    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true, answeredAt: String = "2026-01-02T03:04:05Z", seenTour: Bool = true, fields: [String: Any] = [:]) -> Data {
         var u: [String: Any] = ["id": id, "email": "\(id)@example.com", "firstName": "Sam", "token": token, "hasSeenWelcomeTour": seenTour]
         if let plan {
             let has = plan != "free"
@@ -87,6 +93,7 @@ final class AppStateTests: XCTestCase {
             u["features"] = ["assistant": has, "autoTags": has, "summaries": has]
         }
         if let aiAllowed { u["aiConsent"] = ["allowed": aiAllowed, "answeredAt": answeredAt] as [String: Any] }
+        u.merge(fields) { $1 }
         return json(["user": u])
     }
 
@@ -373,12 +380,12 @@ final class AppStateTests: XCTestCase {
             }
         }
         FakeProtocol.delay = { [self] req in route(req) == "GET /api/users" ? 0.6 : 0 }
-        let late = Task { @MainActor () -> Bool in
+        let late = Task { @MainActor () -> APIError? in
             do {
                 _ = try await app.store.refreshUser()
-                return false
+                return nil
             } catch {
-                return (error as? APIError) == .unauthorized
+                return error as? APIError
             }
         }
         await waitUntil("the old session's request is sent") { FakeProtocol.count("GET", "/api/users") == 1 }
@@ -387,12 +394,147 @@ final class AppStateTests: XCTestCase {
         try await app.signIn(email: "other@example.com", password: "secret1")
         XCTAssertEqual(keychain.getToken(), "token-other")
 
-        let was401 = await late.value
-        XCTAssertTrue(was401)
+        let error = await late.value
+        XCTAssertEqual(error, .cancelled, "the answer is dropped")
         await settle()
         XCTAssertEqual(app.session, .signedIn)
         XCTAssertEqual(keychain.getToken(), "token-other")
         XCTAssertNil(app.signedOutReason)
+    }
+
+    /// Sends requests that are answered with `outcome` only once their session
+    /// is over, and checks that nothing of the answers is left in the app.
+    private func answerLate(_ outcome: (Int, Data)?, _ what: String, afterSigningInAs next: String?) async throws {
+        let (app, keychain) = await signedInApp()
+        FakeProtocol.reset()
+        let stamp = "2024-09-04T18:21:07Z"
+        let link: [String: Any] = ["id": "a1", "url": "https://example.com/a1", "title": "A's link"]
+        let conversation: [String: Any] = ["id": "c1", "createdAt": stamp, "updatedAt": stamp, "length": 0, "messages": [[String: Any]]()]
+        let answers = [
+            "GET /api/users": user(),
+            "POST /api/folders": user(),
+            "GET /api/links": json(["links": [link]]),
+            "POST /api/conversations": json(["conversation": conversation]),
+            "POST /api/conversations/review": json(["conversation": conversation, "newLinkCount": 3] as [String: Any]),
+        ]
+        FakeProtocol.handler = { [self] req in
+            let route = self.route(req)
+            if route == "POST /api/users/sessions" { return (201, user(next ?? "", token: "token-other")) }
+            guard let body = answers[route] else { return (204, Data()) }
+            guard let outcome else { return nil }
+            return outcome.0 == 200 ? (200, body) : outcome
+        }
+        FakeProtocol.delay = { [self] req in answers[route(req)] == nil ? 0 : 0.6 }
+        let late = [
+            Task { @MainActor in _ = try? await app.store.refreshUser() },
+            Task { @MainActor in _ = try? await app.store.createFolder(name: "Late") },
+            Task { @MainActor in await app.store.fetchLinks(LinkQuery()) },
+            Task { @MainActor in _ = await app.chat.createConversation() },
+            Task { @MainActor in await app.chat.startLinkReviewIfDue(pageContext: PageContext(route: "/", query: [:])) },
+        ]
+        await waitUntil("the requests are sent") { answers.keys.allSatisfy { sent in FakeProtocol.count(sent) == 1 } }
+
+        app.signOut()
+        if next != nil { try await app.signIn(email: "other@example.com", password: "secret1") }
+        let toasts = app.toasts.toasts
+        for task in late { await task.value }
+        await settle()
+
+        XCTAssertEqual(app.session, next == nil ? .signedOut : .signedIn, what)
+        XCTAssertEqual(keychain.getToken(), next == nil ? nil : "token-other", what)
+        XCTAssertNil(app.signedOutReason, what)
+        XCTAssertEqual(app.store.user?.id, next, what)
+        XCTAssertFalse(AIConsentRecord().allowsAI(token: "token-plus"), what)
+        XCTAssertNil(app.store.links(for: LinkQuery()), what)
+        XCTAssertNil(app.store.status(for: LinkQuery()).error, what)
+        XCTAssertTrue(app.chat.conversations.isEmpty, what)
+        XCTAssertNil(app.chat.activeConversationId, what)
+        XCTAssertFalse(app.chat.isPlusPromptShown, what)
+        XCTAssertEqual(app.toasts.toasts, toasts, what)
+    }
+
+    private var lateOutcomes: [(what: String, answer: (Int, Data)?)] {
+        [("success", (200, Data())), ("402", (402, upgradeBody)), ("500", (500, Data())), ("no connection", nil)]
+    }
+
+    func testLateAnswersDoNotReachTheNextAccount() async throws {
+        for outcome in lateOutcomes {
+            try await answerLate(outcome.answer, outcome.what, afterSigningInAs: "u9")
+        }
+    }
+
+    func testLateAnswersAfterSigningOutAreDropped() async throws {
+        for outcome in lateOutcomes {
+            try await answerLate(outcome.answer, outcome.what, afterSigningInAs: nil)
+        }
+    }
+
+    /// Signing out cancels a reply on its way, and the chat it was for doesn't
+    /// come back.
+    func testSigningOutDuringAReplyLeavesNoChat() async throws {
+        let (app, _) = await signedInApp()
+        FakeProtocol.reset()
+        let stamp = "2024-09-04T18:21:07Z"
+        let conversation: [String: Any] = ["id": "c1", "createdAt": stamp, "updatedAt": stamp, "length": 0, "messages": [[String: Any]]()]
+        FakeProtocol.handler = { [self] req in
+            switch route(req) {
+            case "POST /api/conversations": return (201, json(["conversation": conversation]))
+            case "PUT /api/conversations/c1/converse": return (200, Data(#"{"textDelta":"Hello"}"#.utf8))
+            default: return (204, Data())
+            }
+        }
+        FakeProtocol.delay = { [self] req in route(req) == "PUT /api/conversations/c1/converse" ? 0.3 : 0 }
+        app.chat.send("Tidy my links", pageContext: PageContext(route: "/", query: [:]))
+        await waitUntil("the message is on its way") { FakeProtocol.count("PUT /api/conversations/c1/converse") == 1 }
+        app.signOut()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(app.chat.streamingStatus, .idle)
+        XCTAssertTrue(app.chat.conversationDetails.isEmpty)
+    }
+
+    // MARK: - Late answers within one session
+
+    /// Every answer has the whole user. One that was read before a change must
+    /// not undo it by arriving later.
+    func testALateRefreshDoesNotUndoAChange() async throws {
+        let before: [String: Any] = ["updatedAt": "2026-01-02T03:04:05.123Z"]
+        let after: [String: Any] = [
+            "updatedAt": "2026-01-02T03:05:00.123456789Z",
+            "firstName": "Alex",
+            "folderTree": ["id": "root", "name": "root", "children": [["id": "f1", "name": "Recipes"]]] as [String: Any],
+            "userTags": ["soup": 1],
+        ]
+        let changes: [(what: String, make: @MainActor (Store) async throws -> Void)] = [
+            ("folder", { try await $0.createFolder(name: "Recipes") }),
+            ("tag", { _ = try await $0.updateLink(id: "l1", UpdateLinkRequest(userTags: ["soup"])) }),
+            ("profile", { try await $0.updateUser(UpdateUserRequest(firstName: "Alex")) }),
+        ]
+        for change in changes {
+            let (app, _) = makeApp(token: "token-plus")
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] _ in (200, user(fields: before)) }
+            await app.bootstrap()
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] req in
+                switch route(req) {
+                case "GET /api/users": return (200, user(fields: before))
+                case "PATCH /api/links/l1":
+                    var body = try! JSONSerialization.jsonObject(with: user(fields: after)) as! [String: Any]
+                    body["link"] = ["id": "l1", "url": "https://example.com/l1", "title": "One"]
+                    return (200, json(body))
+                default: return (200, user(fields: after))
+                }
+            }
+            FakeProtocol.delay = { [self] req in route(req) == "GET /api/users" ? 0.6 : 0 }
+            let late = Task { @MainActor in try await app.store.refreshUser() }
+            await waitUntil("the refresh is sent") { FakeProtocol.count("GET", "/api/users") == 1 }
+            try await change.make(app.store)
+            let stale = try await late.value
+            XCTAssertEqual(stale.firstName, "Sam", "the refresh was late: \(change.what)")
+            XCTAssertEqual(app.store.user?.firstName, "Alex", change.what)
+            XCTAssertEqual(app.store.user?.folderTree.children.map(\.name), ["Recipes"], change.what)
+            XCTAssertEqual(app.store.user?.userTags, ["soup": 1], change.what)
+        }
     }
 
     // MARK: - 402 upgrade_required

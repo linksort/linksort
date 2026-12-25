@@ -344,6 +344,13 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
   (`CSRFScraper`). A new account is signed in with the token in the response, and
   the welcome tour opens.
 - A `401` anywhere clears the token and returns to sign-in.
+- **Late answers.** `APIClient` compares the token a request was sent with to the
+  stored one when the answer arrives. If they differ, the session has ended and
+  the request throws `APIError.cancelled`, whatever the answer was. Callers don't
+  check the account themselves, and must not show `.cancelled` as an error.
+  Within one session `User.keepingNewest(from:)` keeps the user with the latest
+  `updatedAt`, so a slow refresh can't undo a change to a folder, a tag or the
+  profile.
 - **One session for the app and both extensions.** The shared Keychain item is
   the only place a token lives; `KeychainManager` never caches it in memory,
   because the Share Extension and the Safari extension's native host are
@@ -377,7 +384,8 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
   flag resets when the app goes to the background). A `201` makes the returned
   `link_review` conversation active and sends `{"trigger":"link_review"}`; the
   hidden `link_review_trigger` user message is filtered out of the UI. A `204`
-  is a no-op. The server-side 3-links / 4-hours gate lives in the backend.
+  is a no-op. The server-side 3-links / 4-hours gate lives in the backend. A
+  review that fails or is interrupted shows no error, since nobody asked for it.
 - **Clickable choice prompts.** `Choices.split` (port of `utils/choices.js`)
   strips a trailing ```` ```choices ```` block — including a partial one while
   streaming — and `ChoiceButtons` renders the options under the latest
