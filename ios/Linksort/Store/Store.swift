@@ -51,6 +51,9 @@ final class Store {
 
     private var inflightLists: [LinkQuery: Task<Void, Never>] = [:]
     private var inflightDetails: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var userRefreshes = 0
+    /// The newest refresh whose answer has been used.
+    @ObservationIgnored private var lastUserRefresh = 0
 
     init(api: APIClient, toasts: ToastCenter, consentRecord: AIConsentRecord = AIConsentRecord()) {
         self.consentRecord = consentRecord
@@ -85,9 +88,15 @@ final class Store {
 
     // MARK: - User
 
+    /// Several refreshes can be on their way at once. One that is answered
+    /// after a newer one, or after the account was cleared, changes nothing.
     @discardableResult
     func refreshUser() async throws -> User {
+        userRefreshes += 1
+        let refresh = userRefreshes
         let u = try await api.getUser()
+        guard refresh > lastUserRefresh else { return u }
+        lastUserRefresh = refresh
         user = u
         return u
     }
@@ -392,6 +401,7 @@ final class Store {
     // MARK: - Reset
 
     func clear() {
+        lastUserRefresh = userRefreshes
         user = nil
         linkLists = [:]
         listStatus = [:]

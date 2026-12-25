@@ -18,6 +18,8 @@ final class BillingServer: URLProtocol, @unchecked Sendable {
         var acceptingGivesPlus = true
         /// Seconds before a transaction is answered.
         var transactionDelay: TimeInterval = 0
+        /// Seconds before the user is answered, as it was when asked for.
+        var userDelay: TimeInterval = 0
         var productID = "com.linksort.plus.yearly"
         var tokens = ["token-a": "a", "token-b": "b"]
         /// Every request in order.
@@ -68,19 +70,20 @@ final class BillingServer: URLProtocol, @unchecked Sendable {
                 return (200, ["user": [
                     "id": owner, "email": "\(owner)@example.com", "firstName": "Sam", "token": "token-\(owner)", "hasSeenWelcomeTour": true,
                     "features": ["assistant": has, "autoTags": has, "summaries": has], "billing": state.billing,
-                ] as [String: Any]], 0)
+                ] as [String: Any]], state.userDelay)
             default:
                 return (404, ["message": "Not found"], 0)
             }
         }
-        let deliver = { [self] in
+        let data = status == 204 ? Data() : try! JSONSerialization.data(withJSONObject: answer)
+        let deliver: @Sendable () -> Void = { [self] in
             guard status != 0 else {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: status == 204 ? Data() : try! JSONSerialization.data(withJSONObject: answer))
+            client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         }
         if delay > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: deliver) } else { deliver() }

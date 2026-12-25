@@ -351,6 +351,53 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
     }
 
+    /// The app returns from Apple's sheet and asks for the user before the
+    /// server has the transaction. That answer comes last.
+    func testALateRefreshDoesNotTakePlusBack() async throws {
+        let app = await launchWithOffer()
+        BillingServer.set { $0.userDelay = 0.6 }
+        let asked = BillingServer.count("/api/users")
+        let late = Task { @MainActor in try await app.store.refreshUser() }
+        await eventually("the refresh is on its way") { BillingServer.count("/api/users") == asked + 1 }
+        BillingServer.set { $0.userDelay = 0 }
+        await app.purchases.buy()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        let stale = try await late.value
+        XCTAssertFalse(stale.hasPlus, "the refresh was late")
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+    }
+
+    /// The other way around: Plus has ended.
+    func testALateRefreshDoesNotBringPlusBack() async throws {
+        BillingServer.set { $0.hasPlus = true; $0.userDelay = 0 }
+        let app = await launch()
+        BillingServer.set { $0.userDelay = 0.6 }
+        let asked = BillingServer.count("/api/users")
+        let late = Task { @MainActor in try await app.store.refreshUser() }
+        await eventually("the refresh is on its way") { BillingServer.count("/api/users") == asked + 1 }
+        BillingServer.set { $0.userDelay = 0; $0.hasPlus = false }
+        await app.refreshOnForeground()
+        let stale = try await late.value
+        XCTAssertTrue(stale.hasPlus, "the refresh was late")
+        XCTAssertEqual(app.store.user?.hasPlus, false)
+    }
+
+    /// An old transaction is accepted and changes nothing. The refresh after
+    /// it is still on its way when the purchase is accepted.
+    func testAPurchaseIsNotMissedByAnEarlierRefresh() async {
+        let app = await launchWithOffer()
+        BillingServer.set { $0.acceptingGivesPlus = false; $0.userDelay = 0.6 }
+        let asked = BillingServer.count("/api/users")
+        appStore.deliver(for: BillingServer.tokenA)
+        await eventually("the first refresh is on its way") { BillingServer.count("/api/users") == asked + 1 }
+        BillingServer.set { $0.acceptingGivesPlus = true; $0.transactionDelay = 0.3 }
+        await app.purchases.buy()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
+    }
+
     // MARK: - Restoring
 
     func testRestoring() async {

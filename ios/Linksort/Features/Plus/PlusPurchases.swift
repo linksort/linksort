@@ -58,6 +58,9 @@ final class PlusPurchases {
     private var refused: Set<UInt64> = []
     /// Accepted, but the user hasn't been loaded since.
     private var needsRefresh = false
+    /// How many transactions were accepted. A refresh that began before the
+    /// last of them may not show it.
+    @ObservationIgnored private var acceptedCount = 0
     /// An accepted transaction was sent while the account had no Plus. The
     /// refresh on return to the app may show Plus before the answer is here.
     @ObservationIgnored private var announcesPlus = false
@@ -366,6 +369,7 @@ final class PlusPurchases {
             unconfirmed.remove(transaction.id)
             refused.remove(transaction.id)
             needsRefresh = true
+            acceptedCount += 1
             if !hadPlus { announcesPlus = true }
             return .accepted
         } catch {
@@ -387,7 +391,8 @@ final class PlusPurchases {
 
     private func refreshUser() async {
         let session = self.session
-        guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh else { return }
+        let accepted = acceptedCount
+        guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh, accepted == acceptedCount else { return }
         needsRefresh = false
         if announcesPlus, hasPlus { toasts.success("You have Linksort Plus") }
         announcesPlus = false

@@ -29,9 +29,11 @@ typecheck ShareExtension "$ROOT/ShareExtension"
 typecheck SafariExtension "$ROOT/SafariExtension"
 
 XCTEST_FW=$XCODE/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks
+# StoreKitTest is here since Xcode 27.
+SDK_FW=$SDK/Developer/Library/Frameworks
 XCTEST_LIB=$XCODE/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib
 echo "== LinksortTests"
-find "$ROOT/LinksortTests" "$ROOT/Linksort" -name '*.swift' -print0 | xargs -0 "$TC/swiftc" "${COMMON[@]}" -typecheck -module-name Linksort -I "$OUT" -F "$XCTEST_FW" -I "$XCTEST_LIB" -enable-testing
+find "$ROOT/LinksortTests" "$ROOT/Linksort" -name '*.swift' -print0 | xargs -0 "$TC/swiftc" "${COMMON[@]}" -typecheck -module-name Linksort -I "$OUT" -F "$XCTEST_FW" -F "$SDK_FW" -I "$XCTEST_LIB" -enable-testing
 echo "== LinksortUITests"
-find "$ROOT/LinksortUITests" -name '*.swift' -print0 | xargs -0 "$TC/swiftc" "${COMMON[@]}" -typecheck -module-name LinksortUITests -F "$XCTEST_FW" -I "$XCTEST_LIB"
+find "$ROOT/LinksortUITests" -name '*.swift' -print0 | xargs -0 "$TC/swiftc" "${COMMON[@]}" -typecheck -module-name LinksortUITests -F "$XCTEST_FW" -F "$SDK_FW" -I "$XCTEST_LIB"
 echo "OK"
