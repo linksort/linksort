@@ -82,6 +82,14 @@ final class FakeAppStore: AppStoreClient {
         sendUpdate.yield(addUnfinished(for: accountToken))
     }
 
+    /// StoreKit reports a transaction again, newly signed, when it has expired
+    /// or was renewed.
+    func reportAgain(_ id: UInt64, for accountToken: UUID?) {
+        sendUpdate.yield(StoreTransaction(id: id, accountToken: accountToken, signed: "signed-\(id)-again") { [weak self] in
+            await self?.finish(id)
+        })
+    }
+
     @discardableResult
     func addUnfinished(for accountToken: UUID?) -> StoreTransaction {
         let transaction = makeTransaction(for: accountToken)

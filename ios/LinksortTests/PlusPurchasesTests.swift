@@ -398,6 +398,57 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
     }
 
+    // MARK: - Reported again
+
+    /// StoreKit reports the original purchase again when it has expired. It is
+    /// sent again, and nothing is said about it.
+    func testAChangedTransactionIsSentAgainQuietly() async {
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        BillingServer.set { $0.hasPlus = false; $0.acceptingGivesPlus = false }
+        appStore.reportAgain(1, for: BillingServer.tokenA)
+        await eventually("the account has lost Plus") { app.store.user?.hasPlus == false }
+        XCTAssertEqual(BillingServer.sent, ["signed-1", "signed-1-again"])
+        XCTAssertEqual(appStore.finished, [1, 1])
+        await settle()
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.toasts.toasts.count, 1, "only about the purchase")
+    }
+
+    /// The second report is on its way before the app shows Plus, and is
+    /// accepted after.
+    func testPlusIsAnnouncedOnce() async {
+        let app = await launchWithOffer()
+        BillingServer.set { $0.userDelay = 0.3 }
+        let asked = BillingServer.count("/api/users")
+        let buying = Task { await app.purchases.buy() }
+        await eventually("the user is asked for") { BillingServer.count("/api/users") == asked + 1 }
+        BillingServer.set { $0.transactionDelay = 0.6 }
+        appStore.reportAgain(1, for: BillingServer.tokenA)
+        await buying.value
+        XCTAssertEqual(BillingServer.sent, ["signed-1", "signed-1-again"])
+        XCTAssertEqual(app.toasts.toasts.count, 1)
+        await eventually("the user is asked for again") { BillingServer.count("/api/users") == asked + 2 }
+        await eventually("that is answered") { !app.purchases.isUnconfirmed }
+        await settle()
+        XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
+    }
+
+    /// Refused, and then changed: the server is asked once more.
+    func testARefusedTransactionIsSentAgainWhenItChanges() async {
+        BillingServer.set { $0.transactionStatus = 409 }
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.finished, [])
+        BillingServer.set { $0.transactionStatus = 204 }
+        appStore.reportAgain(1, for: BillingServer.tokenA)
+        await eventually("the account has Plus") { app.store.user?.hasPlus == true }
+        XCTAssertEqual(BillingServer.sent, ["signed-1", "signed-1-again"])
+        XCTAssertEqual(appStore.finished, [1])
+        await eventually("nothing is wrong anymore") { app.purchases.phase == .idle }
+    }
+
     // MARK: - Restoring
 
     func testRestoring() async {
