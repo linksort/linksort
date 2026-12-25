@@ -378,7 +378,7 @@ and returns the updated user with `aiConsent.allowed` and the server's
 
 ### Automatic Link Reviews
 
-When a user returns to the app **with the AI chat pane visible** (the desktop chat column: a viewport of at least 1536px with the panel toggled on), the frontend calls `POST /api/conversations/review`. If the chat pane is hidden or the viewport is too narrow, no request is made and nothing is consumed — the review simply happens on a later visit when the pane is visible.
+The first time the AI chat **is on screen** after a page load, the frontend calls `POST /api/conversations/review`. With a viewport of at least 1536px that is when the chat column is toggled on, usually on load; on smaller screens it is when the user opens the chat drawer. Until then no request is made and nothing is consumed.
 
 If the user has at least **3** links created since their last review and at least **4 hours** have passed since it (constants in `controller/conversation.go`), the server creates a `link_review` conversation, stamps `User.LastLinkReviewAt` (server-managed; not settable via `PATCH /api/users`), and responds `201`; otherwise it responds `204` and nothing happens. The frontend then issues `PUT /api/conversations/{id}/converse` with `{"trigger": "link_review"}` (no message), which builds a hidden synthetic user message (`kind: "link_review_trigger"`) containing the new links as compact JSON (capped at the **40** most recent) and streams the assistant's review: a summary of what was saved, detected clusters, and folder-organization proposals that the user confirms before anything changes.
 

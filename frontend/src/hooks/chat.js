@@ -21,6 +21,7 @@ import {
 import { useLocalStorage } from "./localStorage";
 import { useUser } from "./auth";
 import useQueryString from "./queryString";
+import { useMatchMedia } from "./utils";
 
 // The chat side panel column is only shown at the 2xl breakpoint and up (see
 // AppLayout's grid). Below that, chat lives in a drawer.
@@ -650,33 +651,30 @@ export function ChatProvider({ children }) {
   const queryClient = useQueryClient();
   const [isChatVisible, setIsChatVisible] = useLocalStorage("isChatVisible", true);
   const chatDrawer = useDisclosure();
+  const hasChatColumn = useMatchMedia(DESKTOP_CHAT_MEDIA_QUERY);
+  const isChatOnScreen = hasChatColumn ? isChatVisible : chatDrawer.isOpen;
 
   // Keep the latest chat actions/state available to the one-shot effect
   // without retriggering it.
   const chatRef = useRef(chat);
   chatRef.current = chat;
-  const isChatVisibleRef = useRef(isChatVisible);
-  isChatVisibleRef.current = isChatVisible;
 
   const userId = user?.id;
   const canUseAssistant =
     hasFeature(user, "assistant") && !isAIConsentDeclined(user);
 
-  // On authenticated app load, ask the server whether a link review is due.
-  // The review is only started when the chat pane is actually on screen (the
-  // desktop chat column, i.e. a 2xl viewport with the panel toggled on);
-  // otherwise the user would never see the output. Skipping does not consume
-  // the server-side stamp, so the review simply happens on a later visit when
-  // the pane is visible.
+  // The first time the chat is on screen after a page load, ask the server
+  // whether a link review is due. That is on load when the desktop column is
+  // showing, or when the user opens the drawer or turns the column on. Until
+  // then the user would never see the output, so no request is made and the
+  // server-side stamp is not consumed.
   useEffect(() => {
-    if (!userId || !canUseAssistant || hasAttemptedReviewThisLoad) {
-      return;
-    }
-
-    const isPaneVisible =
-      window.matchMedia(DESKTOP_CHAT_MEDIA_QUERY).matches &&
-      isChatVisibleRef.current;
-    if (!isPaneVisible) {
+    if (
+      !userId ||
+      !canUseAssistant ||
+      !isChatOnScreen ||
+      hasAttemptedReviewThisLoad
+    ) {
       return;
     }
 
@@ -716,7 +714,7 @@ export function ChatProvider({ children }) {
         }
       }
     })();
-  }, [userId, canUseAssistant, queryClient]);
+  }, [userId, canUseAssistant, isChatOnScreen, queryClient]);
 
   const value = useMemo(
     () => ({
