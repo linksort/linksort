@@ -20,11 +20,11 @@ final class LinksortUITests: XCTestCase {
         add(shot)
     }
 
-    private func signIn() {
+    private func signIn(email address: String = "test@example.com") {
         let email = app.textFields["signin-email"]
         XCTAssertTrue(email.waitForExistence(timeout: 10))
         email.tap()
-        email.typeText("test@example.com")
+        email.typeText(address)
         let password = app.secureTextFields["signin-password"]
         password.tap()
         password.typeText("secret1")
@@ -109,6 +109,93 @@ final class LinksortUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["This email has already been registered."].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts.matching(identifier: "field-error").count, 1)
         attach("sign-up-email-taken")
+    }
+
+    // The mock server doesn't answer "silent@example.com" and has no
+    // connection for "offline@example.com".
+
+    func testNothingLeavesTheSignUpFormWhileItIsSending() throws {
+        signUp(firstName: "Ada", email: "silent@example.com", password: "secret1")
+        assertDisabled("signup-submit", "Sign in", "Already have an account? Sign in.")
+        attach("sign-up-sending")
+    }
+
+    func testNothingLeavesTheSignInFormWhileItIsSending() throws {
+        app.launch()
+        signIn(email: "silent@example.com")
+        assertDisabled("signin-submit", "Sign up", "I forgot my password.", "Don't have an account? Sign up.", "Sign in with linksort.com")
+        attach("sign-in-sending")
+    }
+
+    private func assertDisabled(_ buttons: String..., file: StaticString = #filePath, line: UInt = #line) {
+        for name in buttons {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5), name, file: file, line: line)
+            let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed, "\(name) is still active", file: file, line: line)
+        }
+    }
+
+    func testAConnectionErrorIsNotShownAsAnEmailError() throws {
+        signUp(firstName: "Ada", email: "offline@example.com", password: "secret1")
+        XCTAssertTrue(app.staticTexts["form-error"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["field-error"].exists)
+        attach("sign-up-offline")
+
+        // The form is usable again, and so is the way out of it.
+        XCTAssertTrue(app.buttons["signup-submit"].isEnabled)
+        app.buttons["Sign in"].firstMatch.tap()
+        signIn(email: "offline@example.com")
+        XCTAssertTrue(app.staticTexts["form-error"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["field-error"].exists)
+        attach("sign-in-offline")
+
+        app.buttons["I forgot my password."].tap()
+        XCTAssertTrue(app.staticTexts["Forgot password"].waitForExistence(timeout: 10))
+        let email = app.textFields.firstMatch
+        email.tap()
+        email.typeText("offline@example.com\n")
+        XCTAssertTrue(app.staticTexts["form-error"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["field-error"].exists)
+        attach("forgot-password-offline")
+    }
+
+    func testTheSignUpFormDoesNotShowBehindTheClock() throws {
+        app.launch()
+        let link = app.buttons["Don't have an account? Sign up."]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        let heading = app.staticTexts["Sign up"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        // The page starts right below the status bar with its 64-point header.
+        // Look at the lowest points of the status bar, below the clock.
+        let statusBarBottom = app.buttons["Sign in"].firstMatch.frame.midY - 32
+        let strip = CGRect(x: heading.frame.minX, y: statusBarBottom - 8, width: heading.frame.width, height: 6)
+
+        // Scroll the heading there. The first few points of a drag don't scroll.
+        let start = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: strip.midY - heading.frame.midY - 5))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+        attach("sign-up-scrolled")
+        XCTAssertLessThan(abs(heading.frame.midY - strip.midY), 8, "the heading is behind the status bar")
+        XCTAssertGreaterThan(darkestPixel(in: strip), 240, "the heading shows behind the clock")
+    }
+
+    /// The lowest colour value (0 to 255) in part of the screen.
+    private func darkestPixel(in rect: CGRect) -> UInt8 {
+        let image = app.screenshot().image
+        let width = Int(rect.width), height = Int(rect.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return 0 }
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(context)
+        image.draw(in: CGRect(origin: CGPoint(x: -rect.minX, y: -rect.minY), size: app.windows.firstMatch.frame.size))
+        UIGraphicsPopContext()
+        return bytes.min() ?? 0
     }
 
     func testLinkReviewShowsChoiceButtonsAndTapSendsReply() throws {

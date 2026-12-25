@@ -125,6 +125,22 @@ struct FormField<Content: View>: View {
     }
 }
 
+/// An error about the form as a whole, for above its submit button.
+struct FormError: View {
+    let text: String?
+
+    var body: some View {
+        if let text, !text.isEmpty {
+            Text(text)
+                .font(.lsSm)
+                .foregroundStyle(Theme.Colors.red800)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("form-error")
+                .padding(.bottom, 16)
+        }
+    }
+}
+
 /// Chakra `Switch`.
 struct LSSwitch: View {
     @Binding var isOn: Bool
