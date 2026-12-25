@@ -85,6 +85,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     public var features: UserFeatures
     /// The answer about AI, or `nil` until there is one.
     public var aiConsent: AIConsent?
+    /// What the account pays, for describing the plan only.
+    public var billing: Billing?
 
     public init(
         id: String,
@@ -101,7 +103,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         lastLinkReviewAt: Date? = nil,
         plan: String = User.plusPlan,
         features: UserFeatures = .all,
-        aiConsent: AIConsent? = nil
+        aiConsent: AIConsent? = nil,
+        billing: Billing? = nil
     ) {
         self.id = id
         self.email = email
@@ -118,12 +121,13 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         self.plan = plan
         self.features = features
         self.aiConsent = aiConsent
+        self.billing = billing
     }
 
     enum CodingKeys: String, CodingKey {
         case id, email, firstName, lastName, createdAt, updatedAt, token
         case hasSeenWelcomeTour, folderTree, tagTree, userTags, lastLinkReviewAt
-        case plan, features, aiConsent
+        case plan, features, aiConsent, billing
     }
 
     public init(from decoder: Decoder) throws {
@@ -149,6 +153,7 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         plan = (try? c.decodeIfPresent(String.self, forKey: .plan)) ?? User.plusPlan
         features = (try? c.decodeIfPresent(UserFeatures.self, forKey: .features)) ?? .all
         aiConsent = try? c.decodeIfPresent(AIConsent.self, forKey: .aiConsent)
+        billing = try? c.decodeIfPresent(Billing.self, forKey: .billing)
     }
 
     // MARK: - Features
@@ -166,6 +171,9 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         case .summaries: return features.summaries
         }
     }
+
+    /// Whether the account includes any of the features of Linksort Plus.
+    public var hasPlus: Bool { UserFeature.allCases.contains(where: has) }
 
     /// Whether the account has agreed to its data going to the AI services.
     public var allowsAI: Bool { aiConsent?.allowed == true }
@@ -192,7 +200,7 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
 
     /// The account includes an AI feature and hasn't answered yet.
     public var needsAIConsent: Bool {
-        aiConsent == nil && UserFeature.allCases.contains(where: has)
+        aiConsent == nil && hasPlus
     }
 
     /// Personal tags sorted alphabetically for stable display.
