@@ -246,12 +246,10 @@ func (s *config) Converse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create a channel to detect client disconnect
-	done := r.Context().Done()
-	isDisconnected := false
+	done := ctx.Done()
 	isFirstEvent := true
 
-	// Stream events to client
+stream:
 	for {
 		select {
 		case event, ok := <-events:
@@ -262,10 +260,6 @@ func (s *config) Converse(w http.ResponseWriter, r *http.Request) {
 					payload.WriteError(w, r, errors.E(op, errors.Str("channel closed before first event")))
 				}
 				return
-			}
-
-			if isDisconnected {
-				continue
 			}
 
 			if isFirstEvent {
@@ -285,19 +279,20 @@ func (s *config) Converse(w http.ResponseWriter, r *http.Request) {
 
 			// Write event as JSON
 			if err := json.NewEncoder(w).Encode(event); err != nil {
-				// Client connection error, end stream
-				return
+				break stream
 			}
 			// Flush the response writer to send the chunk immediately
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
 		case <-done:
-			// Client disconnected
-			if !isDisconnected {
-				log.FromRequest(r).Print("client disconnected")
-				isDisconnected = true
-			}
+			log.FromRequest(r).Print("client disconnected")
+			break stream
 		}
+	}
+
+	// The detached turn still needs to finish sending before it can save.
+	// Wait only on events: a closed Done channel is always ready.
+	for range events {
 	}
 }
