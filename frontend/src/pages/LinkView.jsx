@@ -194,13 +194,12 @@ export default function LinkView() {
       prevUserConsentDeclinedRef.current && !userConsentDeclined;
     prevUserConsentDeclinedRef.current = userConsentDeclined;
 
-    if (
-      isAIConsentDeclinedError(summaryError) &&
-      (transitionedFromDeclined || user?.aiConsent?.allowed === true)
-    ) {
+    // Only when AI was off and is now on. Cached account data can say "allowed"
+    // after a 403, and clearing the error then would send the request again.
+    if (transitionedFromDeclined && isAIConsentDeclinedError(summaryError)) {
       resetSummary();
     }
-  }, [userConsentDeclined, user?.aiConsent?.allowed, summaryError, resetSummary]);
+  }, [userConsentDeclined, summaryError, resetSummary]);
   const highlights = useMemo(() => link.highlights || [], [link.highlights]);
   const hasCorpus = (link.corpus || "").length > 1024;
   const hasDescription = (link.description || "").length > 0;
