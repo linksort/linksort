@@ -39,8 +39,14 @@ struct ChatView: View {
 
             MessageListView()
 
-            MessageInputView { text in
-                chat.send(text, pageContext: app.currentPageContext())
+            if chat.isPlusPromptShown {
+                PlusPrompt(feature: .assistant)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            }
+
+            MessageInputView {
+                chat.sendDraft(pageContext: app.currentPageContext())
             }
         }
         .background(Color.white)
@@ -52,6 +58,10 @@ struct ChatView: View {
             // The chat pane may already be on screen (iPad column) when the app
             // returns to the foreground; that is the mobile "page load".
             if phase == .active { Task { await startLinkReviewIfDue() } }
+        }
+        .onChange(of: chat.hasAssistant) { _, hasAssistant in
+            // The account got Plus while the chat was open.
+            if hasAssistant, app.isSignedIn { Task { await chat.load() } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat")
@@ -88,7 +98,7 @@ struct MessageListView: View {
                             .frame(maxWidth: .infinity)
                             .padding()
                         } else {
-                            MessageBubbleView(bubble: ChatBubble(id: "intro", role: .assistant, content: [.text(chatIntroMessage)]))
+                            MessageBubbleView(bubble: ChatBubble(id: "intro", role: .assistant, content: [.text(chat.hasAssistant ? chatIntroMessage : chatIntroMessageWithoutAssistant)]))
                         }
                     } else {
                         ForEach(Array(bubbles.enumerated()), id: \.element.id) { index, bubble in
@@ -96,7 +106,7 @@ struct MessageListView: View {
                             let next = index + 1 < bubbles.count ? bubbles[index + 1] : nil
                             MessageBubbleView(
                                 bubble: bubble,
-                                choicesLive: isLast && !chat.isStreaming && bubble.role == .assistant,
+                                choicesLive: chat.hasAssistant && isLast && !chat.isStreaming && bubble.role == .assistant,
                                 answeredText: next?.role == .user ? next?.text : nil,
                                 onChoiceSelect: { choice in chat.send(choice, pageContext: app.currentPageContext()) }
                             )
@@ -374,19 +384,19 @@ private struct ChoiceButtonStyle: ButtonStyle {
 /// round brand send button (35% when empty) swapped for a round gray stop
 /// button while streaming.
 struct MessageInputView: View {
-    let onSend: (String) -> Void
+    let onSend: () -> Void
     @Environment(ChatModel.self) private var chat
-    @State private var text = ""
     @FocusState private var focused: Bool
 
     private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isLoading && !chat.isStreaming
+        !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isLoading && !chat.isStreaming
     }
 
     var body: some View {
+        @Bindable var chat = chat
         HStack(alignment: .bottom, spacing: 8) {
             ZStack(alignment: .topLeading) {
-                if text.isEmpty {
+                if chat.draft.isEmpty {
                     Text("Ask about your links…")
                         .font(.lsSm)
                         .foregroundStyle(Theme.Colors.gray500)
@@ -394,7 +404,7 @@ struct MessageInputView: View {
                         .padding(.vertical, 8)
                         .allowsHitTesting(false)
                 }
-                TextEditor(text: $text)
+                TextEditor(text: $chat.draft)
                     .font(.lsSm)
                     .lineSpacing(3)
                     .foregroundStyle(Theme.Colors.gray800)
@@ -447,8 +457,6 @@ struct MessageInputView: View {
 
     private func send() {
         guard canSend else { return }
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        text = ""
-        onSend(value)
+        onSend()
     }
 }

@@ -179,4 +179,47 @@ final class StoreTests: XCTestCase {
         try await store.deleteFolder(folder)
         XCTAssertEqual(store.toasts.toasts.last?.title, "Folder \"Reads\" deleted")
     }
+
+    func testNoSummaryIsRequestedWithoutTheFeature() async {
+        let store = makeStore()
+        store.user = User(id: "u1", email: "a@b.c", firstName: "A", token: "t", plan: "free", features: .none)
+        var summarizeRequests = 0
+        FakeProtocol.handler = { [self] req in
+            if req.url!.path.hasSuffix("/summarize") { summarizeRequests += 1 }
+            return (200, json(["link": linkJSON("a")]))
+        }
+        await store.fetchLink(id: "a")
+        await store.summarize(linkId: "a")
+        XCTAssertEqual(summarizeRequests, 0)
+        XCTAssertEqual(store.link(id: "a")?.isSummarized, false)
+        XCTAssertTrue(store.toasts.toasts.isEmpty)
+    }
+
+    /// The link still counts as missing its summary, so the page can say so.
+    func testARefusedSummaryIsRememberedWithoutAnError() async {
+        let store = makeStore()
+        FakeProtocol.handler = { [self] req in
+            req.url!.path.hasSuffix("/summarize")
+                ? (402, json(["code": "upgrade_required", "feature": "summaries", "message": "Upgrade"]))
+                : (200, json(["link": linkJSON("a")]))
+        }
+        await store.fetchLink(id: "a")
+        await store.summarize(linkId: "a")
+        XCTAssertEqual(store.refusedSummaries, ["a"])
+        XCTAssertEqual(store.link(id: "a")?.isSummarized, false)
+        XCTAssertTrue(store.toasts.toasts.isEmpty)
+        store.clear()
+        XCTAssertTrue(store.refusedSummaries.isEmpty)
+    }
+
+    /// The Plus texts say what is included and nothing about getting it.
+    func testPlusTextsSayNothingAboutBuying() {
+        for feature in UserFeature.allCases {
+            let text = "\(feature.plusTitle) \(feature.plusDescription)"
+            XCTAssertTrue(text.contains("Linksort Plus includes"))
+            for word in ["upgrade", "subscri", "buy", "purchase", "price", "$", "linksort.com", "website", "!", "\u{2014}"] {
+                XCTAssertFalse(text.localizedCaseInsensitiveContains(word), "\(text): \(word)")
+            }
+        }
+    }
 }

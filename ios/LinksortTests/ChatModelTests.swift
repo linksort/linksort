@@ -18,11 +18,11 @@ final class ChatModelTests: XCTestCase {
         override func stopLoading() {}
     }
 
-    private func makeChat() -> ChatModel {
+    private func makeChat(hasAssistant: @escaping @MainActor () -> Bool = { true }) -> ChatModel {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeProtocol.self]
         let api = APIClient(baseURL: URL(string: "https://linksort.test")!, session: URLSession(configuration: config), tokenProvider: InMemoryKeychain(token: "t"))
-        return ChatModel(api: api, toasts: ToastCenter())
+        return ChatModel(api: api, toasts: ToastCenter(), hasAssistant: hasAssistant)
     }
 
     private func json(_ obj: Any) -> Data { try! JSONSerialization.data(withJSONObject: obj) }
@@ -169,5 +169,60 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(chat.activeConversationId, "c1")
         XCTAssertEqual(chat.streamingStatus, .idle)
         XCTAssertTrue(chat.messages.isEmpty)
+    }
+
+    // MARK: - Without the assistant
+
+    /// Old chats stay readable, and nothing is started on the account's behalf.
+    func testWithoutTheAssistantOldChatsLoadAndNothingIsStarted() async {
+        let chat = makeChat(hasAssistant: { false })
+        let stamp = "2024-09-04T18:21:07Z"
+        var requests: [String] = []
+        var list: [[String: Any]] = []
+        FakeProtocol.handler = { [self] req in
+            requests.append("\(req.httpMethod ?? "") \(req.url!.path)")
+            switch (req.httpMethod, req.url!.path) {
+            case ("GET", "/api/conversations"): return (200, json(["conversations": list]))
+            case ("GET", "/api/conversations/old"):
+                return (200, json(["conversation": ["id": "old", "createdAt": stamp, "updatedAt": stamp, "length": 1, "messages": [["id": "m", "role": "user", "text": "hi", "createdAt": stamp, "sequenceNumber": 0, "isToolUse": false]]]]))
+            default: return (402, json(["code": "upgrade_required", "feature": "assistant", "message": "Upgrade"]))
+            }
+        }
+        // No chats yet: none is created.
+        await chat.load()
+        await chat.startLinkReviewIfDue(pageContext: PageContext(route: "/"))
+        XCTAssertNil(chat.activeConversationId)
+        XCTAssertEqual(chat.conversationsStatus, .loaded)
+
+        list = [["id": "old", "createdAt": stamp, "updatedAt": stamp, "length": 1, "messages": []]]
+        await chat.load()
+        await chat.startLinkReviewIfDue(pageContext: PageContext(route: "/"))
+        XCTAssertEqual(chat.messages.map(\.text), ["hi"])
+        XCTAssertFalse(chat.isPlusPromptShown, "opening the chat doesn't bring up the prompt")
+        XCTAssertEqual(requests, ["GET /api/conversations", "GET /api/conversations", "GET /api/conversations/old"])
+    }
+
+    func testWithoutTheAssistantSendingKeepsTheDraftAndShowsThePrompt() async {
+        var hasAssistant = false
+        let chat = makeChat(hasAssistant: { hasAssistant })
+        var requests = 0
+        FakeProtocol.handler = { _ in requests += 1; return (500, Data()) }
+
+        chat.draft = "Tidy my links"
+        chat.sendDraft(pageContext: PageContext(route: "/"))
+        XCTAssertTrue(chat.isPlusPromptShown)
+        XCTAssertEqual(chat.draft, "Tidy my links")
+
+        let created = await chat.createConversation()
+        XCTAssertNil(created)
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(requests, 0)
+        XCTAssertFalse(chat.isStreaming)
+
+        // With Plus, the prompt goes and the draft can be sent.
+        hasAssistant = true
+        await chat.load()
+        XCTAssertFalse(chat.isPlusPromptShown)
+        XCTAssertEqual(chat.draft, "Tidy my links")
     }
 }

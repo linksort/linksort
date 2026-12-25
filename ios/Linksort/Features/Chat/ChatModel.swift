@@ -25,6 +25,14 @@ final class ChatModel {
     private(set) var streamingError: String?
     private var streamTask: Task<Void, Never>?
 
+    /// What is typed in the composer. It lives here so that a message that
+    /// could not be sent for want of Linksort Plus is still there.
+    var draft = ""
+    /// The Plus prompt above the composer: something was asked of the
+    /// assistant and the account doesn't include it.
+    private(set) var isPlusPromptShown = false
+    private let hasAssistantFeature: @MainActor () -> Bool
+
     /// Invoked after a write tool succeeds so the app can refetch user/links.
     var onToolSuccess: ((String) -> Void)?
     /// Invoked when a link review starts (the server stamped `lastLinkReviewAt`),
@@ -36,11 +44,15 @@ final class ChatModel {
     /// `lastLinkReviewAt` stamp is the real safety net.
     private var hasAttemptedLinkReview = false
 
-    init(api: APIClient, toasts: ToastCenter) {
+    init(api: APIClient, toasts: ToastCenter, hasAssistant: @escaping @MainActor () -> Bool = { true }) {
         self.api = api
         self.toasts = toasts
+        self.hasAssistantFeature = hasAssistant
     }
 
+    /// Without the assistant, old chats stay readable and nothing is asked of
+    /// the server that it would refuse.
+    var hasAssistant: Bool { hasAssistantFeature() }
     var isStreaming: Bool { streamingStatus == .streaming || streamingStatus == .connecting }
     var isLoading: Bool { conversationsStatus.isLoading || isCreatingConversation }
 
@@ -53,8 +65,10 @@ final class ChatModel {
 
     // MARK: - Loading
 
-    /// On open: list conversations; select the newest, or create one if none exist.
+    /// On open: list conversations; select the newest, or create one if none
+    /// exist and the account has the assistant.
     func load() async {
+        if hasAssistant { isPlusPromptShown = false }
         if conversationsStatus == .loaded, activeConversationId != nil { return }
         conversationsStatus = .loading
         do {
@@ -64,7 +78,7 @@ final class ChatModel {
             if activeConversationId == nil {
                 if let first = list.first {
                     await select(first.id)
-                } else {
+                } else if hasAssistant {
                     await createConversation(toastOnError: "Failed to create initial conversation")
                 }
             }
@@ -92,6 +106,10 @@ final class ChatModel {
     /// `handleCreateConversation` ("Clear Chat").
     @discardableResult
     func createConversation(toastOnError: String = "Failed to create conversation") async -> Conversation? {
+        guard hasAssistant else {
+            isPlusPromptShown = true
+            return nil
+        }
         isCreatingConversation = true
         defer { isCreatingConversation = false }
         do {
@@ -102,7 +120,7 @@ final class ChatModel {
             activeStatus = .loaded
             return conv
         } catch let e as APIError where e.isUpgradeRequired {
-            // `AppState.handleUpgradeRequired` answers a 402 for the whole app.
+            isPlusPromptShown = true
             return nil
         } catch {
             toasts.error(toastOnError, description: (error as? APIError)?.message ?? error.localizedDescription)
@@ -118,7 +136,7 @@ final class ChatModel {
     /// streams in like a normal reply; on 204 nothing happens. Best-effort —
     /// failures are logged, never surfaced.
     func startLinkReviewIfDue(pageContext: PageContext) async {
-        guard !hasAttemptedLinkReview, !isStreaming else { return }
+        guard hasAssistant, !hasAttemptedLinkReview, !isStreaming else { return }
         hasAttemptedLinkReview = true
         do {
             guard let review = try await api.startLinkReview() else { return }
@@ -136,6 +154,8 @@ final class ChatModel {
             }
             streamTask = task
             await task.value
+        } catch let e as APIError where e.isUpgradeRequired {
+            isPlusPromptShown = true
         } catch {
             #if DEBUG
             print("Link review failed: \(error)")
@@ -151,12 +171,36 @@ final class ChatModel {
 
     // MARK: - Sending
 
+    /// The composer's send button. Without the assistant the draft stays put.
+    func sendDraft(pageContext: PageContext) {
+        guard !isStreaming else { return }
+        guard hasAssistant else {
+            isPlusPromptShown = true
+            return
+        }
+        let text = draft
+        draft = ""
+        send(text, pageContext: pageContext)
+    }
+
     func send(_ text: String, pageContext: PageContext) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isStreaming else { return }
+        guard hasAssistant else {
+            refuse(message)
+            return
+        }
+        isPlusPromptShown = false
         streamTask = Task { [weak self] in
             await self?.sendInternal(message, pageContext: pageContext)
         }
+    }
+
+    /// Shows the Plus prompt and puts the message (back) in the composer,
+    /// unless something else has been typed there since.
+    private func refuse(_ message: String?) {
+        isPlusPromptShown = true
+        if let message, draft.isEmpty { draft = message }
     }
 
     private func sendInternal(_ message: String, pageContext: PageContext) async {
@@ -164,7 +208,10 @@ final class ChatModel {
         if conversationId == nil {
             conversationId = await createConversation()?.id
         }
-        guard let conversationId else { return }
+        guard let conversationId else {
+            if isPlusPromptShown { refuse(message) }
+            return
+        }
 
         // Optimistic user message.
         let temp = Message(id: "temp-\(Int(Date().timeIntervalSince1970 * 1000))", sequenceNumber: -1, createdAt: Date(), role: .user, text: message, isToolUse: false)
@@ -204,9 +251,9 @@ final class ChatModel {
                 }
                 streamingStatus = .idle
             } else if e.isUpgradeRequired {
-                // `AppState.handleUpgradeRequired` answers a 402 for the whole
-                // app; here, only take back the optimistic message.
+                // Take back the optimistic message; the text is a draft again.
                 streamingStatus = .idle
+                refuse(request.message)
                 await select(conversationId)
             } else {
                 streamingError = e.message
@@ -239,5 +286,7 @@ final class ChatModel {
         streamingResponse = StreamingResponse()
         streamingError = nil
         hasAttemptedLinkReview = false
+        draft = ""
+        isPlusPromptShown = false
     }
 }

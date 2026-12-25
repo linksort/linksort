@@ -23,12 +23,11 @@ final class AppState {
     let chat: ChatModel
 
     private(set) var session: SessionState = .loading
-    /// Why the sign-in screen is showing: the session ended (a 401), or the
-    /// account is on the free plan and so cannot use the app. Cleared by the
-    /// next sign-in attempt.
+    /// Why the sign-in screen is showing when the session ended by itself (a
+    /// 401). Cleared by the next sign-in attempt.
     private(set) var signedOutReason: String?
     /// One user refresh at a time in answer to `402 upgrade_required`.
-    private var isCheckingPlan = false
+    private var isRefreshingFeatures = false
 
     static let isUITestMock = ProcessInfo.processInfo.arguments.contains("-UITestMock")
     /// With `-UITestMock`, start already signed in (skips the sign-in screen).
@@ -80,7 +79,8 @@ final class AppState {
         self.api = APIClient(baseURL: LinksortConfig.baseURL, session: s, tokenProvider: kc)
         let toasts = ToastCenter()
         self.toasts = toasts
-        self.store = Store(api: api, toasts: toasts)
+        let store = Store(api: api, toasts: toasts)
+        self.store = store
         if AppState.isUITestMock || AppState.isScreenshotMode {
             // Isolated, reset-on-launch settings so scripted runs never inherit
             // a persisted view/sort/group from an earlier session.
@@ -92,18 +92,12 @@ final class AppState {
             self.filters = FilterState()
         }
         self.router = Router()
-        self.chat = ChatModel(api: api, toasts: toasts)
+        self.chat = ChatModel(api: api, toasts: toasts, hasAssistant: { store.has(.assistant) })
         api.setUnauthorizedHandler { [weak self] in
             Task { @MainActor in self?.handleUnauthorized() }
         }
         api.setUpgradeRequiredHandler { [weak self] in
             Task { @MainActor in await self?.handleUpgradeRequired() }
-        }
-        // Every user the server sends passes through `Store.user`, so this
-        // covers each refresh and each mutation that returns the user. It runs
-        // on the next turn so the store finishes what it was doing first.
-        store.onFreePlan = { [weak self] in
-            Task { @MainActor in self?.endSessionIfFreePlan() }
         }
     }
 
@@ -119,9 +113,6 @@ final class AppState {
         }
         do {
             try await store.refreshUser()
-            // A stored token whose account is now on the free plan: straight
-            // to the sign-in screen, without showing the app first.
-            if endSessionIfFreePlan() { return }
             session = .signedIn
             applyMockRouteIfNeeded()
         } catch let e as APIError {
@@ -140,52 +131,26 @@ final class AppState {
     }
 
     /// Refetch the user when the app returns to the foreground. A failed
-    /// refresh changes nothing: only an answer from the server can end the
-    /// session (a 401, or a user on the free plan).
+    /// refresh changes nothing: only a 401 can end the session.
     func refreshOnForeground() async {
         guard session == .signedIn else {
             if case .offline = session { await bootstrap() }
             return
         }
         _ = try? await store.refreshUser()
-        endSessionIfFreePlan()
     }
 
     // MARK: - Plan
 
-    /// For this release only accounts with Linksort Plus can use the app
-    /// (`User.canUseApp`). When the user the server last sent is on the free
-    /// plan, this ends the session exactly as signing out does, so the token
-    /// leaves the Keychain and the Share and Safari extensions with it, and
-    /// says why on the sign-in screen. Returns whether it did.
-    @discardableResult
-    private func endSessionIfFreePlan() -> Bool {
-        guard let user = store.user, !user.canUseApp else { return false }
-        turnAwayFreeAccount()
-        return true
-    }
-
-    private func turnAwayFreeAccount() {
-        signOut()
-        signedOutReason = User.plusRequiredMessage
-    }
-
-    /// The server refused an AI request with `402 upgrade_required`. Refresh
-    /// the user once to see whether the account still has its plan. If it is
-    /// now free, `endSessionIfFreePlan` signs out. Otherwise, or if the
-    /// refresh fails, say only that the feature isn't available: the request
-    /// is not retried, and the server's message (which says to upgrade) is
-    /// never shown.
+    /// The server refused an AI request with `402 upgrade_required`, so what
+    /// the app knows about the account is out of date. Refresh the user once;
+    /// the session goes on whatever comes back. The screen that asked shows
+    /// the Plus prompt (`ChatModel.isPlusPromptShown`, `Store.refusedSummaries`).
     private func handleUpgradeRequired() async {
-        guard session == .signedIn, !isCheckingPlan else { return }
-        isCheckingPlan = true
-        defer { isCheckingPlan = false }
+        guard session == .signedIn, !isRefreshingFeatures else { return }
+        isRefreshingFeatures = true
+        defer { isRefreshingFeatures = false }
         _ = try? await store.refreshUser()
-        if endSessionIfFreePlan() { return }
-        guard session == .signedIn else { return }
-        // One screen can make several AI requests; say it once.
-        guard !toasts.toasts.contains(where: { $0.title == APIError.unavailableMessage }) else { return }
-        toasts.error(APIError.unavailableMessage)
     }
 
     // MARK: - Auth
@@ -193,12 +158,6 @@ final class AppState {
     func signIn(email: String, password: String) async throws {
         signedOutReason = nil
         let user = try await api.signIn(email: email, password: password)
-        guard user.canUseApp else {
-            // Nothing was stored. Signing out also ends the cookie session
-            // that the server opened for this request.
-            turnAwayFreeAccount()
-            return
-        }
         complete(with: user, token: user.token)
     }
 
@@ -223,16 +182,12 @@ final class AppState {
 
     /// The web sign-in hands back a bare token. Ask the server whose it is
     /// before storing it: the Share and Safari extensions read the same
-    /// Keychain item, so the token of an account that is turned away must
-    /// never get there. The sign-in screen stays up meanwhile.
+    /// Keychain item, so a bad token must never get there. The sign-in screen
+    /// stays up meanwhile.
     private func signIn(webToken token: String) async {
         signedOutReason = nil
         do {
             let user = try await api.getUser(token: token)
-            guard user.canUseApp else {
-                turnAwayFreeAccount()
-                return
-            }
             complete(with: user, token: token)
         } catch let e as APIError {
             switch e {
