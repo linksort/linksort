@@ -273,7 +273,8 @@ final class LinksortUITests: XCTestCase {
     func testFreeAccountKeepsAnExistingSummary() throws {
         app.launchArguments += ["-MockSignedIn", "-MockFreePlan", "-MockRoute", "detail?id=l1"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["summary-card"].waitForExistence(timeout: 15))
+        let summary = app.descendants(matching: .any)["summary-card"].webViews.staticTexts["Summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 15))
         XCTAssertFalse(plusPrompt.exists)
         XCTAssertTrue(app.buttons["Auto tag Technology"].exists, "existing auto tags stay")
         attach("free-link-with-summary")
@@ -309,8 +310,8 @@ final class LinksortUITests: XCTestCase {
         app.terminate()
         app.launchArguments[app.launchArguments.count - 1] = "sidebar"
         app.launch()
-        XCTAssertTrue(app.buttons["tag-Technology"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Long Reads"].exists)
+        XCTAssertTrue(app.buttons["folder-Long Reads"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Technology"].exists)
         attach("free-sidebar")
     }
 
