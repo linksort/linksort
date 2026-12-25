@@ -310,6 +310,20 @@ public final class APIClient: Sendable {
         return try decode(ImportPocketResponse.self, from: data).imported
     }
 
+    // MARK: - App Store purchases
+
+    /// What to buy with StoreKit. `404` when the server doesn't sell through
+    /// the App Store, `409` when the account already has a plan.
+    public func startAppStorePurchase() async throws -> AppStorePurchaseStart {
+        try await send(AppStorePurchaseStart.self, .POST, "/api/billing/apple/start")
+    }
+
+    /// Hands over a transaction signed by Apple. Only finish it once this
+    /// returns. An ended subscription is accepted too, so reload the user.
+    public func sendAppStoreTransaction(_ signedTransaction: String) async throws {
+        try await sendNoContent(.POST, "/api/billing/apple/transactions", body: try encodeBody(AppStoreTransactionRequest(signedTransaction: signedTransaction)))
+    }
+
     // MARK: - Links
 
     public func getLinks(_ query: LinkQuery) async throws -> [Link] {
