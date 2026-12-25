@@ -15,8 +15,11 @@ struct LSTextField: View {
     var submitLabel: SubmitLabel = .done
     var onSubmit: (() -> Void)? = nil
     var trailing: AnyView? = nil
+    /// For a form that moves the focus from field to field.
+    var focus: FocusState<Bool>.Binding? = nil
 
-    @FocusState private var focused: Bool
+    @FocusState private var ownFocus: Bool
+    private var focused: Bool { focus?.wrappedValue ?? ownFocus }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -35,7 +38,7 @@ struct LSTextField: View {
             .autocorrectionDisabled(mono || keyboard == .emailAddress || keyboard == .URL)
             .submitLabel(submitLabel)
             .onSubmit { onSubmit?() }
-            .focused($focused)
+            .focused(focus ?? $ownFocus)
             if let trailing { trailing }
         }
         .padding(.horizontal, 12)
@@ -47,7 +50,7 @@ struct LSTextField: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture { focused = true }
+        .onTapGesture { (focus ?? $ownFocus).wrappedValue = true }
     }
 }
 

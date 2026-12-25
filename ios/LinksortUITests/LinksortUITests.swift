@@ -62,6 +62,55 @@ final class LinksortUITests: XCTestCase {
         XCTAssertEqual(error.label, "Invalid credentials given.")
     }
 
+    /// Fills in the sign-up form with the keyboard's Next and Go keys.
+    private func signUp(firstName: String, email: String, password: String) {
+        app.launch()
+        let link = app.buttons["Don't have an account? Sign up."]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        attach("sign-in-with-sign-up-link")
+        link.tap()
+        let first = app.textFields["signup-first-name"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.links["Terms of service"].firstMatch.exists)
+        XCTAssertTrue(app.links["Privacy policy"].firstMatch.exists)
+        assertNothingAboutBuying()
+        attach("sign-up")
+        first.tap()
+        for (field, text) in [("signup-first-name", firstName), ("signup-last-name", "Lovelace"), ("signup-email", email)] {
+            app.textFields[field].typeText(text + "\n")
+        }
+        app.secureTextFields["signup-password"].typeText(password + "\n")
+    }
+
+    func testSignUpSignsInAndShowsTheTour() throws {
+        signUp(firstName: "Ada", email: "ada@example.com", password: "secret1")
+        XCTAssertTrue(app.staticTexts["Welcome to Linksort!"].waitForExistence(timeout: 15))
+        attach("sign-up-tour")
+        app.buttons["Got it"].tap()
+        app.buttons["Next"].tap()
+        XCTAssertTrue(element(containing: "Add personal tags to your links").waitForExistence(timeout: 5))
+        app.buttons["Skip"].tap()
+        XCTAssertTrue(app.staticTexts["header-title"].waitForExistence(timeout: 10))
+        attach("sign-up-first-list")
+    }
+
+    func testSignUpShowsServerErrorsUnderTheFields() throws {
+        signUp(firstName: "", email: "taken@example.com", password: "123")
+        XCTAssertTrue(app.staticTexts["This field is required."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["This field must be at least 6 characters long."].exists)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "field-error").count, 2)
+        // Screenshots leave out what is in a password field.
+        XCTAssertEqual((app.secureTextFields["signup-password"].value as? String)?.count, 3, "the password is kept")
+        attach("sign-up-errors")
+
+        type("Ada", into: app.textFields["signup-first-name"])
+        app.secureTextFields["signup-password"].tap()
+        app.secureTextFields["signup-password"].typeText("secret1\n")
+        XCTAssertTrue(app.staticTexts["This email has already been registered."].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "field-error").count, 1)
+        attach("sign-up-email-taken")
+    }
+
     func testLinkReviewShowsChoiceButtonsAndTapSendsReply() throws {
         app.launchArguments += ["-MockSignedIn", "-MockLinkReview", "-MockRoute", "chat"]
         app.launch()

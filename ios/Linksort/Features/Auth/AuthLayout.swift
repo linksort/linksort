@@ -2,14 +2,12 @@ import SwiftUI
 import LinksortKit
 
 enum AuthScreen: Hashable {
-    case signIn, forgotPassword, forgotPasswordSent
+    case signIn, signUp, forgotPassword, forgotPasswordSent
 }
 
 /// `AuthLayout.jsx`: logo header with nav, centered content, footer mouse type.
-/// Account creation is left out of this release. That is a choice, not a
-/// requirement: Linksort uses only its own accounts, so its own sign-up form
-/// would not need Sign in with Apple (Guideline 4.8 is about third-party and
-/// social logins). `APIClient.signUp` remains in the Kit.
+/// Linksort uses only its own accounts, so the sign-up form does not need Sign
+/// in with Apple (Guideline 4.8 is about third-party and social logins).
 struct AuthFlowView: View {
     @State private var screen: AuthScreen = .signIn
     @Environment(AppState.self) private var app
@@ -36,6 +34,7 @@ struct AuthFlowView: View {
                         Group {
                             switch screen {
                             case .signIn: SignInView(screen: $screen)
+                            case .signUp: SignUpView(screen: $screen)
                             case .forgotPassword: ForgotPasswordView(screen: $screen)
                             case .forgotPasswordSent: ForgotPasswordSentView(screen: $screen)
                             }
@@ -79,10 +78,8 @@ struct AuthFlowView: View {
                     .buttonStyle(.ls(.ghost))
                     .font(.lsBodyMedium)
                     .foregroundStyle(Theme.Colors.gray800)
-                if screen != .signIn {
-                    Button("Sign in") { screen = .signIn }
-                        .buttonStyle(.ls(.ghost))
-                }
+                Button(screen == .signIn ? "Sign up" : "Sign in") { screen = screen == .signIn ? .signUp : .signIn }
+                    .buttonStyle(.ls(.ghost))
             }
         }
         .frame(height: Theme.Layout.headerHeight)

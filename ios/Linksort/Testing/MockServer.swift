@@ -36,6 +36,8 @@ final class MockServer: URLProtocol {
     private static let hasNoAutoTags = isUnsorted || ProcessInfo.processInfo.arguments.contains("-MockNoAutoTags")
     /// `-MockChatFails`: `converse` answers 500.
     private static let chatFails = ProcessInfo.processInfo.arguments.contains("-MockChatFails")
+    /// Made with the sign-up form: free, without links, and due for the tour.
+    nonisolated(unsafe) private static var isNewAccount = false
     nonisolated(unsafe) private static var backgroundObserver: NSObjectProtocol?
     /// `-MockUpgradeRequired`: the AI endpoints (conversations, converse,
     /// review, summarize) answer `402 upgrade_required`.
@@ -119,13 +121,26 @@ final class MockServer: URLProtocol {
             }
             signedIn = true
             return (201, json(["user": self.user(free: isFreePlan || body?["email"] as? String == freeEmail)]))
+        case ("GET", "/sign-up"):
+            return (200, Data(#"<meta name="csrf" content="mock-csrf" />"#.utf8))
+        case ("POST", "/api/users"):
+            var errors: [String: String] = [:]
+            if (body?["firstName"] as? String ?? "").isEmpty { errors["firstName"] = "This field is required." }
+            if (body?["password"] as? String ?? "").count < 6 { errors["password"] = "This field must be at least 6 characters long." }
+            if errors.isEmpty, body?["email"] as? String == "taken@example.com" { errors["email"] = "This email has already been registered." }
+            guard errors.isEmpty else { return (400, json(errors)) }
+            signedIn = true
+            isNewAccount = true
+            links = []
+            return (201, json(["user": self.user(free: true)]))
         case ("DELETE", "/api/users/sessions"):
             signedIn = false
             return (204, Data())
         case ("GET", "/api/users"):
             return (200, json(["user": user]))
         case ("PATCH", "/api/users"):
-            return (200, json(["user": user]))
+            if body?["hasSeenWelcomeTour"] as? Bool == true { isNewAccount = false }
+            return (200, json(["user": self.user(free: free)]))
         case ("GET", "/api/links"):
             let q = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
             var result = links.map(listProjection)
@@ -276,7 +291,7 @@ final class MockServer: URLProtocol {
     private static func user(free: Bool) -> [String: Any] {
         [
             "id": free ? "u2" : "u1", "email": free ? freeEmail : "test@example.com", "firstName": "Test", "lastName": "User",
-            "createdAt": now, "updatedAt": now, "token": free ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": true,
+            "createdAt": now, "updatedAt": now, "token": free ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": !isNewAccount,
             "folderTree": ["id": "root", "name": "root", "children": [["id": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a", "name": "Long Reads", "children": []]]],
             "tagTree": ["name": "root", "path": "root", "count": 0, "children": hasNoAutoTags ? [] : autoTags],
             "userTags": ["to-read": 1],

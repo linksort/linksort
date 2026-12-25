@@ -65,10 +65,10 @@ ios/
   Developed with Xcode 27.1 / iOS 26 simulators; the simulators used throughout
   the scripts are **iPhone 17**, **iPhone 17 Pro Max** and **iPad Pro 13-inch (M5)**.
 - If `xcodebuild` picks the wrong Xcode: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
-- A Linksort account, free or Plus. Accounts are created on the web: the
-  app has no sign-up flow in this release. That is a choice, not an App Store
-  requirement (Guideline 4.8 is about third-party and social logins, and
-  Linksort uses only its own accounts). A local backend without billing
+- A Linksort account, free or Plus. It can be created in the app,
+  which does not need Sign in with Apple for that (Guideline 4.8 is about
+  third-party and social logins, and Linksort uses only its own accounts). A
+  local backend without billing
   reports every feature as on.
 - To run on a device: a provisioning profile for team `894WNW97KQ` that includes
   the app group and keychain sharing capabilities (automatic signing handles it).
@@ -209,12 +209,13 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
 
 ## Authentication model
 
-- Sign in and forgot password are native screens (there is no in-app sign-up). Sign-in calls
+- Sign in, sign up and forgot password are native screens. Sign-in calls
   `POST /api/users/sessions` (CSRF-exempt) and stores `user.token` in the shared Keychain. Every other request
   sends `Authorization: Bearer <token>`, which the backend treats as CSRF-exempt.
-- Forgot-password needs the anonymous CSRF token; the client scrapes it from
-  `<meta name="csrf">` on `/sign-up` / `/sign-in` (`CSRFScraper`). The Kit also
-  exposes `APIClient.signUp` for completeness, but the app does not use it.
+- Sign-up (`POST /api/users`) and forgot-password need the anonymous CSRF token;
+  the client reads it from `<meta name="csrf">` on `/sign-up` / `/sign-in`
+  (`CSRFScraper`). A new account is signed in with the token in the response, and
+  the welcome tour opens.
 - A `401` anywhere clears the token and returns to sign-in.
 - **One session for the app and both extensions.** The shared Keychain item is
   the only place a token lives; `KeychainManager` never caches it in memory,
