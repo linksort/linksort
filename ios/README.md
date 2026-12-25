@@ -263,9 +263,10 @@ from StoreKit; the app has neither of its own.
   that a request was declined. An approval arrives in `Transaction.updates`, or
   at the next launch.
 - **Deleting the account** doesn't stop Apple's billing. If Apple will charge
-  again, or a payment is unconfirmed, the app says so first and offers "Manage
-  subscription". It also warns of a request to buy sent in this session, which
-  may still be approved. It doesn't know of one from an earlier launch.
+  again, or a payment is unconfirmed or was refused in this session, the app
+  says so first and offers "Manage subscription". It also warns of a request to
+  buy sent in this session, which may still be approved. It doesn't know of one
+  from an earlier launch.
 
 To try the paywall alone, use the mock: `-UITestMock -MockSignedIn -MockFreePlan
 -MockAppStore -MockRoute account`.
