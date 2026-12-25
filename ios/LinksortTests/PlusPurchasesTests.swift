@@ -512,6 +512,21 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
     }
 
+    /// It expires while the purchase is on its way. The server must hear that
+    /// too, and last.
+    func testAChangedTransactionIsSentAfterTheOneOnItsWay() async {
+        BillingServer.set { $0.transactionDelay = 0.5 }
+        let app = await launchWithOffer()
+        let buying = Task { await app.purchases.buy() }
+        await eventually("the transaction is on its way") { BillingServer.sent == ["signed-1"] }
+        appStore.reportAgain(1, for: BillingServer.tokenA, isCurrent: false)
+        await settle()
+        XCTAssertEqual(BillingServer.sent, ["signed-1"], "one at a time")
+        await buying.value
+        await eventually("the change is sent") { self.appStore.finished == [1, 1] }
+        XCTAssertEqual(BillingServer.sent, ["signed-1", "signed-1-again"])
+    }
+
     /// The app returns from Apple's sheet and asks for the user before the
     /// server has the transaction. That answer comes last.
     func testALateRefreshDoesNotTakePlusBack() async throws {

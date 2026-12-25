@@ -86,7 +86,7 @@ final class PlusPurchases {
     /// How often that was said.
     @ObservationIgnored private var announcements = 0
 
-    @ObservationIgnored private var deliveries: [UInt64: Task<Delivery, Never>] = [:]
+    @ObservationIgnored private var deliveries: [UInt64: (signed: String, task: Task<Delivery, Never>)] = [:]
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var listener: Task<Void, Never>?
     /// Goes up whenever somebody signs in or out.
@@ -402,16 +402,24 @@ final class PlusPurchases {
         }
     }
 
-    /// StoreKit can report one transaction in several ways at once. It is sent
-    /// once.
+    /// StoreKit can report one transaction in several ways at once. The same
+    /// signed transaction is then sent once. A different one may say that it has
+    /// expired or was refunded, so it is sent after the one on its way.
     private func deliver(_ transaction: StoreTransaction) async -> Delivery {
-        if let running = deliveries[transaction.id] { return await running.value }
         let session = self.session
-        let task = Task { await self.send(transaction, in: session) }
-        deliveries[transaction.id] = task
-        let result = await task.value
-        if session == self.session { deliveries[transaction.id] = nil }
-        return result
+        while let running = deliveries[transaction.id] {
+            let result = await running.task.value
+            guard session == self.session else { return .abandoned }
+            if running.signed == transaction.signed { return result }
+        }
+        let task = Task { () -> Delivery in
+            let result = await self.send(transaction, in: session)
+            // Before anyone who waits goes on.
+            if session == self.session { self.deliveries[transaction.id] = nil }
+            return result
+        }
+        deliveries[transaction.id] = (transaction.signed, task)
+        return await task.value
     }
 
     private func send(_ transaction: StoreTransaction, in session: Int) async -> Delivery {
