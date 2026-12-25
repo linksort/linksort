@@ -69,6 +69,8 @@ final class BillingServer: URLProtocol, @unchecked Sendable {
                 let has = state.hasPlus
                 return (200, ["user": [
                     "id": owner, "email": "\(owner)@example.com", "firstName": "Sam", "token": "token-\(owner)", "hasSeenWelcomeTour": true,
+                    // Billing changes leave the date as it is.
+                    "updatedAt": "2026-01-02T03:04:05Z",
                     "features": ["assistant": has, "autoTags": has, "summaries": has], "billing": state.billing,
                 ] as [String: Any]], state.userDelay)
             default:

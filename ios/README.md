@@ -348,9 +348,12 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
   stored one when the answer arrives. If they differ, the session has ended and
   the request throws `APIError.cancelled`, whatever the answer was. Callers don't
   check the account themselves, and must not show `.cancelled` as an error.
-  Within one session `User.keepingNewest(from:)` keeps the user with the latest
-  `updatedAt`, so a slow refresh can't undo a change to a folder, a tag or the
-  profile.
+  Within one session `Store.saveUser(_:answering:)` keeps a slow answer from
+  undoing a newer one, such as a change to a folder, a tag, the profile or the
+  plan. If nothing was stored since the request was sent, the answer is taken,
+  whatever its date: servers' clocks can differ. If something was, the latest
+  `updatedAt` wins, and with equal dates the request that was sent later, since
+  the plan can change without a new date.
 - **One session for the app and both extensions.** The shared Keychain item is
   the only place a token lives; `KeychainManager` never caches it in memory,
   because the Share Extension and the Safari extension's native host are
