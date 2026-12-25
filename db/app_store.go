@@ -131,6 +131,56 @@ func (s *UserStore) SaveAppStore(ctx context.Context, key primitive.ObjectID, re
 	return &before, nil
 }
 
+// MoveAppStore is SaveAppStore for a subscription that another user has: she
+// loses it, or nothing is stored. She keeps her token and the date of her first
+// purchase.
+func (s *UserStore) MoveAppStore(ctx context.Context, from, to primitive.ObjectID, replaces string, st *model.AppStoreState) (*model.User, error) {
+	op := errors.Op("UserStore.MoveAppStore")
+	errUnchanged := errors.Str("nothing was stored")
+
+	var before *model.User
+	err := NewTxnClient(s.client).DoInTransaction(ctx, func(ctx context.Context) error {
+		// First, because of the unique index.
+		res, err := s.col.UpdateOne(ctx, bson.M{
+			"_id":                            from,
+			"appStore.originalTransactionId": st.OriginalTransactionID,
+			"appStore.syncedAt":              bson.M{"$lte": st.SyncedAt},
+		}, bson.M{"$unset": bson.M{
+			"appStore.originalTransactionId": "",
+			"appStore.productId":             "",
+			"appStore.status":                "",
+			"appStore.expiresAt":             "",
+			"appStore.graceExpiresAt":        "",
+			"appStore.autoRenew":             "",
+			"appStore.revokedAt":             "",
+			"appStore.environment":           "",
+			"appStore.syncedAt":              "",
+		}})
+		if err != nil {
+			return err
+		}
+		if res.MatchedCount == 0 {
+			return errUnchanged
+		}
+		if before, err = s.SaveAppStore(ctx, to, replaces, st); err != nil {
+			return err
+		}
+		if before == nil {
+			return errUnchanged
+		}
+
+		return nil
+	})
+	if errors.Is(err, errUnchanged) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.E(op, err)
+	}
+
+	return before, nil
+}
+
 // ListAppStoreUsers returns the users whose App Store subscription is from one
 // of the environments and hasn't ended, as far as we know.
 func (s *UserStore) ListAppStoreUsers(ctx context.Context, environments []string) ([]*model.User, error) {

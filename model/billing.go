@@ -162,6 +162,7 @@ type AppStoreUserStore interface {
 	GetUserByAppStoreToken(ctx context.Context, token string) (*User, error)
 	EnsureAppStoreToken(ctx context.Context, key primitive.ObjectID, token string) (string, error)
 	SaveAppStore(ctx context.Context, key primitive.ObjectID, replaces string, state *AppStoreState) (before *User, err error)
+	MoveAppStore(ctx context.Context, from, to primitive.ObjectID, replaces string, state *AppStoreState) (before *User, err error)
 	ListAppStoreUsers(ctx context.Context, environments []string) ([]*User, error)
 }
 
