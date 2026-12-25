@@ -510,6 +510,70 @@ func TestAppStoreSubscriptionBelongsToOneAccount(t *testing.T) {
 	})
 }
 
+// A customer can have several subscriptions. Only the one in question counts.
+func TestAppStoreReadsTheRightSubscription(t *testing.T) {
+	e := newAppStoreEnv(t, nil, appstore.Production)
+	u, _ := testutil.NewUser(t, context.Background())
+	sub, other := newSubscription(appstore.Production), expired(newSubscription(appstore.Production))
+
+	var last []obj
+	for _, s := range []appstore.Subscription{other, sub} {
+		last = append(last, obj{
+			"originalTransactionId": s.Transaction.OriginalTransactionID, "status": s.Status,
+			"signedTransactionInfo": e.store.Chain.Sign(s.Transaction), "signedRenewalInfo": e.store.Chain.Sign(s.RenewalInfo),
+		})
+	}
+	e.store.FailWith(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(obj{
+			"bundleId": appstoretest.BundleID, "appAppleId": appstoretest.AppAppleID, "environment": "Production",
+			"data": []obj{{"lastTransactions": last}},
+		})
+	})
+	e.send(t, u, sub, http.StatusNoContent)
+	assertEqual(t, appStoreField(t, u, "originalTransactionId"), sub.Transaction.OriginalTransactionID)
+	e.expectPlan(t, u, "plus")
+}
+
+// While one subscription is being stored, another request links another one.
+func TestAppStoreConcurrentLinks(t *testing.T) {
+	ctx := context.Background()
+	e, slow := newSlowAppStoreEnv(t, appstore.Production)
+
+	t.Run("in place of the same ended one", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		old := expired(e.buy(t, u, appstore.Production))
+		e.store.SetSubscription(old)
+		e.send(t, u, old, http.StatusNoContent)
+
+		first, second := newSubscription(appstore.Production), newSubscription(appstore.Production)
+		e.store.SetSubscription(first)
+		e.store.SetSubscription(second)
+		during := func() { e.send(t, u, first, http.StatusNoContent) }
+		slow.during.Store(&during)
+		e.send(t, u, second, http.StatusConflict)
+		assertEqual(t, appStoreField(t, u, "originalTransactionId"), first.Transaction.OriginalTransactionID)
+	})
+
+	t.Run("and another account takes this one", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+		other, _ := testutil.NewUser(t, ctx)
+		sub := newSubscription(appstore.Production)
+		e.store.SetSubscription(sub)
+		during := func() {
+			e.buyAgain(t, u, appstore.Production)
+			e.send(t, other, sub, http.StatusNoContent)
+		}
+		slow.during.Store(&during)
+		body := fmt.Sprintf(`{"signedTransaction":%q}`, e.store.Chain.Sign(sub.Transaction))
+		rec := call(t, e.Handler, http.MethodPost, "/api/billing/apple/transactions", u, body)
+		expectStatus(t, rec, http.StatusConflict)
+		if !strings.Contains(rec.Body.String(), "belongs to another Linksort account") {
+			t.Errorf("unexpected message: %s", rec.Body)
+		}
+		assertEqual(t, appStoreField(t, other, "originalTransactionId"), sub.Transaction.OriginalTransactionID)
+	})
+}
+
 func TestAppStoreUnknownProduct(t *testing.T) {
 	alarms := testutil.CaptureAlarms(t)
 	e := newAppStoreEnv(t, nil, appstore.Production)
