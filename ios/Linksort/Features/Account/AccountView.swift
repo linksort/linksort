@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import LinksortKit
 
-/// `Account.jsx`: Profile · Plan · AI features (iOS only) · API Access · Import from Pocket · Download Your Data · Danger.
+/// `Account.jsx`: Profile · Plan · AI features · API Access · Import from Pocket · Download Your Data · Danger.
 struct AccountView: View {
     @Environment(AppState.self) private var app
     @Environment(Store.self) private var store

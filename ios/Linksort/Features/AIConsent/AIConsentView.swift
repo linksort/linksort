@@ -28,7 +28,7 @@ struct AIConsentView: View {
                     LSDivider()
                     item("Reading pages stays on either way", "When you save a link, Linksort reads the page. If it can't, Context.dev, String or Diffbot may read it for us, and Iframely looks up its title, description and image. They receive the address of the page. Reading a page isn't an AI feature.")
                     LSDivider()
-                    paragraph("Your answer applies to the app and the web. You can change it under Account in this app. If you don't allow AI, everything else keeps working.")
+                    paragraph("Your answer applies to the app and the web. You can change it under Account in either one. If you don't allow AI, everything else keeps working.")
                     SwiftUI.Link("Privacy policy", destination: LinksortConfig.privacyURL)
                         .font(.lsSm)
                         .foregroundStyle(Theme.Colors.brand500)
