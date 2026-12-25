@@ -151,6 +151,26 @@ export function useUpdateUser() {
   );
 }
 
+/*
+ * The mutation takes whether AI may be used in this account.
+ */
+export function useSetAIConsent() {
+  const queryClient = useQueryClient();
+
+  return useMutation(
+    (allowed) =>
+      apiFetch(`/api/users/ai-consent`, {
+        body: { allowed },
+        method: "PUT",
+      }),
+    {
+      onSuccess: (data) => {
+        queryClient.setQueryData("user", data.user);
+      },
+    }
+  );
+}
+
 export function useDeleteUser() {
   const history = useHistory();
   const queryClient = useQueryClient();

@@ -1,7 +1,7 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ChakraProvider } from "@chakra-ui/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "react-query";
 
 import Account from "../Account";
@@ -47,7 +47,9 @@ function renderAccount(user) {
     <QueryClientProvider client={queryClient}>
       <ChakraProvider>
         <MemoryRouter initialEntries={["/account"]}>
-          <Account />
+          <Route path="/account">
+            <Account />
+          </Route>
         </MemoryRouter>
       </ChakraProvider>
     </QueryClientProvider>
@@ -146,5 +148,64 @@ describe("Account deletion warning for App Store subscriptions", () => {
         expect.objectContaining({ method: "DELETE" })
       );
     });
+  });
+});
+
+describe("AI features setting", () => {
+  const plus = {
+    plan: "plus",
+    features: { assistant: true, autoTags: true, summaries: true },
+  };
+  const getSwitch = () =>
+    screen.queryByRole("checkbox", { name: "Use AI in this account" });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("is on for a plan with AI that hasn't answered", () => {
+    renderAccount(makeUser({ ...plus, aiConsent: null }));
+    expect(getSwitch()).toBeChecked();
+  });
+
+  it("is hidden on the free plan, unless there is an answer", () => {
+    renderAccount(makeUser({ aiConsent: null })).unmount();
+    expect(getSwitch()).not.toBeInTheDocument();
+
+    renderAccount(makeUser({ aiConsent: { allowed: false } }));
+    expect(getSwitch()).not.toBeChecked();
+  });
+
+  it("saves the answer in both directions", async () => {
+    apiFetch.mockImplementation((_, { body }) =>
+      Promise.resolve({ user: makeUser({ ...plus, aiConsent: body }) })
+    );
+    renderAccount(makeUser({ ...plus, aiConsent: null }));
+
+    fireEvent.click(getSwitch());
+    await waitFor(() => expect(getSwitch()).not.toBeChecked());
+    expect(apiFetch).toHaveBeenLastCalledWith("/api/users/ai-consent", {
+      method: "PUT",
+      body: { allowed: false },
+    });
+
+    await waitFor(() => expect(getSwitch()).toBeEnabled());
+    fireEvent.click(getSwitch());
+    await waitFor(() => expect(getSwitch()).toBeChecked());
+    expect(apiFetch).toHaveBeenLastCalledWith("/api/users/ai-consent", {
+      method: "PUT",
+      body: { allowed: true },
+    });
+  });
+
+  it("keeps the old answer and says so when saving fails", async () => {
+    apiFetch.mockRejectedValue(new Error("nope"));
+    renderAccount(makeUser({ ...plus, aiConsent: { allowed: true } }));
+
+    fireEvent.click(getSwitch());
+    expect(
+      await screen.findByText("We couldn't turn AI off. Please try again.")
+    ).toBeInTheDocument();
+    expect(getSwitch()).toBeChecked();
   });
 });

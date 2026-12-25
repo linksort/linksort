@@ -1,5 +1,6 @@
 import React from "react";
-import { Box, Heading, Text, VStack } from "@chakra-ui/react";
+import { Link as RouterLink } from "react-router-dom";
+import { Box, Heading, Link, Text, VStack } from "@chakra-ui/react";
 
 export default function AIDisabledNotice({
   title = "AI is turned off",
@@ -34,7 +35,11 @@ export default function AIDisabledNotice({
           {title}
         </Heading>
         <Text fontSize="sm" color="gray.700" lineHeight="1.5">
-          {description}
+          {description}{" "}
+          <Link as={RouterLink} to="/account" textDecoration="underline">
+            Change this in your account
+          </Link>
+          .
         </Text>
       </VStack>
     </Box>
