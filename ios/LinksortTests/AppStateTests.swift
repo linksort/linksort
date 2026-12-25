@@ -79,8 +79,8 @@ final class AppStateTests: XCTestCase {
 
     /// A user as the server sends it, with every feature or none depending on
     /// the plan. `plan: nil` leaves both fields out.
-    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true, answeredAt: String = "2026-01-02T03:04:05Z") -> Data {
-        var u: [String: Any] = ["id": id, "email": "\(id)@example.com", "firstName": "Sam", "token": token, "hasSeenWelcomeTour": true]
+    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true, answeredAt: String = "2026-01-02T03:04:05Z", seenTour: Bool = true) -> Data {
+        var u: [String: Any] = ["id": id, "email": "\(id)@example.com", "firstName": "Sam", "token": token, "hasSeenWelcomeTour": seenTour]
         if let plan {
             let has = plan != "free"
             u["plan"] = plan
@@ -549,6 +549,20 @@ final class AppStateTests: XCTestCase {
         app.router.isAIConsentOpen = false
         XCTAssertFalse(app.shouldOfferAIConsent)
         XCTAssertFalse(app.chat.canAsk)
+    }
+
+    func testTheTourGoesBeforeTheQuestionAboutAI() async {
+        let (app, _) = makeApp(token: "token-plus")
+        FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: nil, seenTour: false)) }
+        await app.bootstrap()
+        XCTAssertTrue(app.shouldShowTour)
+        app.offerAIConsent()
+        XCTAssertFalse(app.router.isAIConsentOpen)
+
+        FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: nil)) }
+        await app.markTourCompleted()
+        app.offerAIConsent()
+        XCTAssertTrue(app.router.isAIConsentOpen)
     }
 
     func testAnsweringIsSavedAndCanBeChanged() async throws {

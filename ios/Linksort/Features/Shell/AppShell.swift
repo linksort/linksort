@@ -63,12 +63,13 @@ struct AppShell: View {
                 .presentationDetents([.large])
         }
         .aiConsentSheet(isPresented: $router.isAIConsentOpen)
-        .task(id: app.shouldOfferAIConsent && router.hasNoSheet) {
-            while app.shouldOfferAIConsent, router.hasNoSheet {
-                // Let the screen, or the sheet that just closed, settle first.
+        // `isPresenting` doesn't see the drawer, which is part of this view.
+        .task(id: app.shouldOfferAIConsent && !router.isSidebarDrawerOpen) {
+            while app.shouldOfferAIConsent, !router.isSidebarDrawerOpen {
+                // Let the screen settle first.
                 try? await Task.sleep(for: .seconds(0.8))
                 guard !Task.isCancelled else { return }
-                // A page can have its own sheet, dialog or menu up. Wait for it.
+                // Wait for any sheet, dialog or menu to close.
                 if !Self.isPresenting { app.offerAIConsent() }
             }
         }
