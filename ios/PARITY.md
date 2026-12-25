@@ -15,7 +15,7 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 
 ## Plans (`billing/entitlements.go`, `PlanSection.jsx`, `UpgradePrompt.jsx`, `utils/billing.js`)
 
-Free accounts can use the app; the AI features come with Linksort Plus. The app sells nothing and says nothing about buying: no prices, no "Upgrade" or "Subscribe" buttons, no StoreKit, no checkout or billing-portal links, and no instructions to get Plus elsewhere.
+Free accounts can use the app; the AI features come with Linksort Plus. The app sells Plus through the App Store while the server has that turned on. When it is off, the app says nothing about buying. It never links to the web checkout or billing portal, or says that Plus is sold there.
 
 | Web | iOS | Status |
 |---|---|---|
@@ -23,11 +23,11 @@ Free accounts can use the app; the AI features come with Linksort Plus. The app 
 | Free accounts use the web app without the AI features | Same, in the app and both extensions — tested | ✅ |
 | An account that loses Plus keeps its links and loses the AI features | Same: old chats, summaries and auto tags stay, and the screens follow the refreshed user. Nobody is signed out — tested | ✅ |
 | `402` with `code: "upgrade_required"` → upgrade prompt | The screen that asked shows `PlusPrompt`; a refused chat message goes back to the composer. `AppState.handleUpgradeRequired` refreshes the user once. The request is not retried and the server's message is never shown — tested | ✅ |
-| Free-plan messages in chat, summaries, the tag tree, the link editor and the tour (`UpgradePrompt`) | `PlusPrompt` in chat (after sending; the web replaces the composer) and on the link page; adapted text elsewhere. No button or price | 🟡 |
+| Free-plan messages in chat, summaries, the tag tree, the link editor and the tour (`UpgradePrompt`) | `PlusPrompt` in chat (after sending; the web replaces the composer) and on the link page; adapted text elsewhere. The button opens the paywall and is there only while Plus can be bought in the App Store — tested | 🟡 |
 | Graph: a Plus message when no link is tagged | The graph connects the links through folders and personal tags — tested | 🟡 |
-| Checkout (`POST /api/billing/checkout`, `?plan=plus` sign-up) | Omitted | 🚫 |
-| Billing portal (`POST /api/billing/portal`) | Omitted | 🚫 |
-| Account → Plan section (`PlanSection.jsx`) | Omitted | 🚫 |
+| Checkout (`POST /api/billing/checkout`, `?plan=plus` sign-up) | `PaywallView` and `PlusPurchases` with StoreKit 2, `/api/billing/apple/start` and `/api/billing/apple/transactions`, plus "Restore purchases". The web checkout is omitted — tested | 🟡 |
+| Billing portal (`POST /api/billing/portal`) | "Manage subscription" opens Apple's sheet for App Store subscriptions. The portal is omitted; the app says such a plan is managed on linksort.com | 🟡 |
+| Account → Plan section (`PlanSection.jsx`) | `PlanSection` / `PlanSummary`: free, early, web, App Store or both, with the grace period, cancelled and ended states — tested | ✅ |
 | (iOS) Safari extension's own sign-in form | Free and Plus accounts alike | ✅ |
 | (iOS) Share Extension | Has no sign-in form; once the app has removed the token it says "Please sign in to the Linksort app first." — end-to-end tested | ✅ |
 
@@ -161,11 +161,11 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Web | iOS | Status |
 |---|---|---|
 | Profile (first, last, email with "We'll never sell your email.", brand "Update"; "Profile updated") | `ProfileSection` | ✅ |
-| Plan (`PlanSection`: current plan, price, checkout and billing portal) | Omitted for this release (see "Plans") | 🚫 |
+| Plan (`PlanSection`: current plan, price, checkout and billing portal) | `PlanSection`; the price is on the paywall (see "Plans") | 🟡 |
 | API Access (masked last 4, Show/Hide Key, API Docs) + Copy | `APIAccessSection` | ✅ |
 | Import from Pocket (CSV → multipart → "Import complete") | `ImportPocketSection` (`fileImporter`) | ✅ |
 | Download Your Data (zip → share sheet / Files) | `DownloadDataSection` | ✅ |
-| Danger: delete account with confirmation copy, "Yes, Delete" / "No, Cancel" | `DangerSection` | ✅ |
+| Danger: delete account with confirmation copy, "Yes, Delete" / "No, Cancel" | `DangerSection`. When Apple will go on billing it says so first, with "Manage subscription" and "Delete anyway" — tested | ✅ |
 
 ## Extensions screen (`Extensions.jsx`)
 

@@ -32,12 +32,17 @@ web client, Go code and Swagger documentation are relative to the repository roo
   answers a request made with a token that has since been replaced.
 - Free accounts can use the app and both extensions; the AI features come with
   Linksort Plus. Decide with `User.has(_:)` (`Store.has` in the app), which
-  reads the server's `user.features`; never use `plan`, `billing` or dates. Don't
+  reads the server's `user.features`; never use `plan`, `billing` or dates
+  (`billing` only describes the plan in Account). Don't
   send an AI request the account doesn't include, and where a screen would
   have shown one, use the shared `PlusPrompt`. A `402 upgrade_required` shows
   that prompt and never ends the session; the server's message is never shown.
-  The app and both extensions say nothing about buying: no prices, purchase
-  buttons, purchase links or StoreKit (README → *Plans*).
+- Plus is bought only through `PlusPurchases` and `PaywallView` (README → *App
+  Store purchases*). Never finish a transaction before the server has accepted
+  it, and never send one by itself for another account's token. No price or
+  product ID in the app's code. Nothing about buying may show unless
+  `PlusPurchases.offer` is set, and never mention buying on the web. The
+  extensions say nothing about buying.
 - The shared Keychain item is the *only* place a token lives, and nothing may
   cache it: the Share Extension and the Safari native host are long-lived
   processes, so a copy there would survive the app's sign-out or an account
