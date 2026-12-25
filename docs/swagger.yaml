@@ -47,6 +47,21 @@ definitions:
     x-enum-varnames:
     - ToolUseTypeRequest
     - ToolUseTypeResponse
+  billing.AppStoreStartResponse:
+    properties:
+      appAccountToken:
+        description: AppAccountToken ties the purchase to the account. Pass it to
+          StoreKit.
+        type: string
+      productId:
+        type: string
+    type: object
+  billing.AppStoreTransactionRequest:
+    properties:
+      signedTransaction:
+        description: SignedTransaction is StoreKit's jwsRepresentation of the transaction.
+        type: string
+    type: object
   billing.URLResponse:
     properties:
       url:
@@ -280,6 +295,22 @@ definitions:
       answeredAt:
         type: string
     type: object
+  model.AppStoreView:
+    properties:
+      autoRenew:
+        description: |-
+          AutoRenew means that Apple will charge the user again. We can't stop
+          that, so clients must warn her before she deletes her account.
+        type: boolean
+      expiresAt:
+        type: string
+      sandbox:
+        description: Sandbox marks a test purchase, for which nobody paid.
+        type: boolean
+      status:
+        description: Status is active, grace_period, billing_retry, expired or revoked.
+        type: string
+    type: object
   model.BillingStatus:
     enum:
     - none
@@ -298,6 +329,8 @@ definitions:
     - BillingStatusGrandfathered
   model.BillingView:
     properties:
+      appStore:
+        $ref: '#/definitions/model.AppStoreView'
       canManage:
         type: boolean
       cancelAtPeriodEnd:
@@ -308,6 +341,13 @@ definitions:
         type: boolean
       price:
         $ref: '#/definitions/model.Price'
+      sources:
+        description: |-
+          Sources lists what gives the user the paid plan. It and AppStore are left
+          out unless App Store purchases are configured.
+        items:
+          $ref: '#/definitions/model.PlanSource'
+        type: array
       status:
         $ref: '#/definitions/model.BillingStatus'
     type: object
@@ -461,6 +501,16 @@ definitions:
     x-enum-varnames:
     - PlanFree
     - PlanPlus
+  model.PlanSource:
+    enum:
+    - grandfathered
+    - stripe
+    - apple
+    type: string
+    x-enum-varnames:
+    - PlanSourceGrandfathered
+    - PlanSourceStripe
+    - PlanSourceAppStore
   model.Price:
     properties:
       currency:
@@ -593,6 +643,99 @@ info:
   title: Linksort API
   version: "1.0"
 paths:
+  /billing/apple/notifications:
+    post:
+      description: Called by Apple, version 2 only. Authenticated by the signature
+        on its payload; 400 if it does not verify.
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      summary: Receive an App Store Server Notification
+      tags:
+      - billing
+  /billing/apple/start:
+    post:
+      description: Returns what to buy with StoreKit. 409 if the user has Linksort
+        Plus already; 404 if App Store purchases are off.
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/billing.AppStoreStartResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      security:
+      - ApiKeyAuth: []
+      summary: Prepare an App Store purchase of Linksort Plus
+      tags:
+      - billing
+  /billing/apple/transactions:
+    post:
+      description: 'For a new purchase, a restored one or an update. After a 204,
+        finish the transaction and reload the user: an expired subscription is accepted
+        too. 400 if the purchase can''t be verified; 409 if it can''t be used on this
+        account; 404 if App Store purchases are off.'
+      parameters:
+      - description: The signed transaction
+        in: body
+        name: AppStoreTransactionRequest
+        required: true
+        schema:
+          $ref: '#/definitions/billing.AppStoreTransactionRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/payload.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/payload.Error'
+      security:
+      - ApiKeyAuth: []
+      summary: Link an App Store purchase to the account
+      tags:
+      - billing
   /billing/checkout:
     post:
       description: Returns the URL of a hosted checkout page. 409 if the user already

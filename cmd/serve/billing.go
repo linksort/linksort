@@ -40,8 +40,17 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 		provider = "stripe"
 	}
 
+	appStore, err := appStoreConfig(getenv, isProd)
+	if err != nil {
+		return cfg, err
+	}
+
 	switch provider {
 	case "":
+		if appStore != nil {
+			return cfg, fmt.Errorf("billing: App Store purchases need a BILLING_PROVIDER")
+		}
+
 		return cfg, nil
 	case "stripe":
 		var missing []string
@@ -105,6 +114,7 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 	cfg.WebhookSecret = webhookSecret
 	cfg.UserStore = uc
 	cfg.EventStore = db.NewBillingEventStore(client)
+	cfg.AppStore = appStore
 
 	prices := &billing.PriceCache{Provider: cfg.Provider, PriceID: priceID}
 	prices.Warm(context.Background())
