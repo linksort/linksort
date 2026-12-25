@@ -280,6 +280,8 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
 - `PUT /api/conversations/{id}/converse` streams NDJSON (`textDelta` /
   `toolUseDelta`); `StreamingResponse` accumulates it and `MessageGrouping`
   merges assistant text + tool-use pairs into bubbles exactly like the web.
+  A reply that fails halfway ends in `{"error":true}` and is treated like any
+  other failed message.
 - **Automatic link reviews.** When the chat pane is on screen (sheet on iPhone,
   trailing column on wide iPad) the app calls `POST /api/conversations/review`
   once per foreground session (`ChatModel.startLinkReviewIfDue`; the attempt

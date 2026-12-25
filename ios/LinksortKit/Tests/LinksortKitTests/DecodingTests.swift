@@ -116,6 +116,13 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(events[3].toolUseDelta?.resolvedStatus, .success)
     }
 
+    func testDecodeTheLineThatEndsAFailedReply() {
+        for end in ["", "\n"] {
+            let events = NDJSONParser.parseConverseEvents(Data((#"{"textDelta":"Half"}"# + "\n" + #"{"error":true}"# + end).utf8))
+            XCTAssertEqual(events, [ConverseEvent(textDelta: "Half"), ConverseEvent(error: true)])
+        }
+    }
+
     func testEncodeUpdateLinkRequestOmitsNils() throws {
         let data = try APIClient.encoder.encode(UpdateLinkRequest(isFavorite: true))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

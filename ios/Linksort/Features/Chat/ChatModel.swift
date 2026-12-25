@@ -255,6 +255,7 @@ final class ChatModel {
 
         do {
             for try await event in api.converse(conversationId: conversationId, request) {
+                if event.error == true { throw APIError.unknown(APIError.interruptedReplyMessage) }
                 if streamingStatus == .connecting { streamingStatus = .streaming }
                 streamingResponse.apply(event)
                 if let delta = event.toolUseDelta, delta.resolvedStatus == .success {

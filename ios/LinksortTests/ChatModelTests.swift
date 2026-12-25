@@ -236,8 +236,8 @@ final class ChatModelTests: XCTestCase {
     }
 
     /// Sends "Tidy my links" in a chat where that was already said once. The
-    /// turn answers 500; afterwards the server has `messages`.
-    private func sendAndFail(typing newer: String? = nil, savedAfterwards messages: [String]) async -> ChatModel {
+    /// turn answers `failure`; afterwards the server has `messages`.
+    private func sendAndFail(_ failure: (Int, String) = (500, #"{"message":"Oops"}"#), typing newer: String? = nil, savedAfterwards messages: [String]) async -> ChatModel {
         let chat = makeChat()
         var turns = 0
         FakeProtocol.handler = { [self] req in
@@ -246,7 +246,7 @@ final class ChatModelTests: XCTestCase {
             case ("GET", "/api/conversations/c1"): return (200, conversation(messages: turns == 0 ? ["Tidy my links"] : messages))
             case ("PUT", "/api/conversations/c1/converse"):
                 turns += 1
-                return (500, json(["message": "Oops"]))
+                return (failure.0, Data(failure.1.utf8))
             default: return (404, Data())
             }
         }
@@ -266,6 +266,15 @@ final class ChatModelTests: XCTestCase {
     func testAFailedMessageGoesBackToTheComposer() async {
         let chat = await sendAndFail(savedAfterwards: ["Tidy my links"])
         XCTAssertEqual(chat.draft, "Tidy my links")
+    }
+
+    /// The status is 200 by the time a reply fails halfway, so the last line
+    /// says so.
+    func testAReplyThatFailsHalfwayIsAFailedMessage() async {
+        let chat = await sendAndFail((200, #"{"textDelta":"Half a rep"}"# + "\n" + #"{"error":true}"# + "\n"), savedAfterwards: ["Tidy my links"])
+        XCTAssertEqual(chat.draft, "Tidy my links")
+        XCTAssertEqual(chat.streamingError, APIError.interruptedReplyMessage)
+        XCTAssertTrue(chat.streamingResponse.isEmpty)
     }
 
     func testAFailedMessageDoesNotReplaceWhatWasTypedSince() async {
