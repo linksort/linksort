@@ -14,6 +14,7 @@
 #   --skip-build       Reuse the app built by a previous run
 #   --sets a,b,c       Subset of sets to render: iphone-6.3, iphone-6.9, ipad-13
 #   --delay SECONDS    Seconds to wait after launch before capturing (default 7)
+#   --detail-index N   Which link of the list the detail shot opens (default 0, the first)
 #   --base-url URL     Point the app at another backend (e.g. http://localhost:8080)
 #
 # Output: DIR/<set>/NN-name.png, e.g. screenshots/iphone-6.3/01-links.png
@@ -30,6 +31,7 @@ OUT="$ROOT/screenshots"
 SKIP_BUILD=0
 SETS="iphone-6.3,iphone-6.9,ipad-13"
 DELAY=7
+DETAIL_INDEX=0
 BASE_URL=""
 BUNDLE_ID="com.linksort.Linksort"
 DERIVED="$ROOT/build/DerivedData"
@@ -40,8 +42,9 @@ while [ $# -gt 0 ]; do
     --skip-build) SKIP_BUILD=1; shift ;;
     --sets) SETS="$2"; shift 2 ;;
     --delay) DELAY="$2"; shift 2 ;;
+    --detail-index) DETAIL_INDEX="$2"; shift 2 ;;
     --base-url) BASE_URL="$2"; shift 2 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -70,7 +73,7 @@ expected_size_for_set() {
 # so the first shot pins it back to tiles and the condensed shot comes last.
 SHOTS=(
   "01-links|view?setting=tiles"
-  "02-link-detail|detail"
+  "02-link-detail|detail?index=$DETAIL_INDEX"
   "03-chat|chat"
   "04-graph|graph"
   "05-organize|sidebar"
