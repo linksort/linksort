@@ -382,16 +382,21 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.store.user?.hasPlus, false)
     }
 
-    /// An old transaction is accepted and changes nothing. The refresh after
-    /// it is still on its way when the purchase is accepted.
+    /// While Apple's sheet is up, an old transaction is accepted and changes
+    /// nothing. The refresh after it is answered between the purchase being
+    /// accepted and the refresh that shows Plus.
     func testAPurchaseIsNotMissedByAnEarlierRefresh() async {
         let app = await launchWithOffer()
         BillingServer.set { $0.acceptingGivesPlus = false; $0.userDelay = 0.6 }
         let asked = BillingServer.count("/api/users")
-        appStore.deliver(for: BillingServer.tokenA)
-        await eventually("the first refresh is on its way") { BillingServer.count("/api/users") == asked + 1 }
-        BillingServer.set { $0.acceptingGivesPlus = true; $0.transactionDelay = 0.3 }
+        appStore.duringPurchase = {
+            self.appStore.deliver(for: BillingServer.tokenA)
+            await self.eventually("the first refresh is on its way") { BillingServer.count("/api/users") == asked + 1 }
+            BillingServer.set { $0.acceptingGivesPlus = true; $0.transactionDelay = 0.3 }
+        }
         await app.purchases.buy()
+        XCTAssertEqual(BillingServer.sent, ["signed-1", "signed-2"])
+        XCTAssertEqual(BillingServer.count("/api/users"), asked + 2)
         XCTAssertEqual(app.store.user?.hasPlus, true)
         XCTAssertEqual(app.purchases.phase, .idle)
         XCTAssertFalse(app.purchases.isUnconfirmed)
