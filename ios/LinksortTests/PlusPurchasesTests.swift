@@ -1,0 +1,460 @@
+import XCTest
+import LinksortKit
+@testable import Linksort
+
+/// Buying, restoring and handing over transactions, with the real `AppState`,
+/// a fake server and a fake App Store. `StoreKitPurchaseTests` runs the same
+/// code against StoreKit.
+@MainActor
+final class PlusPurchasesTests: XCTestCase {
+    private let product = PlusProduct(id: "com.linksort.plus.yearly", displayPrice: "$10.00", period: "year")
+    private var defaults: UserDefaults!
+    private var appStore: FakeAppStore!
+
+    override func setUp() async throws {
+        BillingServer.reset()
+        defaults = UserDefaults(suiteName: "PlusPurchasesTests")
+        defaults.removePersistentDomain(forName: "PlusPurchasesTests")
+        appStore = FakeAppStore(products: [product])
+    }
+
+    /// Signed in as A. Another call is another launch on the same device.
+    private func launch() async -> AppState {
+        let app = AppState(keychain: InMemoryKeychain(token: "token-a"), session: BillingServer.makeSession(), appStore: appStore, accountTokens: AppAccountTokens(defaults: defaults))
+        app.purchases.retryDelays = []
+        app.purchases.startListening()
+        await app.bootstrap()
+        XCTAssertEqual(app.session, .signedIn)
+        return app
+    }
+
+    private func launchWithOffer() async -> AppState {
+        let app = await launch()
+        app.purchases.loadOffer()
+        await eventually("the offer is there") { app.purchases.offer != nil }
+        return app
+    }
+
+    private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
+
+    // MARK: - The offer
+
+    func testTheOfferIsAskedForOncePerSession() async {
+        let app = await launch()
+        for _ in 1...3 { app.purchases.loadOffer() }
+        await eventually("the offer is there") { app.purchases.offer == self.product }
+        app.purchases.loadOffer()
+        await app.refreshOnForeground()
+        await settle()
+        XCTAssertEqual(BillingServer.count("/api/billing/apple/start"), 1)
+    }
+
+    /// Production today: nothing about buying, and no more questions.
+    func testNoOfferWhenTheServerDoesNotSell() async {
+        BillingServer.set { $0.startStatus = 404 }
+        let app = await launch()
+        app.purchases.loadOffer()
+        await eventually("the server has answered") { !app.purchases.isCheckingPlan }
+        await app.refreshOnForeground()
+        app.purchases.loadOffer()
+        await settle()
+        XCTAssertNil(app.purchases.offer)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(BillingServer.count("/api/billing/apple/start"), 1)
+        XCTAssertEqual(app.toasts.toasts, [])
+    }
+
+    func testAFailedQuestionIsQuietAndAskedAgainOnReturn() async {
+        BillingServer.set { $0.startStatus = 0 }
+        let app = await launch()
+        app.purchases.loadOffer()
+        await eventually("the request has failed") { !app.purchases.isCheckingPlan }
+        XCTAssertNil(app.purchases.offer)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(app.toasts.toasts, [])
+
+        BillingServer.set { $0.startStatus = 200 }
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.purchases.offer, product)
+    }
+
+    func testNoOfferWithoutAProduct() async {
+        appStore.products = []
+        let app = await launch()
+        app.purchases.loadOffer()
+        await eventually("the App Store has answered") { !app.purchases.isCheckingPlan }
+        XCTAssertNil(app.purchases.offer)
+    }
+
+    func testAnAccountThatCannotBuyIsNotAskedAbout() async {
+        BillingServer.set { $0.hasPlus = true; $0.billing["status"] = "grandfathered" }
+        let app = await launch()
+        app.purchases.loadOffer()
+        await settle()
+        XCTAssertEqual(BillingServer.count("/api/billing/apple/start"), 0)
+    }
+
+    /// 409: the plan was bought elsewhere since the user was loaded. The user
+    /// is loaded again before the app says anything about the plan.
+    func testAPlanBoughtElsewhereIsLoadedBeforeItIsShown() async {
+        let app = await launch()
+        BillingServer.set { $0.startStatus = 409; $0.hasPlus = true; $0.billing["appStore"] = ["status": "active", "autoRenew": true] }
+        XCTAssertTrue(app.purchases.isCheckingPlan)
+        app.purchases.loadOffer()
+        await eventually("the plan is known") { !app.purchases.isCheckingPlan }
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertNil(app.purchases.offer)
+        XCTAssertFalse(app.purchases.isPlanUnknown)
+    }
+
+    func testAPlanThatCannotBeLoadedIsNotShownAsFree() async {
+        let app = await launch()
+        BillingServer.set { $0.startStatus = 409; $0.userStatus = 500 }
+        app.purchases.loadOffer()
+        await eventually("the server has answered") { app.purchases.isPlanUnknown }
+        BillingServer.set { $0.userStatus = 200; $0.hasPlus = true }
+        await app.purchases.reloadPlan()
+        XCTAssertFalse(app.purchases.isPlanUnknown)
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+    }
+
+    // MARK: - Buying
+
+    func testBuyingGivesPlusAndFinishesTheTransaction() async {
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.map(\.accountToken), [BillingServer.tokenA])
+        XCTAssertEqual(appStore.purchases.map(\.productID), [product.id])
+        XCTAssertEqual(BillingServer.sent, ["signed-1"])
+        XCTAssertEqual(appStore.finished, [1])
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
+    }
+
+    /// The server hasn't said yes yet, so StoreKit must keep the transaction.
+    func testATransactionIsNotFinishedBeforeTheServerAccepts() async {
+        BillingServer.set { $0.transactionDelay = 0.5 }
+        let app = await launchWithOffer()
+        let buying = Task { await app.purchases.buy() }
+        await eventually("the transaction is on its way") { BillingServer.sent == ["signed-1"] }
+        XCTAssertEqual(appStore.finished, [])
+        await buying.value
+        XCTAssertEqual(appStore.finished, [1])
+    }
+
+    func testCancellingSaysNothing() async {
+        appStore.answer = .cancels
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(BillingServer.sent, [])
+        XCTAssertEqual(app.toasts.toasts, [])
+        XCTAssertNotNil(app.purchases.offer)
+    }
+
+    func testAFailedPurchaseSaysSo() async {
+        appStore.answer = .fails
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        guard case .failed = app.purchases.phase else { return XCTFail("\(app.purchases.phase)") }
+        XCTAssertEqual(BillingServer.sent, [])
+    }
+
+    func testAskToBuyWaitsForTheApproval() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.phase, .waitingForApproval)
+        XCTAssertEqual(BillingServer.sent, [])
+        appStore.approve()
+        await eventually("the account has Plus") { app.store.user?.hasPlus == true }
+        await eventually("nothing is waiting") { app.purchases.phase == .idle }
+        XCTAssertEqual(appStore.finished, [1])
+    }
+
+    /// The server is asked again right before buying: a plan bought elsewhere
+    /// meanwhile must not be paid for twice.
+    func testNothingIsBoughtWhenTheAccountHasAPlanByNow() async {
+        let app = await launchWithOffer()
+        BillingServer.set { $0.startStatus = 409; $0.hasPlus = true; $0.billing["status"] = "active" }
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.count, 0)
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertNil(app.purchases.offer)
+    }
+
+    func testNothingIsBoughtAtAPriceThatWasNotShown() async {
+        let app = await launchWithOffer()
+        let dearer = PlusProduct(id: product.id, displayPrice: "$12.00", period: "year")
+        appStore.products = [dearer]
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.count, 0)
+        XCTAssertEqual(app.purchases.offer, dearer)
+        guard case .failed = app.purchases.phase else { return XCTFail("\(app.purchases.phase)") }
+    }
+
+    func testARefusedTransactionStaysUnfinishedAndSaysWhy() async {
+        BillingServer.set { $0.transactionStatus = 409; $0.message = "This subscription belongs to another Linksort account." }
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.phase, .failed("This subscription belongs to another Linksort account."))
+        XCTAssertEqual(appStore.finished, [])
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        // Asking again wouldn't change the answer.
+        await app.refreshOnForeground()
+        XCTAssertEqual(BillingServer.sent, ["signed-1"])
+    }
+
+    // MARK: - Paid, not confirmed
+
+    private func buyUnconfirmed(status: Int = 0) async -> AppState {
+        BillingServer.set { $0.transactionStatus = status }
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertTrue(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(appStore.finished, [])
+        XCTAssertEqual(app.store.user?.hasPlus, false)
+        return app
+    }
+
+    func testAPaymentIsConfirmedOnReturnToTheApp() async {
+        // 404: purchases were turned off in the middle of one.
+        for status in [0, 500, 404] {
+            BillingServer.reset()
+            appStore = FakeAppStore(products: [product])
+            let app = await buyUnconfirmed(status: status)
+            await app.purchases.buy()
+            XCTAssertEqual(appStore.purchases.count, 1, "can't be bought twice")
+            BillingServer.set { $0.transactionStatus = 204 }
+            await app.refreshOnForeground()
+            XCTAssertEqual(app.store.user?.hasPlus, true, "\(status)")
+            XCTAssertFalse(app.purchases.isUnconfirmed, "\(status)")
+            XCTAssertEqual(appStore.finished, [1], "\(status)")
+        }
+    }
+
+    func testAPaymentIsConfirmedAtTheNextLaunch() async {
+        _ = await buyUnconfirmed()
+        BillingServer.set { $0.transactionStatus = 204 }
+        let next = await launch()
+        await eventually("the account has Plus") { next.store.user?.hasPlus == true }
+        XCTAssertEqual(appStore.finished, [1])
+    }
+
+    func testAPaymentIsConfirmedWhileTheAppStaysOpen() async {
+        BillingServer.set { $0.transactionStatus = 500 }
+        let app = await launchWithOffer()
+        app.purchases.retryDelays = [.milliseconds(50)]
+        await app.purchases.buy()
+        await eventually("it was tried again") { BillingServer.sent.count >= 3 }
+        BillingServer.set { $0.transactionStatus = 204 }
+        await eventually("the account has Plus") { app.store.user?.hasPlus == true }
+        await eventually("the payment is confirmed") { !app.purchases.isUnconfirmed }
+        let count = BillingServer.sent.count
+        await settle()
+        XCTAssertEqual(BillingServer.sent.count, count, "and it stops")
+    }
+
+    func testTryAgainConfirmsThePayment() async {
+        let app = await buyUnconfirmed()
+        await app.purchases.confirm()
+        XCTAssertTrue(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        BillingServer.set { $0.transactionStatus = 204 }
+        await app.purchases.confirm()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+    }
+
+    /// Accepted, but the connection dropped before the user came back.
+    func testAFailedReloadAfterwardsIsTriedAgain() async {
+        let app = await launchWithOffer()
+        BillingServer.set { $0.userStatus = 500 }
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.finished, [1])
+        XCTAssertTrue(app.purchases.isUnconfirmed)
+        BillingServer.set { $0.userStatus = 200 }
+        await app.purchases.confirm()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+    }
+
+    // MARK: - Whose transaction it is
+
+    func testARenewalIsHandedOver() async {
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        appStore.deliver(for: BillingServer.tokenA)
+        await eventually("the renewal is finished") { self.appStore.finished == [1, 2] }
+        XCTAssertEqual(BillingServer.sent, ["signed-1", "signed-2"])
+        XCTAssertEqual(app.purchases.phase, .idle)
+        await settle()
+        XCTAssertEqual(app.toasts.toasts.count, 1, "only about the purchase")
+    }
+
+    /// Several people can use Linksort with one Apple Account.
+    func testTransactionsOfOthersAreLeftAlone() async {
+        let app = await launchWithOffer()
+        appStore.deliver(for: BillingServer.tokenB)
+        appStore.deliver(for: nil)
+        await app.refreshOnForeground()
+        await settle()
+        XCTAssertEqual(BillingServer.sent, [])
+        XCTAssertEqual(appStore.finished, [])
+    }
+
+    /// A pays, the connection drops, and B signs in on the same device.
+    func testAnUnconfirmedPaymentWaitsForItsAccount() async throws {
+        let app = await buyUnconfirmed()
+        app.signOut()
+        BillingServer.set { $0.transactionStatus = 204 }
+        try await app.signIn(email: "b@example.com", password: "secret1")
+        app.purchases.loadOffer()
+        await eventually("B sees the offer") { app.purchases.offer != nil }
+        await app.refreshOnForeground()
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertFalse(BillingServer.state.get().log.contains { $0.transaction != nil && $0.token == "token-b" })
+        XCTAssertEqual(appStore.finished, [])
+
+        app.signOut()
+        let a = await launch()
+        await eventually("A has Plus") { a.store.user?.hasPlus == true }
+        XCTAssertEqual(appStore.finished, [1])
+    }
+
+    /// The session ends while Apple's sheet is up.
+    func testSigningOutDuringAPurchaseSendsNothing() async {
+        let app = await launchWithOffer()
+        appStore.duringPurchase = { app.signOut() }
+        await app.purchases.buy()
+        await settle()
+        XCTAssertEqual(BillingServer.sent, [])
+        XCTAssertEqual(appStore.finished, [])
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertNil(app.purchases.offer)
+    }
+
+    /// Returning from Apple's sheet also looks for unfinished transactions.
+    func testATransactionIsSentOnceAtATime() async {
+        BillingServer.set { $0.transactionDelay = 0.3 }
+        let app = await launchWithOffer()
+        let buying = Task { await app.purchases.buy() }
+        await eventually("the transaction is on its way") { BillingServer.sent.count == 1 }
+        await app.refreshOnForeground()
+        await buying.value
+        XCTAssertEqual(BillingServer.sent, ["signed-1"])
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
+    }
+
+    // MARK: - Restoring
+
+    func testRestoring() async {
+        appStore.entitlements = [appStore.makeTransaction(for: BillingServer.tokenB)]
+        let app = await launchWithOffer()
+        await app.purchases.restore()
+        XCTAssertEqual(appStore.syncCount, 0, "no password needed")
+        XCTAssertEqual(BillingServer.sent, ["signed-1"])
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+    }
+
+    func testRestoringAsksTheAppStoreWhenTheDeviceKnowsNothing() async {
+        appStore.entitlementsAfterSync = [appStore.makeTransaction(for: nil)]
+        let app = await launchWithOffer()
+        await app.purchases.restore()
+        XCTAssertEqual(appStore.syncCount, 1)
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+    }
+
+    func testRestoringWithNothingToRestore() async {
+        let app = await launchWithOffer()
+        await app.purchases.restore()
+        XCTAssertEqual(app.purchases.phase, .failed("We didn't find a Linksort Plus subscription on this Apple Account."))
+    }
+
+    func testRestoringSomebodyElsesSubscription() async {
+        BillingServer.set { $0.transactionStatus = 409; $0.message = "This subscription belongs to another Linksort account." }
+        appStore.entitlements = [appStore.makeTransaction(for: BillingServer.tokenB)]
+        let app = await launchWithOffer()
+        await app.purchases.restore()
+        XCTAssertEqual(app.purchases.phase, .failed("This subscription belongs to another Linksort account."))
+        XCTAssertEqual(app.store.user?.hasPlus, false)
+    }
+
+    /// Not a payment that went through just now, so it doesn't say so.
+    func testRestoringOffline() async {
+        BillingServer.set { $0.transactionStatus = 0 }
+        appStore.entitlements = [appStore.makeTransaction(for: BillingServer.tokenB)]
+        let app = await launchWithOffer()
+        await app.purchases.restore()
+        XCTAssertEqual(app.purchases.phase, .failed("We couldn't reach Linksort. Please try again."))
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+    }
+}
+
+/// What Account says about each plan.
+final class PlanSummaryTests: XCTestCase {
+    private let date = Date(timeIntervalSince1970: 1_800_000_000)
+    private var day: String { date.formatted(date: .long, time: .omitted) }
+
+    private func plan(_ billing: Billing?, plus: Bool) -> PlanSummary? {
+        PlanSummary(user: User(id: "a", email: "", firstName: "", token: "", features: plus ? .all : .none, billing: billing))
+    }
+
+    private func apple(_ status: AppStoreBilling.Status, renews: Bool = false) -> AppStoreBilling {
+        AppStoreBilling(status: status, autoRenew: renews, expiresAt: date)
+    }
+
+    private struct Expected {
+        var name = "Linksort Plus"
+        var badge: String?
+        var says: [String]
+        var manages = false
+        var canBuy = false
+    }
+
+    func testEveryState() throws {
+        let states: [(String, Billing, plus: Bool, Expected)] = [
+            ("free", Billing(), false, Expected(name: "Free", badge: nil, says: ["save"], canBuy: true)),
+            ("early", Billing(status: .grandfathered), true, Expected(badge: "Free for early members", says: ["free for you"])),
+            ("web", Billing(status: .active, currentPeriodEnd: date), true, Expected(badge: "Active", says: ["Renews on \(day)", "linksort.com"])),
+            ("web ending", Billing(status: .active, currentPeriodEnd: date, cancelAtPeriodEnd: true), true, Expected(badge: "Ends soon", says: ["Ends on \(day)"])),
+            ("web late", Billing(status: .pastDue), true, Expected(badge: "Payment issue", says: ["didn't go through."])),
+            ("web late, paused", Billing(status: .pastDue), false, Expected(badge: "Payment issue", says: ["paused"])),
+            ("web over", Billing(status: .canceled), false, Expected(name: "Free", badge: nil, says: ["save"], canBuy: true)),
+            ("apple", Billing(appStore: apple(.active, renews: true)), true, Expected(badge: "Active", says: ["App Store", "Renews on \(day)"], manages: true)),
+            ("apple cancelled", Billing(appStore: apple(.active)), true, Expected(badge: "Ends soon", says: ["Ends on \(day)"], manages: true)),
+            ("apple grace", Billing(appStore: apple(.gracePeriod, renews: true)), true, Expected(badge: "Payment issue", says: ["You keep Linksort Plus"], manages: true)),
+            ("apple retry", Billing(appStore: apple(.billingRetry, renews: true)), false, Expected(badge: "Payment issue", says: ["paused"], manages: true)),
+            ("apple expired", Billing(appStore: apple(.expired)), false, Expected(name: "Free", badge: nil, says: ["ended on \(day)"], canBuy: true)),
+            ("apple refunded", Billing(appStore: apple(.revoked)), false, Expected(name: "Free", badge: nil, says: ["refunded"], canBuy: true)),
+            ("both", Billing(status: .active, appStore: apple(.active, renews: true)), true, Expected(badge: "Active", says: ["linksort.com", "pay for both"], manages: true)),
+            ("early and apple", Billing(status: .grandfathered, appStore: apple(.active, renews: true)), true, Expected(badge: "Free for early members", says: ["don't need it"], manages: true)),
+        ]
+        for (name, billing, plus, expected) in states {
+            let plan = try XCTUnwrap(plan(billing, plus: plus), name)
+            XCTAssertEqual(plan.name, expected.name, name)
+            XCTAssertEqual(plan.badge?.text, expected.badge, name)
+            let text = plan.text + " " + (plan.appStoreNote ?? "")
+            for words in expected.says { XCTAssertTrue(text.contains(words), "\(name): \(text)") }
+            XCTAssertEqual(plan.canManageInAppStore, expected.manages, name)
+            XCTAssertEqual(plan.canBuy, expected.canBuy, name)
+            for character in ["!", "\u{2014}", "  "] { XCTAssertFalse(text.trimmingCharacters(in: .whitespaces).contains(character), "\(name): \(text)") }
+        }
+    }
+
+    /// The last paid period is over by then, so its date would mislead.
+    func testTheGracePeriodHasNoDate() {
+        XCTAssertEqual(plan(Billing(appStore: apple(.gracePeriod, renews: true)), plus: true)?.text.contains(day), false)
+    }
+
+    func testNoPlanWithoutBilling() {
+        XCTAssertNil(plan(nil, plus: true))
+        XCTAssertNil(plan(Billing(enabled: false), plus: true))
+    }
+}
