@@ -383,12 +383,14 @@ final class PlusPurchases {
 
     private func handle(_ transactions: [StoreTransaction]) async {
         let session = self.session
-        let wasWaiting = isUnconfirmed || mayBeApproved
+        let wasUnconfirmed = isUnconfirmed
+        // Only a current one can be the approved request.
+        let mayBeApproved = self.mayBeApproved
         var refusal: String?
         for transaction in transactions where !refused.contains(transaction.id) {
             let result = await deliver(transaction)
             guard session == self.session else { return }
-            if case let .refused(message) = result { refusal = message }
+            if case let .refused(message) = result, wasUnconfirmed || (mayBeApproved && transaction.isCurrent) { refusal = message }
         }
         if needsRefresh {
             await refreshUser()
@@ -399,7 +401,7 @@ final class PlusPurchases {
         if hasPlus {
             phase = .idle
             isRequestSent = false
-        } else if let refusal, wasWaiting {
+        } else if let refusal {
             isRequestSent = false
             phase = .failed(refusal)
         }

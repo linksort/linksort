@@ -335,6 +335,21 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(appStore.finished, [])
     }
 
+    /// It isn't the request that was approved.
+    func testARefusedOldTransactionKeepsTheRequestNote() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        BillingServer.set { $0.transactionStatus = 409 }
+        appStore.deliver(for: BillingServer.tokenA, isCurrent: false)
+        await eventually("the old one is sent") { BillingServer.sent == ["signed-1"] }
+        await settle()
+        XCTAssertEqual(app.purchases.notice, .requestSent(error: nil))
+
+        appStore.approve()
+        await eventually("the refusal of the request is said") { app.purchases.notice == .failed("Refused.") }
+    }
+
     /// The server is asked again right before buying: a plan bought elsewhere
     /// meanwhile must not be paid for twice.
     func testNothingIsBoughtWhenTheAccountHasAPlanByNow() async {
