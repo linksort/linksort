@@ -87,11 +87,18 @@ final class Store {
         if let toast { toasts.success(toast) }
     }
 
+    /// Link reads need the stored token. Signing out removes it while the old
+    /// screens are still fading out, and their `.task`/`onChange` can still ask
+    /// for links. Sending those requests would only earn a 401 and flash its
+    /// error. Sign-in and launch have the token stored before any list appears.
+    private var canFetch: Bool { api.hasToken }
+
     // MARK: - Link lists
 
     /// Fetches a list if it isn't cached (or is stale). `force` always refetches.
     func fetchLinks(_ query: LinkQuery, force: Bool = false) async {
         if !force, let _ = linkLists[query], !staleLists.contains(query), status(for: query) == .loaded { return }
+        guard canFetch else { return }
         if let inflight = inflightLists[query] {
             await inflight.value
             return
@@ -151,6 +158,7 @@ final class Store {
 
     func fetchLink(id: String, force: Bool = false) async {
         if !force, linkDetails[id] != nil, !staleDetails.contains(id) { return }
+        guard canFetch else { return }
         if let inflight = inflightDetails[id] {
             await inflight.value
             return

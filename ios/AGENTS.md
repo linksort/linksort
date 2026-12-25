@@ -28,7 +28,8 @@ web client, Go code and Swagger documentation are relative to the repository roo
   `SwiftUI.Link` for the view. `SortOrder` is `LinkSortOrder` to avoid the
   Foundation clash.
 - All authenticated calls use `Authorization: Bearer` (CSRF-exempt). A `401`
-  anywhere must sign the user out (`APIClient.unauthorizedHandler`).
+  anywhere must sign the user out (`APIClient.unauthorizedHandler`), unless it
+  answers a request made with a token that has since been replaced.
 - Only accounts with Linksort Plus can use the app in this release. The rule
   is one property, `User.canUseApp` (everything except `plan == "free"`); use
   it wherever Swift needs to know, and never derive it from `billing`, dates
