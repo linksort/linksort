@@ -35,6 +35,7 @@ import NotebookPanel from "../components/NotebookPanel";
 import SelectionToolbar from "../components/SelectionToolbar";
 import HighlightPopover from "../components/HighlightPopover";
 import UpgradePrompt from "../components/UpgradePrompt";
+import AIDisabledNotice from "../components/AIDisabledNotice";
 import { DotDotDotVert, HighlighterIcon } from "../components/CustomIcons";
 import { HEADER_HEIGHT, HEADER_HEIGHT_MOBILE } from "../theme/theme";
 import { useFilters } from "../hooks/filters";
@@ -42,6 +43,8 @@ import { useChatContext } from "../hooks/chat";
 import { isoDateToAtTimeOnDate, isoDateToShortDate } from "../utils/time";
 import {
   hasFeature,
+  isAIConsentDeclined,
+  isAIConsentDeclinedError,
   isBillingEnabled,
   isUpgradeRequiredError,
   PLUS_PLAN_NAME,
@@ -110,6 +113,7 @@ export default function LinkView() {
     handleGenerateSummary,
     isGeneratingSummary,
     summaryError,
+    resetSummary,
   } = useLinkOperations(link);
   const { createHighlight, updateHighlightNote, removeHighlight, isCreating } = useHighlights(linkId);
   const [annotation, setAnnotation] = useState("");
@@ -175,8 +179,28 @@ export default function LinkView() {
     HEADER_HEIGHT,
   ];
   const hasSummary = link.isSummarized;
+  const userConsentDeclined = isAIConsentDeclined(user);
+  const prevUserConsentDeclinedRef = useRef(userConsentDeclined);
   const summaryUpgradeRequired = isUpgradeRequiredError(summaryError);
-  const canSummarize = hasFeature(user, "summaries") && !summaryUpgradeRequired;
+  const summaryConsentDeclined =
+    userConsentDeclined || isAIConsentDeclinedError(summaryError);
+  const canSummarize =
+    !summaryConsentDeclined &&
+    hasFeature(user, "summaries") &&
+    !summaryUpgradeRequired;
+
+  useEffect(() => {
+    const transitionedFromDeclined =
+      prevUserConsentDeclinedRef.current && !userConsentDeclined;
+    prevUserConsentDeclinedRef.current = userConsentDeclined;
+
+    if (
+      isAIConsentDeclinedError(summaryError) &&
+      (transitionedFromDeclined || user?.aiConsent?.allowed === true)
+    ) {
+      resetSummary();
+    }
+  }, [userConsentDeclined, user?.aiConsent?.allowed, summaryError, resetSummary]);
   const highlights = useMemo(() => link.highlights || [], [link.highlights]);
   const hasCorpus = (link.corpus || "").length > 1024;
   const hasDescription = (link.description || "").length > 0;
@@ -788,6 +812,11 @@ export default function LinkView() {
                   </Text>
                 )}
               </Box>
+            ) : summaryConsentDeclined ? (
+              <AIDisabledNotice
+                title="Summary"
+                description="AI is turned off for this account, so summaries aren't generated for new links."
+              />
             ) : !canSummarize && (isBillingEnabled(user) || summaryUpgradeRequired) ? (
               <UpgradePrompt
                 title="Summary"

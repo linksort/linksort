@@ -6,7 +6,12 @@ import { TagIcon } from "./CustomIcons";
 import SidebarButton from "./SidebarButton";
 import { useUser } from "../hooks/auth";
 import { useFilters } from "../hooks/filters";
-import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
+import {
+  hasFeature,
+  isAIConsentDeclined,
+  isBillingEnabled,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
 
 function SidebarTagItem({ tag }) {
   const { makeTagLink, tagPath } = useFilters();
@@ -40,9 +45,21 @@ function SidebarTagItem({ tag }) {
 export default function SidebarTagTree() {
   const user = useUser();
   const { tagTree } = user;
+  const aiConsentDeclined = isAIConsentDeclined(user);
   const canAutoTag = hasFeature(user, "autoTags");
 
   if (tagTree.children?.length === 0) {
+    if (aiConsentDeclined) {
+      return (
+        <VStack spacing={2} align="left">
+          <Text fontSize="sm" color="gray.600">
+            AI is turned off for this account, so new links aren't auto-tagged.
+            You can still organize links with folders and personal tags.
+          </Text>
+        </VStack>
+      );
+    }
+
     if (!canAutoTag) {
       return (
         <VStack spacing={2} align="left">

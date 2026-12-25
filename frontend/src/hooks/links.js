@@ -5,7 +5,10 @@ import pick from "lodash/pick";
 import queryString from "query-string";
 
 import apiFetch from "../utils/apiFetch";
-import { isUpgradeRequiredError } from "../utils/billing";
+import {
+  isAIConsentDeclinedError,
+  isUpgradeRequiredError,
+} from "../utils/billing";
 import {
   useFilterParams,
   FILTER_KEY_SORT,
@@ -114,7 +117,7 @@ export function useGenerateSummary(linkId) {
         }
       },
       onError: (error) => {
-        if (isUpgradeRequiredError(error)) {
+        if (isUpgradeRequiredError(error) || isAIConsentDeclinedError(error)) {
           queryClient.invalidateQueries("user");
           return;
         }
@@ -240,6 +243,7 @@ export function useLinkOperations(link = {}) {
     mutateAsync: generateSummary,
     isLoading: isGeneratingSummary,
     error: summaryError,
+    reset: resetSummary,
   } = useGenerateSummary(link.id);
   const [isFavoriting, setIsFavoriting] = useState(false);
   const [isMovingFolders, setIsMovingFolders] = useState(false);
@@ -331,6 +335,7 @@ export function useLinkOperations(link = {}) {
       handleGenerateSummary,
       isGeneratingSummary,
       summaryError,
+      resetSummary,
       handleToggleIsFavorite,
       isFavoriting,
       handleMoveToFolder,
@@ -344,6 +349,7 @@ export function useLinkOperations(link = {}) {
     isDeleting,
     isGeneratingSummary,
     summaryError,
+    resetSummary,
     isFavoriting,
     isMovingFolders,
     isSavingAnnotation,

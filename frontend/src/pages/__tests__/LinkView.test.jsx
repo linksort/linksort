@@ -157,4 +157,168 @@ describe("LinkView summary gating", () => {
     });
     consoleErrorSpy.mockRestore();
   });
+
+  it("skips summarize endpoint and shows calm AI-off notice when aiConsent.allowed is false", () => {
+    const declinedUser = {
+      ...freeUser,
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: { allowed: false, answeredAt: "2026-12-24T12:00:00Z" },
+    };
+
+    renderLinkView(declinedUser, baseLink);
+
+    expect(screen.getByText("How index cards work")).toBeInTheDocument();
+    expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
+    expect(screen.getByText(/AI is turned off/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      "/api/links/link-1/summarize",
+      expect.anything()
+    );
+  });
+
+  it("shows calm AI-off notice without upsell when stale user gets 403 ai_consent_declined", async () => {
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const staleUser = {
+      ...freeUser,
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: null,
+    };
+    const refreshedDeclinedUser = {
+      ...staleUser,
+      aiConsent: { allowed: false, answeredAt: "2026-12-24T12:00:00Z" },
+    };
+
+    apiFetch.mockImplementation((url) => {
+      if (url === "/api/links/link-1/summarize") {
+        return Promise.reject(
+          new ApiError(
+            {
+              message: "AI is turned off for this account.",
+              code: "ai_consent_declined",
+            },
+            403
+          )
+        );
+      }
+      if (url === "/api/users") {
+        return Promise.resolve({ user: refreshedDeclinedUser });
+      }
+      return Promise.resolve({ link: baseLink });
+    });
+
+    renderLinkView(staleUser, baseLink);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("still requests summarize automatically when aiConsent is null (unanswered)", async () => {
+    const unansweredPlusUser = {
+      ...freeUser,
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: null,
+    };
+
+    apiFetch.mockResolvedValue({
+      link: { ...baseLink, isSummarized: true, summary: "Auto summary." },
+    });
+
+    renderLinkView(unansweredPlusUser, baseLink);
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith("/api/links/link-1/summarize", {
+        body: {},
+        method: "POST",
+      });
+    });
+  });
+
+  it("recovers without a page reload when user changes from declined to allowed even after a stale 403 summaryError", async () => {
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const staleUser = {
+      ...freeUser,
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: null,
+    };
+    const declinedUser = {
+      ...staleUser,
+      aiConsent: { allowed: false, answeredAt: "2026-12-24T12:00:00Z" },
+    };
+    const allowedUser = {
+      ...staleUser,
+      aiConsent: { allowed: true, answeredAt: "2026-12-24T13:00:00Z" },
+    };
+
+    let summarizeCalls = 0;
+    apiFetch.mockImplementation((url) => {
+      if (url === "/api/links/link-1/summarize") {
+        summarizeCalls += 1;
+        if (summarizeCalls === 1) {
+          return Promise.reject(
+            new ApiError(
+              {
+                message: "AI is turned off for this account.",
+                code: "ai_consent_declined",
+              },
+              403
+            )
+          );
+        }
+        return Promise.resolve({
+          link: { ...baseLink, isSummarized: true, summary: "Recovered summary." },
+        });
+      }
+      if (url === "/api/users") {
+        return Promise.resolve({ user: declinedUser });
+      }
+      return Promise.resolve({ link: baseLink });
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData("user", staleUser);
+    queryClient.setQueryData(["links", "detail", baseLink.id], baseLink);
+
+    render(
+      <ChakraProvider>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={[`/links/${baseLink.id}`]}>
+            <Route path="/links/:linkId">
+              <LinkView />
+            </Route>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ChakraProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
+    });
+    expect(summarizeCalls).toBe(1);
+
+    // Now user turns AI back on (user query updates without a page reload)
+    queryClient.setQueryData("user", allowedUser);
+
+    await waitFor(() => {
+      expect(summarizeCalls).toBe(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Recovered summary.")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("ai-disabled-notice")).not.toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
 });

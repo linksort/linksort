@@ -7,10 +7,16 @@ import NullScreen from "../components/NullScreen";
 import LoadingScreen from "../components/LoadingScreen";
 import GraphInfoPanel from "../components/GraphInfoPanel";
 import UpgradePrompt from "../components/UpgradePrompt";
+import AIDisabledNotice from "../components/AIDisabledNotice";
 import { useLinks } from "../hooks/links";
 import { useUser } from "../hooks/auth";
 import theme, { darkColors, DARK_MODE_QUERY } from "../theme/theme";
-import { hasFeature, isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
+import {
+  hasFeature,
+  isAIConsentDeclined,
+  isBillingEnabled,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
 
 // This is a hack to get out of the React lifecycle and use vis.js
 // without having React re-render the graph on every load.
@@ -241,6 +247,19 @@ export default function Graph() {
 
   if (isLoading || failureCount > 0) {
     return <LoadingScreen />;
+  }
+
+  if (!hasTaggedLinks && isAIConsentDeclined(user) && !isFetching) {
+    return (
+      <Center padding={6} paddingTop={12}>
+        <Box maxWidth="48ch" width="100%">
+          <AIDisabledNotice
+            title="Topic Graph"
+            description="AI is turned off for this account, so automatic tags aren't generated for the topic graph."
+          />
+        </Box>
+      </Center>
+    );
   }
 
   if (!hasTaggedLinks && !canAutoTag && isBillingEnabled(user) && !isFetching) {
