@@ -74,7 +74,7 @@ final class MockServer: URLProtocol {
     private static let hasPlanElsewhere = ProcessInfo.processInfo.arguments.contains("-MockPlanElsewhere")
     nonisolated(unsafe) private static var hasBoughtPlus = false
     /// `-MockBilling '<json>'`: replaces `user.billing`.
-    private static let billing: [String: Any]? = {
+    nonisolated(unsafe) private static let billing: [String: Any]? = {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-MockBilling"), i + 1 < args.count else { return nil }
         return try? JSONSerialization.jsonObject(with: Data(args[i + 1].utf8)) as? [String: Any]

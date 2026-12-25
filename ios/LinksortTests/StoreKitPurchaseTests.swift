@@ -105,10 +105,17 @@ final class StoreKitPurchaseTests: XCTestCase {
     func testExpiry() async throws {
         let app = await launchAndBuy()
         try appStore.expireSubscription(productIdentifier: productID)
-        let entitlements = await StoreKitClient().currentEntitlements()
+        // StoreKit lists it for up to half a second longer.
+        var entitlements = await StoreKitClient().currentEntitlements()
+        for _ in 0..<50 where !entitlements.isEmpty {
+            try? await Task.sleep(for: .milliseconds(100))
+            entitlements = await StoreKitClient().currentEntitlements()
+        }
         XCTAssertEqual(entitlements.count, 0, "nothing to restore")
 
-        BillingServer.set { $0.hasPlus = false; $0.billing["appStore"] = ["status": "expired", "autoRenew": false] }
+        // Should StoreKit report the old transaction again, the server would
+        // ask Apple and still say no.
+        BillingServer.set { $0.hasPlus = false; $0.acceptingGivesPlus = false; $0.billing["appStore"] = ["status": "expired", "autoRenew": false] }
         await app.refreshOnForeground()
         XCTAssertEqual(app.store.user?.hasPlus, false)
         XCTAssertEqual(app.store.user.flatMap(PlanSummary.init)?.canBuy, true)
