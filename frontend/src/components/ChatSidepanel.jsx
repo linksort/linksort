@@ -15,15 +15,29 @@ import { useUser } from "../hooks/auth";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
 import UpgradePrompt from "./UpgradePrompt";
+import AIDisabledNotice from "./AIDisabledNotice";
 import { HEADER_HEIGHT } from "../theme/theme";
-import { isBillingEnabled, PLUS_PLAN_NAME } from "../utils/billing";
+import {
+  isAIConsentDeclined,
+  isBillingEnabled,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
 
 export default function ChatSidepanel({ isDrawer = false }) {
   const chat = useChatContext();
   const user = useUser();
   const messages = chat.activeConversation?.messages || [];
-  const canUseAssistant = chat.canUseAssistant !== false;
-  const showUpgradePrompt = isBillingEnabled(user) || chat.upgradeRequired;
+  const hasVisibleMessages = messages.some(
+    (m) => m.kind !== "link_review_trigger"
+  );
+  const aiConsentDeclined =
+    Boolean(chat.aiConsentDeclined) || isAIConsentDeclined(user);
+  const canUseAssistant = chat.canUseAssistant !== false && !aiConsentDeclined;
+  const showConsentPanel = aiConsentDeclined && hasVisibleMessages;
+  const showUpgradePrompt =
+    !aiConsentDeclined && (isBillingEnabled(user) || chat.upgradeRequired);
+  const showBottomArea =
+    Boolean(chat.unsentDraft) || showConsentPanel || showUpgradePrompt;
 
   return (
     <Box
@@ -73,6 +87,7 @@ export default function ChatSidepanel({ isDrawer = false }) {
           handleCreateConversation={chat.handleCreateConversation}
           onSendMessage={chat.handleSendMessage}
           canUseAssistant={canUseAssistant}
+          aiConsentDeclined={aiConsentDeclined}
         />
 
         {/* Input Area */}
@@ -84,13 +99,13 @@ export default function ChatSidepanel({ isDrawer = false }) {
             onAbort={chat.abortStreaming}
             initialValue={chat.unsentDraft || ""}
           />
-        ) : showUpgradePrompt ? (
+        ) : showBottomArea ? (
           <Box width="100%">
             {chat.unsentDraft && (
               <Box
                 px={4}
                 pt={3}
-                pb={1}
+                pb={showConsentPanel || showUpgradePrompt ? 1 : 3}
                 borderTop="1px"
                 borderColor="gray.100"
                 bg="gray.50"
@@ -114,11 +129,19 @@ export default function ChatSidepanel({ isDrawer = false }) {
                 </Text>
               </Box>
             )}
-            <UpgradePrompt
-              variant="panel"
-              title="AI Assistant"
-              description={`Chat with your saved links, organize them into folders, and get automatic link reviews with ${PLUS_PLAN_NAME}.`}
-            />
+            {showConsentPanel ? (
+              <AIDisabledNotice
+                variant="panel"
+                title="AI is turned off"
+                description="The AI assistant and automatic link reviews are turned off for this account."
+              />
+            ) : showUpgradePrompt ? (
+              <UpgradePrompt
+                variant="panel"
+                title="AI Assistant"
+                description={`Chat with your saved links, organize them into folders, and get automatic link reviews with ${PLUS_PLAN_NAME}.`}
+              />
+            ) : null}
           </Box>
         ) : null}
       </VStack>

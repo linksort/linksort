@@ -112,6 +112,81 @@ describe("ChatSidepanel gating", () => {
     expect(screen.getByPlaceholderText("Ask about your links…")).toBeInTheDocument();
     expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
   });
+
+  it("shows only the bottom AI-off panel when declined with earlier messages, preserving history and unsent draft", () => {
+    const declinedUser = {
+      ...freeUser,
+      aiConsent: { allowed: false, answeredAt: "2026-12-24T12:00:00Z" },
+    };
+    const handleCreateConversation = jest.fn();
+
+    useChatContext.mockReturnValue({
+      canUseAssistant: false,
+      aiConsentDeclined: true,
+      unsentDraft: "My pending note",
+      activeConversation: {
+        id: "conv-1",
+        messages: [
+          { id: "m1", role: "user", text: "Earlier question", isToolUse: false },
+          { id: "m2", role: "assistant", text: "Earlier answer.", isToolUse: false },
+        ],
+      },
+      streamingResponse: { content: [], text: "", toolUses: {} },
+      isStreaming: false,
+      isLoading: false,
+      handleCreateConversation,
+      handleSendMessage: jest.fn(),
+      abortStreaming: jest.fn(),
+    });
+
+    renderWithProviders(<ChatSidepanel />, declinedUser);
+
+    expect(screen.getByText("Earlier question")).toBeInTheDocument();
+    expect(screen.getByText("Earlier answer.")).toBeInTheDocument();
+    expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
+    expect(screen.getByTestId("unsent-draft")).toHaveTextContent("My pending note");
+    expect(
+      screen.queryByText(/Saving links, folders, notes, and reading saved pages/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Ask about your links…")).not.toBeInTheDocument();
+    const newChatBtn = screen.getByRole("button", { name: "New chat" });
+    expect(newChatBtn).toBeDisabled();
+    newChatBtn.click();
+    expect(handleCreateConversation).not.toHaveBeenCalled();
+  });
+
+  it("shows only the intro once when declined with no messages, keeping unsent draft visible", () => {
+    const declinedUser = {
+      ...freeUser,
+      aiConsent: { allowed: false, answeredAt: "2026-12-24T12:00:00Z" },
+    };
+
+    useChatContext.mockReturnValue({
+      canUseAssistant: false,
+      aiConsentDeclined: true,
+      unsentDraft: "Saved draft without history",
+      activeConversation: {
+        id: "conv-empty",
+        messages: [],
+      },
+      streamingResponse: { content: [], text: "", toolUses: {} },
+      isStreaming: false,
+      isLoading: false,
+      handleCreateConversation: jest.fn(),
+      handleSendMessage: jest.fn(),
+      abortStreaming: jest.fn(),
+    });
+
+    renderWithProviders(<ChatSidepanel />, declinedUser);
+
+    expect(screen.getByText(/AI is turned off for this account/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("ai-disabled-notice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("unsent-draft")).toHaveTextContent(
+      "Saved draft without history"
+    );
+    expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
+  });
 });
 
 describe("Auto tag truthfulness", () => {
@@ -148,9 +223,28 @@ describe("Auto tag truthfulness", () => {
     expect(screen.getByText("Computers")).toBeInTheDocument();
   });
 
-  it("provides truthful welcome tour copy based on autoTags feature", () => {
+  it("provides truthful welcome tour copy based on autoTags feature and AI consent", () => {
     expect(getAutoTagTourText(true)).toMatch(/automatically tagged/i);
     expect(getAutoTagTourText(false)).toMatch(new RegExp(PLUS_PLAN_NAME));
     expect(getAutoTagTourText(false)).not.toMatch(/will be automatically tagged/i);
+    expect(getAutoTagTourText(true, true)).toMatch(/AI is turned off/i);
+    expect(getAutoTagTourText(false, true)).not.toMatch(new RegExp(PLUS_PLAN_NAME));
+  });
+
+  it("shows calm AI-off copy in SidebarTagTree when aiConsent.allowed is false", () => {
+    const declinedUser = {
+      id: "u1",
+      plan: "free",
+      features: { assistant: false, autoTags: false, summaries: false },
+      billing: { enabled: true, status: "none" },
+      aiConsent: { allowed: false, answeredAt: "2026-12-24T12:00:00Z" },
+      tagTree: { children: [] },
+    };
+
+    renderWithProviders(<SidebarTagTree />, declinedUser);
+
+    expect(screen.getByText(/AI is turned off/i)).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(PLUS_PLAN_NAME))).not.toBeInTheDocument();
+    expect(screen.queryByText("View plan")).not.toBeInTheDocument();
   });
 });

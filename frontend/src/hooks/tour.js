@@ -1,15 +1,22 @@
 import { useUser, useUpdateUser } from "./auth";
 import once from "../utils/once";
-import { hasFeature, PLUS_PLAN_NAME } from "../utils/billing";
+import {
+  hasFeature,
+  isAIConsentDeclined,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
 
-export function getAutoTagTourText(canAutoTag) {
+export function getAutoTagTourText(canAutoTag, aiConsentDeclined = false) {
+  if (aiConsentDeclined) {
+    return "AI is turned off for this account, so new links aren't auto-tagged. You can organize your links with personal tags and folders.";
+  }
   if (canAutoTag) {
     return "As you save links, they will be automatically tagged based on their content and organized for you here.";
   }
   return `Auto tags are available with ${PLUS_PLAN_NAME}. On the free plan, you can organize your links with personal tags and folders.`;
 }
 
-function tour(Shepherd, canAutoTag) {
+function tour(Shepherd, canAutoTag, aiConsentDeclined) {
   const mql = window.matchMedia("(max-width: 1023px)");
   const isMobile = mql.matches;
 
@@ -58,7 +65,7 @@ function tour(Shepherd, canAutoTag) {
 
   t.addStep({
     id: "auto-tag-controls",
-    text: getAutoTagTourText(canAutoTag),
+    text: getAutoTagTourText(canAutoTag, aiConsentDeclined),
     attachTo: {
       element: "#auto-tag-controls",
       on: "right",
@@ -89,12 +96,12 @@ function tour(Shepherd, canAutoTag) {
   t.start();
 }
 
-const loadShepherd = once((cb, canAutoTag) => {
+const loadShepherd = once((cb, canAutoTag, aiConsentDeclined) => {
   Promise.all([
     import("shepherd.js"),
     import("shepherd.js/dist/css/shepherd.css"),
   ])
-    .then(([{ default: Shepherd }]) => tour(Shepherd, canAutoTag))
+    .then(([{ default: Shepherd }]) => tour(Shepherd, canAutoTag, aiConsentDeclined))
     .catch(() => {
       // The app works without the tour.
     });
@@ -106,12 +113,13 @@ export function useTour() {
   const user = useUser();
   const mutation = useUpdateUser();
   const canAutoTag = hasFeature(user, "autoTags");
+  const aiConsentDeclined = isAIConsentDeclined(user);
 
   function markTourCompleted() {
     mutation.mutate({ hasSeenWelcomeTour: true });
   }
 
   if (!user?.hasSeenWelcomeTour) {
-    loadShepherd(markTourCompleted, canAutoTag);
+    loadShepherd(markTourCompleted, canAutoTag, aiConsentDeclined);
   }
 }

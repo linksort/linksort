@@ -3,6 +3,8 @@ import {
   formatPrice,
   getSignedInPath,
   hasFeature,
+  isAIConsentDeclined,
+  isAIConsentDeclinedError,
   isBillingEnabled,
   isUpgradeRequiredError,
   PLUS_PLAN_NAME,
@@ -78,6 +80,27 @@ describe("billing utils", () => {
       ).toBe(true);
       expect(isUpgradeRequiredError({ status: 500, message: "Oops" })).toBe(false);
       expect(isUpgradeRequiredError(null)).toBe(false);
+    });
+  });
+
+  describe("AI consent helpers", () => {
+    it("treats only aiConsent.allowed === false as declined", () => {
+      expect(isAIConsentDeclined({ aiConsent: { allowed: false } })).toBe(true);
+      expect(isAIConsentDeclined({ aiConsent: { allowed: true } })).toBe(false);
+      expect(isAIConsentDeclined({ aiConsent: null })).toBe(false);
+      expect(isAIConsentDeclined({})).toBe(false);
+      expect(isAIConsentDeclined(null)).toBe(false);
+    });
+
+    it("matches only ai_consent_declined error codes", () => {
+      expect(
+        isAIConsentDeclinedError({ status: 403, code: "ai_consent_declined" })
+      ).toBe(true);
+      expect(
+        isAIConsentDeclinedError({ status: 403, code: "csrf_invalid" })
+      ).toBe(false);
+      expect(isAIConsentDeclinedError({ status: 402 })).toBe(false);
+      expect(isAIConsentDeclinedError(null)).toBe(false);
     });
   });
 

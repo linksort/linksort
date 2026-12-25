@@ -1,6 +1,11 @@
 import { renderHook, act } from '@testing-library/react-hooks';
 import { QueryClient, QueryClientProvider } from 'react-query';
-import { useChat, useConverse } from '../chat';
+import {
+  useChat,
+  useConverse,
+  ChatProvider,
+  __resetLinkReviewAttempt,
+} from '../chat';
 import apiFetch from '../../utils/apiFetch';
 
 // Mock apiFetch and csrfStore
@@ -367,5 +372,202 @@ describe('useChat 402 draft preservation', () => {
 
     expect(result.current.upgradeRequired).toBe(true);
     expect(result.current.unsentDraft).toBe('Summarize my saved articles');
+  });
+});
+
+describe('AI consent gating in chat hooks', () => {
+  let queryClient;
+
+  function makeWrapper(user) {
+    window.__SERVER_DATA__ = { user };
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Infinity },
+        mutations: { retry: false },
+      },
+    });
+    queryClient.setQueryData('user', user);
+    return ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        {children}
+      </QueryClientProvider>
+    );
+  }
+
+  afterEach(() => {
+    jest.clearAllMocks();
+    window.__SERVER_DATA__ = {};
+    __resetLinkReviewAttempt();
+  });
+
+  it('sets aiConsentDeclined instead of error on HTTP 403 ai_consent_declined in useConverse', async () => {
+    const wrapper = makeWrapper({
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: null,
+    });
+    jest.spyOn(queryClient, 'invalidateQueries');
+
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        message: 'AI is turned off for this account.',
+        code: 'ai_consent_declined',
+      }),
+    });
+
+    const { result } = renderHook(() => useConverse(), { wrapper });
+
+    await act(async () => {
+      await result.current.sendMessage('conv-1', 'Hello');
+    });
+
+    expect(result.current.aiConsentDeclined).toBe(true);
+    expect(result.current.upgradeRequired).toBe(false);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.error).toBeNull();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith('user');
+  });
+
+  it('does not auto-create conversations when aiConsent.allowed is false', async () => {
+    const wrapper = makeWrapper({
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: { allowed: false, answeredAt: '2026-12-24T12:00:00Z' },
+    });
+
+    apiFetch.mockResolvedValue({ conversations: [] });
+
+    const { result, waitForNextUpdate } = renderHook(() => useChat(), { wrapper });
+    await waitForNextUpdate();
+
+    expect(result.current.canUseAssistant).toBe(false);
+    expect(result.current.aiConsentDeclined).toBe(true);
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/api/conversations',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('preserves unsentDraft and sets aiConsentDeclined on stale 403 from createConversation', async () => {
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const wrapper = makeWrapper({
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: null,
+    });
+
+    const declinedError = new Error('AI is turned off for this account.');
+    declinedError.status = 403;
+    declinedError.code = 'ai_consent_declined';
+
+    apiFetch.mockImplementation((url, options) => {
+      if (url === '/api/conversations' && options?.method === 'POST') {
+        return Promise.reject(declinedError);
+      }
+      return new Promise(() => {});
+    });
+
+    const { result } = renderHook(() => useChat(), { wrapper });
+
+    await act(async () => {
+      await result.current.handleSendMessage('Organize my reading list');
+    });
+
+    expect(result.current.aiConsentDeclined).toBe(true);
+    expect(result.current.upgradeRequired).toBe(false);
+    expect(result.current.unsentDraft).toBe('Organize my reading list');
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('never requests automatic link reviews when aiConsent.allowed is false', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    try {
+      const wrapper = makeWrapper({
+        id: 'user-1',
+        plan: 'plus',
+        features: { assistant: true, autoTags: true, summaries: true },
+        aiConsent: { allowed: false, answeredAt: '2026-12-24T12:00:00Z' },
+      });
+
+      apiFetch.mockResolvedValue({ conversations: [] });
+
+      renderHook(() => null, {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>
+            <ChatProvider>{children}</ChatProvider>
+          </QueryClientProvider>
+        ),
+      });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(apiFetch).not.toHaveBeenCalledWith(
+        '/api/conversations/review',
+        expect.anything()
+      );
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it('makes no request and shows no toast when handleCreateConversation is called while declined', async () => {
+    const wrapper = makeWrapper({
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: { allowed: false, answeredAt: '2026-12-24T12:00:00Z' },
+    });
+
+    apiFetch.mockResolvedValue({ conversations: [{ id: 'conv-1', messages: [] }] });
+
+    const { result } = renderHook(() => useChat(), { wrapper });
+
+    let created;
+    await act(async () => {
+      created = await result.current.handleCreateConversation();
+    });
+
+    expect(created).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/api/conversations',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('recovers without a page reload in useChat when user refetches from declined to allowed', async () => {
+    const declinedUser = {
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: { allowed: false, answeredAt: '2026-12-24T12:00:00Z' },
+    };
+    const wrapper = makeWrapper(declinedUser);
+
+    apiFetch.mockResolvedValue({ conversations: [{ id: 'conv-1', messages: [] }] });
+
+    const { result } = renderHook(() => useChat(), { wrapper });
+
+    expect(result.current.aiConsentDeclined).toBe(true);
+    expect(result.current.canUseAssistant).toBe(false);
+
+    await act(async () => {
+      queryClient.setQueryData('user', {
+        ...declinedUser,
+        aiConsent: { allowed: true, answeredAt: '2026-12-24T13:00:00Z' },
+      });
+    });
+
+    expect(result.current.aiConsentDeclined).toBe(false);
+    expect(result.current.canUseAssistant).toBe(true);
   });
 });

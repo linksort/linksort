@@ -26,6 +26,11 @@ const GATED_INTRO = `Your Linksort AI assistant can help you manage and explore 
 - Review your recently saved links automatically.
 `;
 
+const CONSENT_DECLINED_INTRO = `AI is turned off for this account.
+
+The assistant and automatic link reviews are paused. Saving links, folders, notes, and reading saved pages continue to work as usual.
+`;
+
 // Helper function to group messages for proper display with ordered content
 function groupMessages(messages) {
   const grouped = [];
@@ -102,6 +107,7 @@ export default function MessageList({
   handleCreateConversation,
   onSendMessage,
   canUseAssistant = true,
+  aiConsentDeclined = false,
 }) {
   const scrollRef = useRef(null);
 
@@ -129,7 +135,11 @@ export default function MessageList({
           message={{
             id: "intro",
             role: "assistant",
-            text: canUseAssistant ? INTRO : GATED_INTRO,
+            text: canUseAssistant
+              ? INTRO
+              : aiConsentDeclined
+              ? CONSENT_DECLINED_INTRO
+              : GATED_INTRO,
             isStreaming: false
           }}
         />

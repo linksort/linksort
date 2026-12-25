@@ -82,6 +82,19 @@ export function isUpgradeRequiredError(error) {
 }
 
 /**
+ * Whether the user has explicitly declined AI consent (`aiConsent.allowed === false`).
+ * `null` or missing `aiConsent` means unanswered and behaves the same as allowed.
+ */
+export function isAIConsentDeclined(user) {
+  return user?.aiConsent?.allowed === false;
+}
+
+export function isAIConsentDeclinedError(error) {
+  if (!error) return false;
+  return error.code === "ai_consent_declined";
+}
+
+/**
  * Formats a Stripe-style price object `{ unitAmount, currency, interval, intervalCount }`.
  * Never hard-codes a price; returns null when price data is absent.
  */

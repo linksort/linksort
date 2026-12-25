@@ -12,7 +12,12 @@ import { useToast, useDisclosure } from "@chakra-ui/react";
 import { useLocation, useParams } from "react-router-dom";
 
 import apiFetch, { csrfStore } from "../utils/apiFetch";
-import { hasFeature, isUpgradeRequiredError } from "../utils/billing";
+import {
+  hasFeature,
+  isAIConsentDeclined,
+  isAIConsentDeclinedError,
+  isUpgradeRequiredError,
+} from "../utils/billing";
 import { useLocalStorage } from "./localStorage";
 import { useUser } from "./auth";
 import useQueryString from "./queryString";
@@ -136,6 +141,7 @@ export function useConverse() {
   const [response, setResponse] = useState({ content: [], text: '', toolUses: {} })
   const [error, setError] = useState(null)
   const [upgradeRequired, setUpgradeRequired] = useState(false)
+  const [aiConsentDeclined, setAiConsentDeclined] = useState(false)
   const abortControllerRef = useRef(null)
   const queryClient = useQueryClient()
   const pageContext = usePageContext()
@@ -149,6 +155,7 @@ export function useConverse() {
     setResponse({ content: [], text: '', toolUses: {} })
     setError(null)
     setUpgradeRequired(false)
+    setAiConsentDeclined(false)
 
     try {
       // Create abort controller for this request
@@ -182,6 +189,14 @@ export function useConverse() {
           queryClient.invalidateQueries(['conversations', 'detail', conversationId])
           queryClient.invalidateQueries('user')
           return { upgradeRequired: true }
+        }
+        if (json?.code === 'ai_consent_declined') {
+          setAiConsentDeclined(true)
+          setStatus('idle')
+          setError(null)
+          queryClient.invalidateQueries(['conversations', 'detail', conversationId])
+          queryClient.invalidateQueries('user')
+          return { aiConsentDeclined: true }
         }
         throw new Error(json?.message || `HTTP error! status: ${httpResponse.status}`)
       }
@@ -334,6 +349,10 @@ export function useConverse() {
     setUpgradeRequired(false)
   }, [])
 
+  const resetAiConsentDeclined = useCallback(() => {
+    setAiConsentDeclined(false)
+  }, [])
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -347,10 +366,12 @@ export function useConverse() {
     sendMessage,
     abort,
     resetUpgradeRequired,
+    resetAiConsentDeclined,
     status,
     response,
     error,
     upgradeRequired,
+    aiConsentDeclined,
     isStreaming: status === 'streaming' || status === 'connecting'
   }
 }
@@ -358,21 +379,26 @@ export function useConverse() {
 export function useChat() {
   const [activeConversationId, setActiveConversationId] = useState(null)
   const [upgradeRequired, setUpgradeRequired] = useState(false)
+  const [aiConsentDeclined, setAiConsentDeclined] = useState(false)
   const [unsentDraft, setUnsentDraft] = useState("")
   const user = useUser()
   const toast = useToast()
   const queryClient = useQueryClient()
 
   const hasAssistantFeature = hasFeature(user, "assistant")
+  const userConsentDeclined = isAIConsentDeclined(user)
   const conversationsQuery = useListConversations()
   // Only call useConversation when we have a valid ID
   const conversationQuery = useConversation(activeConversationId)
   const { mutateAsync: createConversation, isLoading: isCreatingConversation } = useCreateConversation()
   const converse = useConverse()
-  const { resetUpgradeRequired } = converse
+  const { resetUpgradeRequired, resetAiConsentDeclined } = converse
 
   const isUpgradeRequired = upgradeRequired || converse.upgradeRequired
-  const canUseAssistant = hasAssistantFeature && !isUpgradeRequired
+  const isConsentDeclined =
+    userConsentDeclined || aiConsentDeclined || converse.aiConsentDeclined
+  const canUseAssistant =
+    hasAssistantFeature && !isUpgradeRequired && !isConsentDeclined
 
   useEffect(() => {
     if (hasAssistantFeature) {
@@ -380,6 +406,13 @@ export function useChat() {
       resetUpgradeRequired()
     }
   }, [hasAssistantFeature, resetUpgradeRequired])
+
+  useEffect(() => {
+    if (!userConsentDeclined) {
+      setAiConsentDeclined(false)
+      resetAiConsentDeclined()
+    }
+  }, [userConsentDeclined, resetAiConsentDeclined])
 
   // Auto-select conversation when conversations are loaded
   useEffect(() => {
@@ -396,6 +429,11 @@ export function useChat() {
         }).catch((error) => {
           if (isUpgradeRequiredError(error)) {
             setUpgradeRequired(true)
+            queryClient.invalidateQueries("user")
+            return
+          }
+          if (isAIConsentDeclinedError(error)) {
+            setAiConsentDeclined(true)
             queryClient.invalidateQueries("user")
             return
           }
@@ -423,6 +461,11 @@ export function useChat() {
       } catch (error) {
         if (isUpgradeRequiredError(error)) {
           setUpgradeRequired(true)
+          queryClient.invalidateQueries("user")
+          return null
+        }
+        if (isAIConsentDeclinedError(error)) {
+          setAiConsentDeclined(true)
           queryClient.invalidateQueries("user")
           return null
         }
@@ -490,7 +533,7 @@ export function useChat() {
 
         // Start streaming AI response
         const result = await converse.sendMessage(conversationId, message)
-        if (result?.upgradeRequired) {
+        if (result?.upgradeRequired || result?.aiConsentDeclined) {
           setUnsentDraft(message)
         } else {
           setUnsentDraft("")
@@ -505,6 +548,12 @@ export function useChat() {
         if (isUpgradeRequiredError(error)) {
           setUnsentDraft(message)
           setUpgradeRequired(true)
+          queryClient.invalidateQueries("user")
+          return null
+        }
+        if (isAIConsentDeclinedError(error)) {
+          setUnsentDraft(message)
+          setAiConsentDeclined(true)
           queryClient.invalidateQueries("user")
           return null
         }
@@ -548,6 +597,7 @@ export function useChat() {
       // Entitlements
       canUseAssistant,
       upgradeRequired: isUpgradeRequired,
+      aiConsentDeclined: isConsentDeclined,
       unsentDraft,
       clearUnsentDraft: () => setUnsentDraft(""),
 
@@ -568,6 +618,7 @@ export function useChat() {
     converse,
     canUseAssistant,
     isUpgradeRequired,
+    isConsentDeclined,
     unsentDraft,
     toast,
     queryClient
@@ -601,7 +652,8 @@ export function ChatProvider({ children }) {
   isChatVisibleRef.current = isChatVisible;
 
   const userId = user?.id;
-  const canUseAssistant = hasFeature(user, "assistant");
+  const canUseAssistant =
+    hasFeature(user, "assistant") && !isAIConsentDeclined(user);
 
   // On authenticated app load, ask the server whether a link review is due.
   // The review is only started when the chat pane is actually on screen (the
@@ -652,7 +704,7 @@ export function ChatProvider({ children }) {
         await chatRef.current.handleStartLinkReview(conversation.id);
       } catch (error) {
         // Reviews are best-effort; never block the app on them.
-        if (!isUpgradeRequiredError(error)) {
+        if (!isUpgradeRequiredError(error) && !isAIConsentDeclinedError(error)) {
           console.warn("Link review failed:", error);
         }
       }
