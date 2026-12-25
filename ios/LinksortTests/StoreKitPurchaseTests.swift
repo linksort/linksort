@@ -79,6 +79,11 @@ final class StoreKitPurchaseTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    /// Everything sent so far. StoreKit reports the original transaction again,
+    /// newly signed, when it expires or renews, so a new string isn't enough
+    /// to tell a renewal.
+    private var sent: [[String: Any]] { BillingServer.sent.compactMap { try? payload(of: $0) } }
+
     func testPurchase() async throws {
         let app = await launchWithOffer()
         XCTAssertEqual(app.purchases.offer, PlusProduct(id: productID, displayPrice: "$10.00", period: "year"))
@@ -95,15 +100,20 @@ final class StoreKitPurchaseTests: XCTestCase {
 
     func testRenewal() async throws {
         let app = await launchAndBuy()
+        let bought = try XCTUnwrap(sent.first?["transactionId"] as? String)
         try appStore.forceRenewalOfSubscription(productIdentifier: productID)
-        await eventually("the renewal has been sent", seconds: 15) { Set(BillingServer.sent).count == 2 }
+        await eventually("the renewal has been sent", seconds: 15) {
+            self.sent.contains { ($0["transactionId"] as? String).map { $0 != bought } ?? false }
+        }
         XCTAssertEqual(app.store.user?.hasPlus, true)
         await expectNothingUnfinished()
     }
 
-    /// StoreKit sends nothing about it. The app learns of it from the server.
+    /// StoreKit reports the original transaction again, now expired. The app
+    /// sends it, and the server, which asks Apple, says that Plus has ended.
     func testExpiry() async throws {
         let app = await launchAndBuy()
+        BillingServer.set { $0.hasPlus = false; $0.acceptingGivesPlus = false; $0.billing["appStore"] = ["status": "expired", "autoRenew": false] }
         try appStore.expireSubscription(productIdentifier: productID)
         // StoreKit lists it for up to half a second longer.
         var entitlements = await StoreKitClient().currentEntitlements()
@@ -113,9 +123,9 @@ final class StoreKitPurchaseTests: XCTestCase {
         }
         XCTAssertEqual(entitlements.count, 0, "nothing to restore")
 
-        // Should StoreKit report the old transaction again, the server would
-        // ask Apple and still say no.
-        BillingServer.set { $0.hasPlus = false; $0.acceptingGivesPlus = false; $0.billing["appStore"] = ["status": "expired", "autoRenew": false] }
+        await eventually("the expired transaction has been sent", seconds: 15) { BillingServer.sent.count >= 2 }
+        XCTAssertEqual(sent.last?["transactionId"] as? String, sent.first?["transactionId"] as? String)
+        await eventually("the account has lost Plus") { app.store.user?.hasPlus == false }
         await app.refreshOnForeground()
         XCTAssertEqual(app.store.user?.hasPlus, false)
         XCTAssertEqual(app.store.user.flatMap(PlanSummary.init)?.canBuy, true)
@@ -130,9 +140,8 @@ final class StoreKitPurchaseTests: XCTestCase {
         }
         let bought = try XCTUnwrap(appStore.allTransactions().first)
         try appStore.refundTransaction(identifier: bought.identifier)
-        await eventually("the account has lost Plus", seconds: 15) { app.store.user?.hasPlus == false }
-        let last = try payload(of: try XCTUnwrap(BillingServer.sent.last))
-        XCTAssertNotNil(last["revocationDate"])
+        await eventually("the refund has been sent", seconds: 15) { self.sent.contains { $0["revocationDate"] != nil } }
+        await eventually("the account has lost Plus") { app.store.user?.hasPlus == false }
         await expectNothingUnfinished()
     }
 

@@ -64,6 +64,8 @@ final class PlusPurchases {
     /// An accepted transaction was sent while the account had no Plus. The
     /// refresh on return to the app may show Plus before the answer is here.
     @ObservationIgnored private var announcesPlus = false
+    /// How often that was said.
+    @ObservationIgnored private var announcements = 0
 
     @ObservationIgnored private var deliveries: [UInt64: Task<Delivery, Never>] = [:]
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -312,6 +314,9 @@ final class PlusPurchases {
 
     private func received(_ transaction: StoreTransaction) async {
         guard let ownToken, transaction.accountToken == ownToken else { return }
+        // StoreKit reports a transaction again when it has changed, so the
+        // answer may be another one now.
+        refused.remove(transaction.id)
         await handle([transaction])
     }
 
@@ -362,6 +367,7 @@ final class PlusPurchases {
     private func send(_ transaction: StoreTransaction, in session: Int) async -> Delivery {
         guard session == self.session else { return .abandoned }
         let hadPlus = hasPlus
+        let announcements = self.announcements
         do {
             try await api.sendAppStoreTransaction(transaction.signed)
             await transaction.finish()
@@ -370,7 +376,8 @@ final class PlusPurchases {
             refused.remove(transaction.id)
             needsRefresh = true
             acceptedCount += 1
-            if !hadPlus { announcesPlus = true }
+            // Unless it was said while this one was on its way.
+            if !hadPlus, announcements == self.announcements { announcesPlus = true }
             return .accepted
         } catch {
             guard session == self.session else { return .abandoned }
@@ -394,7 +401,10 @@ final class PlusPurchases {
         let accepted = acceptedCount
         guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh, accepted == acceptedCount else { return }
         needsRefresh = false
-        if announcesPlus, hasPlus { toasts.success("You have Linksort Plus") }
+        if announcesPlus, hasPlus {
+            announcements += 1
+            toasts.success("You have Linksort Plus")
+        }
         announcesPlus = false
     }
 
