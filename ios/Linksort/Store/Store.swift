@@ -25,14 +25,7 @@ final class Store {
 
     /// Every user the server sends ends up here: the refreshes, and each
     /// mutation that returns the user.
-    var user: User? {
-        didSet {
-            if let user, !user.canUseApp { onFreePlan?() }
-        }
-    }
-    /// Called when a response from the server says the account is on the
-    /// free plan, which cannot use the app (`AppState.endSessionIfFreePlan`).
-    @ObservationIgnored var onFreePlan: (() -> Void)?
+    var user: User?
     private(set) var linkLists: [LinkQuery: [Link]] = [:]
     private(set) var listStatus: [LinkQuery: LoadStatus] = [:]
     /// Lists invalidated by a mutation; they refetch next time they're shown.
@@ -40,6 +33,8 @@ final class Store {
     private(set) var linkDetails: [String: Link] = [:]
     private(set) var detailStatus: [String: LoadStatus] = [:]
     private(set) var staleDetails: Set<String> = []
+    /// Links whose summary the server refused with `402 upgrade_required`.
+    private(set) var refusedSummaries: Set<String> = []
     /// The query currently shown by the Home screen (used for optimistic list updates).
     var activeQuery: LinkQuery = LinkQuery()
     /// The link currently shown by the detail screen (refetched on invalidation).
@@ -54,6 +49,9 @@ final class Store {
     }
 
     // MARK: - Helpers
+
+    /// `User.has` for the signed-in user.
+    func has(_ feature: UserFeature) -> Bool { user?.has(feature) ?? true }
 
     var folderTree: Folder { user?.folderTree ?? .root }
     var tagTree: TagNode { user?.tagTree ?? .root }
@@ -300,21 +298,24 @@ final class Store {
         }
     }
 
-    /// `useGenerateSummary`.
+    /// `useGenerateSummary`. Does nothing for an account without summaries.
     func summarize(linkId: String) async {
+        guard has(.summaries) else { return }
+        refusedSummaries.remove(linkId)
         do {
             let link = try await api.summarizeLink(id: linkId)
             linkDetails[linkId] = link
             replaceInLists(link)
             if !link.summary.isEmpty { toasts.success("Summary generated") }
+        } catch let e as APIError where e.isUpgradeRequired {
+            // Still without a summary: the link page shows the Plus prompt.
+            refusedSummaries.insert(linkId)
         } catch {
             // Marked as summarized either way, so the page doesn't ask again.
             if var l = linkDetails[linkId] {
                 l.isSummarized = true
                 linkDetails[linkId] = l
             }
-            // `AppState.handleUpgradeRequired` answers a 402 for the whole app.
-            if (error as? APIError)?.isUpgradeRequired == true { return }
             toasts.error(error)
         }
     }
@@ -357,6 +358,7 @@ final class Store {
         linkDetails = [:]
         detailStatus = [:]
         staleDetails = []
+        refusedSummaries = []
         inflightLists.values.forEach { $0.cancel() }
         inflightDetails.values.forEach { $0.cancel() }
         inflightLists = [:]

@@ -54,33 +54,20 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(billed.plan, "plus")
     }
 
-    /// Who may use the app: everyone except an account the server says is on
-    /// the free plan.
-    func testOnlyTheFreePlanIsKeptOutOfTheApp() throws {
-        XCTAssertTrue(try decodeUser(#","plan":"plus""#).canUseApp)
-        XCTAssertFalse(try decodeUser(#","plan":"free""#).canUseApp)
-        // Missing (older server), null, not a string, or a plan added later.
-        XCTAssertTrue(try decodeUser("").canUseApp)
-        XCTAssertTrue(try decodeUser(#","plan":null"#).canUseApp)
-        XCTAssertTrue(try decodeUser(#","plan":7"#).canUseApp)
-        XCTAssertTrue(try decodeUser(#","plan":"team""#).canUseApp)
-        XCTAssertTrue(try decodeUser(#","plan":"""#).canUseApp)
-        XCTAssertTrue(try decodeUser(#","plan":"Free""#).canUseApp, "only the server's exact value counts")
+    /// What an account can do comes from `features`, never from the plan.
+    func testHasFollowsFeaturesAndNotThePlan() throws {
+        let free = try decodeUser(#","plan":"free","features":{"assistant":false,"autoTags":false,"summaries":false}"#)
+        let partial = try decodeUser(#","plan":"free","features":{"assistant":true,"autoTags":false,"summaries":true}"#)
+        let plusWithout = try decodeUser(#","plan":"plus","features":{"assistant":false,"autoTags":true,"summaries":false}"#)
+        // Billing off: every feature is on. An older server sends no features.
+        let billingOff = try decodeUser(#","plan":"free","features":{"assistant":true,"autoTags":true,"summaries":true},"billing":{"enabled":false}"#)
+        let older = try decodeUser("")
 
-        // Only `plan` decides: not the features, and not the billing status.
-        XCTAssertTrue(try decodeUser(#","plan":"plus","features":{"assistant":false,"autoTags":false,"summaries":false},"billing":{"status":"canceled"}"#).canUseApp)
-        XCTAssertFalse(try decodeUser(#","plan":"free","features":{"assistant":true,"autoTags":true,"summaries":true},"billing":{"status":"active"}"#).canUseApp)
-
-        XCTAssertTrue(User(id: "u", email: "a@example.com", firstName: "A", token: "t").canUseApp)
-        XCTAssertFalse(User(id: "u", email: "a@example.com", firstName: "A", token: "t", plan: "free").canUseApp)
-    }
-
-    func testPlusRequiredMessageSaysNothingAboutBuying() {
-        let message = User.plusRequiredMessage
-        XCTAssertEqual(message, "This app is for Linksort Plus members. This account doesn't have Linksort Plus.")
-        for word in ["upgrade", "subscribe", "buy", "price", "$", "linksort.com", "website"] {
-            XCTAssertFalse(message.localizedCaseInsensitiveContains(word), word)
-        }
+        XCTAssertEqual(UserFeature.allCases.filter(free.has), [])
+        XCTAssertEqual(UserFeature.allCases.filter(partial.has), [.assistant, .summaries])
+        XCTAssertEqual(UserFeature.allCases.filter(plusWithout.has), [.autoTags])
+        XCTAssertEqual(UserFeature.allCases.filter(billingOff.has), UserFeature.allCases)
+        XCTAssertEqual(UserFeature.allCases.filter(older.has), UserFeature.allCases)
     }
 
     func testDecodeLinkAndUser() throws {

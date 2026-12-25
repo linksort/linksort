@@ -1,5 +1,10 @@
 import Foundation
 
+/// The parts of Linksort that come with Linksort Plus (`model.Feature`).
+public enum UserFeature: CaseIterable, Sendable {
+    case assistant, autoTags, summaries
+}
+
 /// Feature entitlements returned on `User.features`. When `features` is omitted
 /// by an older server, `User` defaults to `.all`; when the object is present,
 /// any missing key defaults to `false`.
@@ -118,22 +123,21 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         features = (try? c.decodeIfPresent(UserFeatures.self, forKey: .features)) ?? .all
     }
 
-    // MARK: - Who may use the app
+    // MARK: - Features
 
-    public static let freePlan = "free"
     public static let plusPlan = "plus"
 
-    /// Shown on the sign-in screen (and in the Safari extension's own sign-in
-    /// form, `SafariExtension/Resources/options.js`) to an account that is
-    /// turned away. It says nothing about buying: the app sells nothing.
-    public static let plusRequiredMessage = "This app is for Linksort Plus members. This account doesn't have Linksort Plus."
-
-    /// The one rule for who may use the app in this release: every account
-    /// except one the server says is on the free plan. Only `plan` decides,
-    /// never the billing status, dates or individual features, and an absent
-    /// or unfamiliar value lets the account in, so an older server or a plan
-    /// added later never locks anyone out.
-    public var canUseApp: Bool { plan != User.freePlan }
+    /// Whether the account includes `feature` (`hasFeature` in
+    /// `utils/billing.js`). This is the only check for what an account can do:
+    /// never decide from `plan`. A server with billing off reports every
+    /// feature as on, and one too old to report features counts as the same.
+    public func has(_ feature: UserFeature) -> Bool {
+        switch feature {
+        case .assistant: return features.assistant
+        case .autoTags: return features.autoTags
+        case .summaries: return features.summaries
+        }
+    }
 
     /// Personal tags sorted alphabetically for stable display.
     public var sortedUserTags: [String] {

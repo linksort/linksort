@@ -3,7 +3,8 @@ import LinksortKit
 
 /// `LinkView.jsx`: article-first link page — a 3rem sticky toolbar (hides on
 /// scroll down) with the Notebook toggle, the meta row / title / cover / tags,
-/// the Summary card (only when there is one, or one is being written), the
+/// the Summary card (only when there is one, or one is being written; a small
+/// Plus prompt when the account doesn't include summaries), the
 /// article with the user's highlights, and the Notebook (a 20rem column on wide
 /// layouts, a bottom sheet otherwise) holding the note and highlight cards.
 struct LinkDetailView: View {
@@ -69,13 +70,12 @@ struct LinkDetailView: View {
                     annotation = l.annotation
                     loadedAnnotation = true
                 }
-                if !l.isSummarized, !requestedSummary {
-                    requestedSummary = true
-                    isGeneratingSummary = true
-                    await store.summarize(linkId: linkId)
-                    isGeneratingSummary = false
-                }
+                await summarizeIfNeeded(l)
             }
+        }
+        .onChange(of: store.has(.summaries)) { _, hasSummaries in
+            // The account got Plus while the page was open.
+            if hasSummaries, let link { Task { await summarizeIfNeeded(link) } }
         }
         .onChange(of: annotation) { _, newValue in
             guard loadedAnnotation else { return }
@@ -101,7 +101,24 @@ struct LinkDetailView: View {
         .visitLink($visitURL)
     }
 
+    /// Asks for a missing summary once per visit, and never for an account
+    /// that doesn't include summaries.
+    private func summarizeIfNeeded(_ link: Link) async {
+        guard store.has(.summaries), !link.isSummarized, !requestedSummary else { return }
+        requestedSummary = true
+        isGeneratingSummary = true
+        await store.summarize(linkId: linkId)
+        isGeneratingSummary = false
+    }
+
     // MARK: - Derived state
+
+    /// A link that could have a summary but has none, on an account that
+    /// doesn't include them. `isSummarized` is also true for a link with too
+    /// little text to summarize, where Plus would not add one.
+    private func showsSummaryPrompt(_ link: Link) -> Bool {
+        !link.isSummarized && (!store.has(.summaries) || store.refusedSummaries.contains(link.id))
+    }
 
     private var isCompact: Bool { sizeClass != .regular }
 
@@ -179,6 +196,8 @@ struct LinkDetailView: View {
 
                     if (link.isSummarized && !link.summary.isEmpty) || isGeneratingSummary {
                         summaryCard(link)
+                    } else if showsSummaryPrompt(link) {
+                        PlusPrompt(feature: .summaries)
                     }
 
                     articleSection(link)

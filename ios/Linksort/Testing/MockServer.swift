@@ -11,8 +11,9 @@ import LinksortKit
 ///
 /// Plans: the mock account has Linksort Plus. `free@example.com` signs in as
 /// an account on the free plan, and so does the web sign-in token
-/// `mock-free-token`. See `-MockFreePlan`, `-MockLosesPlus` and
-/// `-MockUpgradeRequired` below.
+/// `mock-free-token`. A free account has one old chat, is refused the AI
+/// endpoints, and finds that `l2` could have a summary. See `-MockFreePlan`,
+/// `-MockLosesPlus` and `-MockUpgradeRequired` below.
 final class MockServer: URLProtocol {
     nonisolated(unsafe) private static var signedIn = false
     /// `-MockFreePlan`: the stored session's account is on the free plan
@@ -88,8 +89,9 @@ final class MockServer: URLProtocol {
         let method = request.httpMethod ?? "GET"
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let bearer = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "")
-        let user = user(free: isFreePlan || hasLostPlus || bearer == freeToken)
-        if refusesAI, isAIRoute(method: method, path: path) {
+        let free = isFreePlan || hasLostPlus || bearer == freeToken
+        let user = user(free: free)
+        if refusesAI || free, isAIRoute(method: method, path: path) {
             if losesPlus { hasLostPlus = true }
             return (402, json(["code": "upgrade_required", "feature": path.hasSuffix("/summarize") ? "summaries" : "assistant", "message": "Upgrade to Linksort Plus to use the AI assistant."]))
         }
@@ -121,7 +123,9 @@ final class MockServer: URLProtocol {
         case ("POST", "/api/links"):
             return (201, json(["link": links[0], "user": user]))
         case ("GET", "/api/conversations"):
-            return (200, json(["conversations": []]))
+            return (200, json(["conversations": free ? [oldChat] : []]))
+        case ("GET", "/api/conversations/old"):
+            return (200, json(["conversation": oldChat]))
         case ("POST", "/api/conversations/review"):
             guard pendingLinkReview else { return (204, Data()) }
             pendingLinkReview = false
@@ -171,7 +175,10 @@ final class MockServer: URLProtocol {
         }
         switch (method, parts.count, parts.dropFirst().first) {
         case ("GET", 1, _):
-            return (200, json(["link": links[idx]]))
+            var link = links[idx]
+            // The server's `isSummarized` is false while a summary could still be made.
+            if refusesAI || (user["plan"] as? String) == "free" { link["isSummarized"] = link["summary"] as? String != "" }
+            return (200, json(["link": link]))
         case ("PATCH", 1, _):
             if let annotation = body?["annotation"] as? String { links[idx]["annotation"] = annotation }
             if let tags = body?["userTags"] as? [String] { links[idx]["userTags"] = tags }
@@ -253,6 +260,15 @@ final class MockServer: URLProtocol {
             "billing": ["enabled": true, "status": free ? "none" : "active", "canManage": !free],
         ]
     }
+
+    /// A conversation from when the free account still had Plus.
+    private static let oldChat: [String: Any] = [
+        "id": "old", "userId": "u2", "createdAt": now, "updatedAt": now, "length": 2,
+        "messages": [
+            ["id": "m1", "sequenceNumber": 0, "createdAt": now, "role": "user", "text": "What did I save about index cards?", "isToolUse": false],
+            ["id": "m2", "sequenceNumber": 1, "createdAt": now, "role": "assistant", "text": "You saved **Mock First Link**. Want me to make a folder for it?\n\n```choices\nYes, do it\nNo thanks\n```", "isToolUse": false],
+        ],
+    ]
 
     private static func isAIRoute(method: String, path: String) -> Bool {
         switch method {

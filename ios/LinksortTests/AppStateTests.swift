@@ -2,9 +2,9 @@ import XCTest
 import LinksortKit
 @testable import Linksort
 
-/// Who gets into the app: every account except one the server says is on the
-/// free plan (`User.canUseApp`). These tests run the real `AppState` against a
-/// fake server and an in-memory keychain.
+/// Signing in, staying signed in and signing out, for free and Plus accounts
+/// alike. These tests run the real `AppState` against a fake server and an
+/// in-memory keychain.
 @MainActor
 final class AppStateTests: XCTestCase {
     private final class FakeProtocol: URLProtocol, @unchecked Sendable {
@@ -61,7 +61,6 @@ final class AppStateTests: XCTestCase {
         override func stopLoading() {}
     }
 
-    private let message = "This app is for Linksort Plus members. This account doesn't have Linksort Plus."
     private let upgradeBody = Data(#"{"code":"upgrade_required","feature":"assistant","message":"Upgrade to Linksort Plus to use the AI assistant."}"#.utf8)
 
     override func setUp() {
@@ -78,10 +77,15 @@ final class AppStateTests: XCTestCase {
 
     nonisolated private func json(_ obj: Any) -> Data { try! JSONSerialization.data(withJSONObject: obj) }
 
-    /// A user as the server sends it. `plan: nil` leaves the field out.
+    /// A user as the server sends it, with every feature or none depending on
+    /// the plan. `plan: nil` leaves both fields out.
     nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus") -> Data {
         var u: [String: Any] = ["id": id, "email": "\(id)@example.com", "firstName": "Sam", "token": token, "hasSeenWelcomeTour": true]
-        if let plan { u["plan"] = plan }
+        if let plan {
+            let has = plan != "free"
+            u["plan"] = plan
+            u["features"] = ["assistant": has, "autoTags": has, "summaries": has]
+        }
         return json(["user": u])
     }
 
@@ -97,11 +101,12 @@ final class AppStateTests: XCTestCase {
     /// Gives stray tasks a moment, for assertions that nothing happened.
     private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
 
-    private func assertTurnedAway(_ app: AppState, _ keychain: InMemoryKeychain, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(app.session, .signedOut, file: file, line: line)
-        XCTAssertEqual(app.signedOutReason, message, file: file, line: line)
-        XCTAssertNil(keychain.getToken(), "no token may be left for the extensions", file: file, line: line)
-        XCTAssertNil(app.store.user, file: file, line: line)
+    private func assertSignedInAsFree(_ app: AppState, _ keychain: InMemoryKeychain, token: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(app.session, .signedIn, file: file, line: line)
+        XCTAssertNil(app.signedOutReason, file: file, line: line)
+        XCTAssertEqual(keychain.getToken(), token, "the extensions can save", file: file, line: line)
+        XCTAssertEqual(app.store.user?.features, UserFeatures.none, file: file, line: line)
+        XCTAssertFalse(app.chat.hasAssistant, file: file, line: line)
     }
 
     private func signedInApp(plan: String? = "plus") async -> (AppState, InMemoryKeychain) {
@@ -114,40 +119,25 @@ final class AppStateTests: XCTestCase {
 
     // MARK: - Signing in
 
-    func testFreeAccountIsTurnedAwayByPassword() async throws {
+    func testFreeAccountSignsInByPassword() async throws {
         let (app, keychain) = makeApp()
-        FakeProtocol.handler = { [self] req in
-            switch route(req) {
-            case "POST /api/users/sessions": return (201, user("u2", plan: "free", token: "token-free"))
-            case "DELETE /api/users/sessions": return (204, Data())
-            default: return (404, json(["message": "nope"]))
-            }
-        }
+        FakeProtocol.handler = { [self] _ in (201, user("u2", plan: "free", token: "token-free")) }
         try await app.signIn(email: "free@example.com", password: "secret1")
-        assertTurnedAway(app, keychain)
-        // The cookie session the server opened for the attempt is closed.
-        await waitUntil("the server session is ended") { FakeProtocol.count("DELETE", "/api/users/sessions") == 1 }
-        XCTAssertNil(FakeProtocol.last("DELETE", "/api/users/sessions")?.value(forHTTPHeaderField: "Authorization"))
+        await settle()
+        assertSignedInAsFree(app, keychain, token: "token-free")
+        XCTAssertEqual(FakeProtocol.count("DELETE", "/api/users/sessions"), 0)
     }
 
-    func testFreeAccountIsTurnedAwayByWebSignIn() async throws {
+    func testFreeAccountSignsInByWebSignIn() async throws {
         let (app, keychain) = makeApp()
-        let tokenStoredDuringCheck = Locked(false)
-        FakeProtocol.handler = { [self] req in
-            if route(req) == "GET /api/users" {
-                tokenStoredDuringCheck.set(keychain.getToken() != nil)
-                return (200, user("u2", plan: "free", token: "token-free"))
-            }
-            return (204, Data())
-        }
+        FakeProtocol.handler = { [self] _ in (200, user("u2", plan: "free", token: "token-free")) }
         let handled = await app.handleOAuthCallback(url: URL(string: "linksort://oauth-callback?token=token-free")!)
         XCTAssertTrue(handled)
-        assertTurnedAway(app, keychain)
-        XCTAssertFalse(tokenStoredDuringCheck.get(), "the token never reached the Keychain")
+        assertSignedInAsFree(app, keychain, token: "token-free")
         XCTAssertEqual(FakeProtocol.last("GET", "/api/users")?.value(forHTTPHeaderField: "Authorization"), "Bearer token-free")
     }
 
-    func testPlusAccountSignsInByWebSignInAndTheTokenIsStoredOnlyOnceItIsKnownToBePlus() async throws {
+    func testWebSignInStoresTheTokenOnlyOnceTheServerHasAcceptedIt() async throws {
         let (app, keychain) = makeApp()
         let tokenStoredDuringCheck = Locked(false)
         FakeProtocol.handler = { [self] req in
@@ -174,42 +164,18 @@ final class AppStateTests: XCTestCase {
         }
     }
 
-    func testSigningInWithPlusAfterBeingTurnedAwayClearsTheMessage() async throws {
-        let (app, keychain) = makeApp()
-        FakeProtocol.handler = { [self] req in
-            guard route(req) == "POST /api/users/sessions" else { return (204, Data()) }
-            let email = (try? JSONSerialization.jsonObject(with: req.httpBodyStream.map { Data(reading: $0) } ?? req.httpBody ?? Data()) as? [String: Any])?["email"] as? String
-            return email == "free@example.com" ? (201, user("u2", plan: "free", token: "token-free")) : (201, user("u1", plan: "plus"))
-        }
-        try await app.signIn(email: "free@example.com", password: "secret1")
-        assertTurnedAway(app, keychain)
-
-        try await app.signIn(email: "plus@example.com", password: "secret1")
-        XCTAssertEqual(app.session, .signedIn)
-        XCTAssertNil(app.signedOutReason)
-        XCTAssertEqual(keychain.getToken(), "token-plus")
-        XCTAssertEqual(app.store.user?.id, "u1")
-        // The late sign-out request of the refused attempt changes nothing.
-        await settle()
-        XCTAssertEqual(app.session, .signedIn)
-        XCTAssertEqual(keychain.getToken(), "token-plus")
-    }
-
-    func testTheMessageClearsWhenTheNextAttemptStarts() async throws {
-        let (app, _) = makeApp()
-        FakeProtocol.handler = { [self] req in
-            guard route(req) == "POST /api/users/sessions" else { return (204, Data()) }
-            return (201, user("u2", plan: "free", token: "token-free"))
-        }
-        try await app.signIn(email: "free@example.com", password: "secret1")
-        XCTAssertEqual(app.signedOutReason, message)
+    func testTheSignedOutMessageClearsWhenTheNextAttemptStarts() async throws {
+        let (app, _) = await signedInApp()
+        FakeProtocol.handler = { [self] _ in (401, json(["message": "Unauthorized"])) }
+        await app.refreshOnForeground()
+        await waitUntil("the session ends") { app.signedOutReason != nil }
 
         FakeProtocol.handler = { [self] _ in (400, json(["message": "Invalid credentials given."])) }
         do {
             try await app.signIn(email: "plus@example.com", password: "wrong")
             XCTFail("expected the sign-in to fail")
         } catch {}
-        XCTAssertNil(app.signedOutReason, "a wrong password is not answered with the Plus message")
+        XCTAssertNil(app.signedOutReason)
         XCTAssertEqual(app.session, .signedOut)
     }
 
@@ -244,35 +210,34 @@ final class AppStateTests: XCTestCase {
 
     // MARK: - Losing Plus
 
-    func testAStoredTokenForAnAccountThatIsNowFreeIsClearedAtLaunch() async throws {
+    func testAStoredTokenForAnAccountThatIsNowFreeStillOpensTheApp() async throws {
         let (app, keychain) = makeApp(token: "token-free")
-        FakeProtocol.handler = { [self] req in
-            route(req) == "GET /api/users" ? (200, user("u2", plan: "free", token: "token-free")) : (204, Data())
-        }
+        FakeProtocol.handler = { [self] _ in (200, user("u2", plan: "free", token: "token-free")) }
         await app.bootstrap()
-        // Already over when the launch check returns: the app itself never shows.
-        assertTurnedAway(app, keychain)
         await settle()
-        assertTurnedAway(app, keychain)
+        assertSignedInAsFree(app, keychain, token: "token-free")
     }
 
-    func testReturningToTheForegroundSignsOutAnAccountThatIsNowFree() async throws {
+    func testReturningToTheForegroundAfterLosingPlusStaysSignedIn() async throws {
         let (app, keychain) = await signedInApp()
-        FakeProtocol.handler = { [self] req in
-            route(req) == "GET /api/users" ? (200, user(plan: "free")) : (204, Data())
-        }
+        XCTAssertTrue(app.chat.hasAssistant)
+        FakeProtocol.handler = { [self] _ in (200, user(plan: "free")) }
         await app.refreshOnForeground()
-        assertTurnedAway(app, keychain)
+        await settle()
+        assertSignedInAsFree(app, keychain, token: "token-plus")
+
+        // And back again.
+        FakeProtocol.handler = { [self] _ in (200, user(plan: "plus")) }
+        await app.refreshOnForeground()
+        XCTAssertTrue(app.chat.hasAssistant)
     }
 
-    func testAnyResponseCarryingAFreeUserEndsTheSession() async throws {
+    func testAMutationThatReturnsAFreeUserStaysSignedIn() async throws {
         let (app, keychain) = await signedInApp()
-        FakeProtocol.handler = { [self] req in
-            route(req) == "PATCH /api/users" ? (200, user(plan: "free")) : (204, Data())
-        }
+        FakeProtocol.handler = { [self] _ in (200, user(plan: "free")) }
         try await app.store.updateUser(UpdateUserRequest(firstName: "Sam"), toast: nil)
-        await waitUntil("the session ends") { app.session == .signedOut }
-        assertTurnedAway(app, keychain)
+        await settle()
+        assertSignedInAsFree(app, keychain, token: "token-plus")
     }
 
     func testAFailedRefreshLeavesASignedInUserSignedIn() async throws {
@@ -388,33 +353,14 @@ final class AppStateTests: XCTestCase {
 
     // MARK: - 402 upgrade_required
 
-    func testA402RefreshesTheUserOnceAndSignsOutAnAccountThatIsNowFree() async throws {
-        let (app, keychain) = await signedInApp()
-        FakeProtocol.reset()
-        FakeProtocol.handler = { [self] req in
-            switch route(req) {
-            case "POST /api/conversations": return (402, upgradeBody)
-            case "GET /api/users": return (200, user(plan: "free"))
-            default: return (204, Data())
-            }
-        }
-        let conversation = await app.chat.createConversation()
-        XCTAssertNil(conversation)
-        await waitUntil("the session ends") { app.session == .signedOut }
-        await settle()
-        assertTurnedAway(app, keychain)
-        XCTAssertEqual(FakeProtocol.count("GET", "/api/users"), 1, "one refresh")
-        XCTAssertEqual(FakeProtocol.count("POST", "/api/conversations"), 1, "no retry")
-        XCTAssertTrue(app.toasts.toasts.isEmpty, "the sign-in screen says why; no error on top of it")
-    }
-
-    func testA402ForAnAccountThatStillHasPlusShowsANeutralErrorAndStaysSignedIn() async throws {
+    /// The server is right about the account and the app was out of date.
+    func testA402RefreshesTheUserOnceAndShowsThePrompt() async throws {
         let (app, keychain) = await signedInApp()
         FakeProtocol.reset()
         FakeProtocol.handler = { [self] req in
             switch route(req) {
             case "POST /api/conversations", "POST /api/conversations/review": return (402, upgradeBody)
-            case "GET /api/users": return (200, user(plan: "plus"))
+            case "GET /api/users": return (200, user(plan: "free"))
             default: return (204, Data())
             }
         }
@@ -424,60 +370,47 @@ final class AppStateTests: XCTestCase {
         async let first = app.chat.createConversation()
         async let second: Void = app.chat.startLinkReviewIfDue(pageContext: PageContext(route: "/", query: [:]))
         _ = await (first, second)
-        await waitUntil("the error shows") { !app.toasts.toasts.isEmpty }
+        XCTAssertTrue(app.chat.isPlusPromptShown)
+        await waitUntil("the user is refreshed") { !app.chat.hasAssistant }
         await settle()
 
-        XCTAssertEqual(app.session, .signedIn)
-        XCTAssertEqual(keychain.getToken(), "token-plus")
-        XCTAssertNil(app.signedOutReason)
-        XCTAssertEqual(app.toasts.toasts.map(\.title), ["This isn't available right now."])
-        XCTAssertNil(app.toasts.toasts.first?.description)
+        assertSignedInAsFree(app, keychain, token: "token-plus")
+        XCTAssertTrue(app.chat.isPlusPromptShown)
+        XCTAssertTrue(app.toasts.toasts.isEmpty, "the prompt says it; no error on top of it")
         XCTAssertEqual(FakeProtocol.count("GET", "/api/users"), 1, "one refresh")
         XCTAssertEqual(FakeProtocol.count("POST", "/api/conversations"), 1, "no retry")
         XCTAssertEqual(FakeProtocol.count("POST", "/api/conversations/review"), 1, "no retry")
     }
 
-    func testSeveralRefusalsInARowAreAnsweredWithOneError() async throws {
-        let (app, _) = await signedInApp()
-        FakeProtocol.reset()
-        FakeProtocol.handler = { [self] req in
-            switch route(req) {
-            case "POST /api/conversations": return (402, upgradeBody)
-            case "GET /api/users": return (200, user(plan: "plus"))
-            default: return (204, Data())
+    /// Whatever the refresh says, or if it fails, the session goes on and the
+    /// prompt shows.
+    func testA402NeverSignsOut() async throws {
+        let refreshes: [(String, (Int, Data)?)] = [("no connection", nil), ("still Plus", (200, user(plan: "plus"))), ("server error", (500, Data()))]
+        for (name, refresh) in refreshes {
+            let (app, keychain) = await signedInApp()
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] req in
+                switch route(req) {
+                case "POST /api/links/l1/summarize", "POST /api/conversations": return (402, upgradeBody)
+                case "GET /api/users": return refresh
+                default: return (204, Data())
+                }
             }
-        }
-        for attempt in 1...3 {
+            await app.store.summarize(linkId: "l1")
             _ = await app.chat.createConversation()
-            await waitUntil("refusal \(attempt) is looked into") { FakeProtocol.count("GET", "/api/users") == attempt }
+            await waitUntil("the user refresh is tried") { FakeProtocol.count("GET", "/api/users") >= 1 }
             await settle()
+            XCTAssertEqual(app.session, .signedIn, name)
+            XCTAssertEqual(keychain.getToken(), "token-plus", name)
+            XCTAssertNil(app.signedOutReason, name)
+            XCTAssertEqual(app.store.refusedSummaries, ["l1"], name)
+            XCTAssertTrue(app.chat.isPlusPromptShown, name)
+            XCTAssertTrue(app.toasts.toasts.isEmpty, name)
+            XCTAssertEqual(FakeProtocol.count("POST", "/api/links/l1/summarize"), 1, name)
         }
-        XCTAssertEqual(app.toasts.toasts.map(\.title), ["This isn't available right now."])
-        XCTAssertEqual(FakeProtocol.count("POST", "/api/conversations"), 3, "each request is made once")
-        XCTAssertEqual(app.session, .signedIn)
     }
 
-    func testA402WhoseRefreshFailsNeverSignsOut() async throws {
-        let (app, keychain) = await signedInApp()
-        FakeProtocol.reset()
-        FakeProtocol.handler = { [self] req in
-            switch route(req) {
-            case "POST /api/links/l1/summarize": return (402, upgradeBody)
-            case "GET /api/users": return nil
-            default: return (204, Data())
-            }
-        }
-        await app.store.summarize(linkId: "l1")
-        await waitUntil("the error shows") { !app.toasts.toasts.isEmpty }
-        await settle()
-        XCTAssertEqual(app.session, .signedIn)
-        XCTAssertEqual(keychain.getToken(), "token-plus")
-        XCTAssertEqual(app.toasts.toasts.map(\.title), ["This isn't available right now."])
-        XCTAssertEqual(FakeProtocol.count("GET", "/api/users"), 1)
-        XCTAssertEqual(FakeProtocol.count("POST", "/api/links/l1/summarize"), 1)
-    }
-
-    func testARefusedChatMessageIsTakenBackWithoutTheServersWording() async throws {
+    func testARefusedChatMessageGoesBackToTheComposer() async throws {
         let (app, _) = await signedInApp()
         FakeProtocol.reset()
         let conversation: [String: Any] = ["id": "c1", "userId": "u1", "createdAt": "2024-09-04T18:21:07Z", "updatedAt": "2024-09-04T18:21:07Z", "length": 0, "messages": []]
@@ -486,37 +419,32 @@ final class AppStateTests: XCTestCase {
             case "GET /api/conversations": return (200, json(["conversations": [conversation]]))
             case "GET /api/conversations/c1": return (200, json(["conversation": conversation]))
             case "PUT /api/conversations/c1/converse": return (402, upgradeBody)
-            case "GET /api/users": return (200, user(plan: "plus"))
+            case "GET /api/users": return (200, user(plan: "free"))
             default: return (204, Data())
             }
         }
         await app.chat.load()
-        app.chat.send("Tidy my links", pageContext: PageContext(route: "/", query: [:]))
-        await waitUntil("the error shows") { !app.toasts.toasts.isEmpty }
+        app.chat.draft = "Tidy my links"
+        app.chat.sendDraft(pageContext: PageContext(route: "/", query: [:]))
+        XCTAssertEqual(app.chat.draft, "", "on its way")
+        await waitUntil("the prompt shows") { app.chat.isPlusPromptShown }
         await settle()
-        XCTAssertEqual(app.toasts.toasts.map(\.title), ["This isn't available right now."])
+        XCTAssertEqual(app.chat.draft, "Tidy my links")
         XCTAssertTrue(app.chat.messages.isEmpty, "the optimistic message is rolled back")
         XCTAssertFalse(app.chat.isStreaming)
+        XCTAssertTrue(app.toasts.toasts.isEmpty)
+        XCTAssertEqual(app.session, .signedIn)
         XCTAssertEqual(FakeProtocol.count("PUT", "/api/conversations/c1/converse"), 1, "no retry")
-        for toast in app.toasts.toasts {
-            XCTAssertFalse("\(toast.title) \(toast.description ?? "")".localizedCaseInsensitiveContains("upgrade"))
-        }
     }
-}
 
-private extension Data {
-    /// URLSession hands a URLProtocol the request body as a stream.
-    init(reading stream: InputStream) {
-        self.init()
-        stream.open()
-        defer { stream.close() }
-        let size = 1024
-        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
-        defer { buffer.deallocate() }
-        while stream.hasBytesAvailable {
-            let n = stream.read(buffer, maxLength: size)
-            if n <= 0 { break }
-            append(buffer, count: n)
-        }
+    /// A draft belongs to the account that typed it.
+    func testSigningOutClearsTheDraftAndThePrompt() async throws {
+        let (app, _) = await signedInApp(plan: "free")
+        app.chat.draft = "Tidy my links"
+        app.chat.sendDraft(pageContext: PageContext(route: "/", query: [:]))
+        XCTAssertTrue(app.chat.isPlusPromptShown)
+        app.signOut()
+        XCTAssertEqual(app.chat.draft, "")
+        XCTAssertFalse(app.chat.isPlusPromptShown)
     }
 }

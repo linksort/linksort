@@ -19,6 +19,16 @@ To get started, you might try asking me to:
 
 """
 
+/// The intro for an account without the assistant (`GATED_INTRO`).
+public let chatIntroMessageWithoutAssistant = """
+With Linksort Plus, the assistant can help you manage and explore your saved links:
+
+- Organize links into folders and keep your collection tidy.
+- Summarize, compare, and answer questions about saved articles.
+- Review your recently saved links automatically.
+
+"""
+
 /// A resolved tool-use chip (name + final status).
 public struct ToolUseChip: Equatable, Sendable, Identifiable {
     public var id: String

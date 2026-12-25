@@ -11,8 +11,9 @@ public enum APIError: Error, Equatable, Sendable {
     /// 401 — the token is invalid. The client should sign the user out.
     case unauthorized
     /// 402 with `code == "upgrade_required"`: the account's plan doesn't
-    /// include the feature. The server's `message` tells people to upgrade,
-    /// so it is kept here for logging only and never shown (see `message`).
+    /// include the feature. The app answers it with its own Plus prompt. The
+    /// server's `message` tells people to upgrade, so it is kept here for
+    /// logging only and never shown (see `message`).
     case upgradeRequired(feature: String?, message: String)
     /// Transport-level failure (offline, DNS, timeout...).
     case network(String)
@@ -25,7 +26,8 @@ public enum APIError: Error, Equatable, Sendable {
 
     public static let duplicateLinkMessage = "This link has already been saved."
     public static let upgradeRequiredCode = "upgrade_required"
-    /// What the app says instead of the server's upgrade prompt.
+    /// Stands in for the server's upgrade message wherever an error is shown
+    /// as text.
     public static let unavailableMessage = "This isn't available right now."
 
     public var status: Int? {

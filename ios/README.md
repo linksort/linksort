@@ -5,9 +5,9 @@ AI-powered bookmarking service. It mirrors the web app feature-for-feature (see
 [`PARITY.md`](PARITY.md)), ships a **Share Extension** for saving links from any
 app, and bundles the **"Save to Linksort" Safari Web Extension**.
 
-**The app needs a Linksort Plus account.** For the first release, accounts on
-the free plan cannot sign in to the app or its extensions (see *Plans*). The
-app sells nothing and has no prices, purchase buttons or purchase links.
+Free accounts can use the app and its extensions. The AI features come with
+Linksort Plus (see *Plans*). The app sells nothing and has no prices, purchase
+buttons or purchase links.
 
 Publishing steps live in [`docs/APP_STORE.md`](docs/APP_STORE.md).
 Agents: read [`AGENTS.md`](AGENTS.md).
@@ -65,11 +65,11 @@ ios/
   Developed with Xcode 27.1 / iOS 26 simulators; the simulators used throughout
   the scripts are **iPhone 17**, **iPhone 17 Pro Max** and **iPad Pro 13-inch (M5)**.
 - If `xcodebuild` picks the wrong Xcode: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
-- A Linksort account with Linksort Plus. Accounts are created on the web: the
+- A Linksort account, free or Plus. Accounts are created on the web: the
   app has no sign-up flow in this release. That is a choice, not an App Store
   requirement (Guideline 4.8 is about third-party and social logins, and
   Linksort uses only its own accounts). A local backend without billing
-  reports every account as Plus.
+  reports every feature as on.
 - To run on a device: a provisioning profile for team `894WNW97KQ` that includes
   the app group and keychain sharing capabilities (automatic signing handles it).
 
@@ -123,20 +123,20 @@ signing files, account details, archives and screenshots out of Git.
 | `-UITestMock` | Use `MockServer` + in-memory keychain; isolated, reset-on-launch settings; no welcome tour. Used by the UI tests. |
 | `-MockSignedIn` | With `-UITestMock`: start already signed in. |
 | `-MockLinkReview` | With `-UITestMock`: the first `POST /api/conversations/review` returns 201 and the review turn streams a reply ending in choice buttons. |
-| `-MockFreePlan` | With `-UITestMock`: the stored session's account is on the free plan. With `-MockSignedIn` this is a token saved while the account still had Plus: the app goes straight to the sign-in screen with the Plus notice. |
-| `-MockLosesPlus` | With `-UITestMock -MockSignedIn`: the account has Plus at launch and is on the free plan from the moment the app goes to the background (or an AI request is refused, with `-MockUpgradeRequired`), so returning to the app signs it out with the notice. |
-| `-MockUpgradeRequired` | With `-UITestMock`: the AI endpoints (conversations, converse, review, summarize) answer `402 upgrade_required`. Alone, the account still has Plus and the app shows "This isn't available right now."; with `-MockLosesPlus` the user refresh that follows says `free` and the app signs out. |
+| `-MockFreePlan` | With `-UITestMock`: the stored session's account is on the free plan: every feature is off, one old chat exists, and `l2` has no summary yet. |
+| `-MockLosesPlus` | With `-UITestMock -MockSignedIn`: the account has Plus at launch and is on the free plan from the moment the app goes to the background (or an AI request is refused, with `-MockUpgradeRequired`). It stays signed in. |
+| `-MockUpgradeRequired` | With `-UITestMock`: the AI endpoints (conversations, converse, review, summarize) answer `402 upgrade_required`. The app shows the Plus prompt. Alone, the user refresh that follows still reports the features as on; with `-MockLosesPlus` it reports them as off. |
 | `-MockCoverImages` | With `-UITestMock`: replaces the mock links with six (`c1`–`c6`) whose covers overflow their frame, two with a very tall image and two with a very wide one, generated locally and loaded from `file://` URLs. Used by `TileHitAreaUITests`. |
 | `-MockRoute "<route>"` | Jump to a screen after launch (also as `linksort://mock/<route>`). Routes: `home`, `detail[?id=l1\|?index=0]`, `edit?id=l1`, `graph`, `account`, `extensions`, `sidebar`, `chat[?send=…]`, `newlink`, `tour`, `view?setting=condensed\|tall\|tiles`, `filters?favorite=1&search=…&tag=…&folder=…&page=…&group=day`. Honoured with `-UITestMock` or `-ScreenshotMode`. |
 | `-ScreenshotMode -ScreenshotEmail e -ScreenshotPassword p` | Real backend, in-memory keychain, signs in with the given account, no tour, honours `-MockRoute`. Used by `scripts/screenshots.sh`. Skips the automatic link review unless `-ScreenshotLinkReview` is also passed. |
 
 Mock data: any email/password signs in (`wrongpass` → `400 Invalid credentials given.`)
 as an account with Linksort Plus, except `free@example.com`, which is on the free
-plan and is turned away; `linksort://oauth-callback?token=mock-free-token` is the
+plan (see `-MockFreePlan`); `linksort://oauth-callback?token=mock-free-token` is the
 web sign-in callback for the same free account (any other token is the Plus account);
 links `l1` ("Mock First Link", favorite, with a seven-paragraph article, a note
 and one highlight — so it appears in Notes & highlights) and `l2` (in folder
-"Long Reads"); conversation `c1`; review conversation `rev`. The highlight
+"Long Reads"); conversation `c1`; review conversation `rev`; the free account's conversation `old`. The highlight
 endpoints (`POST/PATCH/DELETE /api/links/{id}/highlights[/{hid}]`) mutate the
 in-memory links, and `GET /api/links` projects `highlights.{id,exact,note}`
 without the corpus, like the real store.
@@ -162,48 +162,40 @@ and add an ATS exception if needed.
 
 ## Plans
 
-Linksort has two plans, Free and Linksort Plus. The server puts the account's
-current plan in the user JSON as `plan` (`"free"` or `"plus"`), having already
-accounted for early members who have Plus at no charge, trials, late payments
-and cancelled subscriptions (`billing/entitlements.go` in the repository root).
+Linksort has two plans, Free and Linksort Plus. A free account can use links,
+folders, search, notes, highlights, the graph and both extensions. The AI
+features come with Plus. The server says which of them an account has in
+`user.features` (`assistant`, `autoTags`, `summaries`), having already accounted
+for early members, trials, late payments and cancelled subscriptions
+(`billing/entitlements.go` in the repository root).
 
-For the first release only accounts with Linksort Plus can use the app:
-
-- **The rule** is one property, `User.canUseApp` in LinksortKit: every account
-  except `plan == "free"`. A missing plan (an older server, or billing off) or
-  an unfamiliar value is let in. Nothing else is consulted, in particular not
-  `billing.status`, dates or `features`.
-- **Signing in.** Both ways in apply it: email and password (`AppState.signIn`),
-  and "Sign in with linksort.com" (`AppState.handleOAuthCallback`, which asks
-  the server whose token came back with `APIClient.getUser(token:)` *before*
-  storing it). A free account stays on the sign-in screen and reads "This app
-  is for Linksort Plus members. This account doesn't have Linksort Plus."
-  (`User.plusRequiredMessage`, shown by `SignedOutNotice` and announced to
-  VoiceOver). Its token never reaches the Keychain, so the extensions stay
-  signed out too. Someone who gets Plus later simply signs in again.
-- **Losing Plus.** Every user the server sends passes through `Store.user`:
-  at launch, on returning to the foreground, on pull-to-refresh and in every
-  mutation response. A successful response that says `"free"` ends the session
-  exactly as Sign out does and shows the same notice. A network failure, a
-  timeout or a server error never signs anyone out.
-- **`402 upgrade_required`.** `AppState.handleUpgradeRequired` refreshes the
-  user once. If the plan is now `"free"` the app signs out as above; otherwise
-  it shows one neutral toast, "This isn't available right now." The refused
-  request is not retried, and the server's message, which says to upgrade, is
-  never shown.
-- **Safari extension.** Its options page has its own sign-in form and stores
-  the token itself, so `options.js` applies the same rule to the `user.plan` in
-  the sign-in response before `LinksortToken.setToken`.
-- **Share Extension.** It has no sign-in form; once the app has removed the
-  token it says "Please sign in to the Linksort app first."
+- **The rule** is one method, `User.has(_:)` in LinksortKit (`Store.has` for the
+  signed-in user). Nothing else is consulted, in particular not `plan`,
+  `billing` or dates. A server with billing off reports every feature as on,
+  and one too old to send `features` counts as the same.
+- **The prompt** is one view, `PlusPrompt`. It says what Plus includes and
+  nothing about buying: no price, no button, no mention of the web.
+- **Chat.** Old chats stay readable. Without `assistant` no chat is created and
+  no link review is started. Sending shows the prompt above the composer and
+  keeps the draft (`ChatModel.draft`).
+- **Link page.** An existing summary stays. Without `summaries` none is
+  requested, and a link that could have one shows the prompt instead. A link
+  with too little text to summarize shows neither, as with Plus.
+- **Auto tags.** Existing ones stay. Without `autoTags` the tag tree, the link
+  editor and the welcome tour don't promise new ones.
+- **Losing Plus.** The user is refreshed at launch, on returning to the
+  foreground, on pull-to-refresh and in every mutation response, and the
+  screens follow. Nobody is signed out.
+- **`402 upgrade_required`** means the app's idea of the account was out of
+  date. The screen that asked shows the prompt (a refused message goes back to
+  the composer) and `AppState.handleUpgradeRequired` refreshes the user once.
+  The request is not retried and the server's message is never shown.
+- **Extensions.** Saving is part of the free plan. The server leaves out the auto
+  tags when the account doesn't include them; there is no check on the device.
 - **Nothing about buying.** No prices, "Upgrade" or "Subscribe" buttons,
   StoreKit, checkout or billing-portal links, or instructions to get Plus
   elsewhere, in the app or either extension. The web's Plan section on the
   Account page is not ported.
-
-If someone loses Plus and does not open the app, the extensions keep saving
-until they do. That is accepted for this release: saving links is free on the
-web, and there is no plan check on each save.
 
 To try it against a local backend, use the fake billing provider ("Testing
 Locally with the Fake Provider" in the [root README](../README.md)): with
@@ -214,8 +206,7 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
 ## Authentication model
 
 - Sign in and forgot password are native screens (there is no in-app sign-up). Sign-in calls
-  `POST /api/users/sessions` (CSRF-exempt) and, if the account may use the app
-  (see *Plans*), stores `user.token` in the shared Keychain. Every other request
+  `POST /api/users/sessions` (CSRF-exempt) and stores `user.token` in the shared Keychain. Every other request
   sends `Authorization: Bearer <token>`, which the backend treats as CSRF-exempt.
 - Forgot-password needs the anonymous CSRF token; the client scrapes it from
   `<meta name="csrf">` on `/sign-up` / `/sign-in` (`CSRFScraper`). The Kit also
@@ -231,12 +222,11 @@ free, opening its checkout URL gives it Plus, and opening its portal URL with
   Safari save sees "Please sign in". Signing in as someone else replaces the
   item and the extensions save to the new account on their next use.
   `ShareExtensionUITests` proves all three transitions end to end, and that a
-  free account turned away at sign-in, or an account that loses Plus, leaves
-  the share sheet signed out.
+  free account, or one that loses Plus, can save from the share sheet.
 - "Sign in with linksort.com" on the sign-in screen is the fallback
   `ASWebAuthenticationSession` flow via `https://linksort.com/oauth?redirect_uri=linksort://oauth-callback`.
   The token it returns is stored only after `GET /api/users` with that token
-  has answered with an account that may use the app; a bad token offered this
+  has answered; a bad token offered this
   way never disturbs a session that is already signed in.
 
 ## AI chat
@@ -321,10 +311,9 @@ hosted inside the test runner (the extension is a separate process and cannot
 see `MockServer`). It signs in as A, shares a page from Safari and checks the
 server saw `Bearer token-a`; signs out and checks the share sheet says "Please
 sign in"; signs in as B and checks the next save carries `token-b`. A second
-test signs in as `free@example.com` (turned away, and the share sheet says
-"Please sign in"), then as A (saved), then makes the server report A as free and
-returns to the app (signed out with the notice, and the share sheet says "Please
-sign in" again). They drive Safari and the system share sheet, so they are opt-in:
+test signs in as `free@example.com` (saved), then as A (saved), then makes the
+server report A as free and returns to the app (still signed in, and saved
+again). They drive Safari and the system share sheet, so they are opt-in:
 
 ```bash
 TEST_RUNNER_SHARE_E2E=1 xcodebuild -scheme Linksort \
@@ -352,9 +341,8 @@ rich metadata; other apps provide a plain URL (or text containing one).
 3. In Safari, open any page, tap the **aA / puzzle-piece** button in the address
    bar, and choose **Linksort**. The popover shows a ✓ when the page is saved.
 
-The extension's options page has its own sign-in form. It turns a free
-account away with the same message as the app, before it stores anything
-(see *Plans*).
+The extension's options page has its own sign-in form, for free and Plus
+accounts alike.
 
 `options.js`, `popover.js` and `manifest.json` have `https://linksort.com`
 hard-coded (the Safari copy is not built from `LinksortConfig`), so

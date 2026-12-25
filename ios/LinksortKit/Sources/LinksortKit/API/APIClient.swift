@@ -57,7 +57,7 @@ public final class APIClient: Sendable {
     }
 
     /// Called whenever the server answers `402` with `upgrade_required`, so
-    /// the app can find out whether the account still has its plan.
+    /// the app can refresh what the account includes.
     public func setUpgradeRequiredHandler(_ handler: (@Sendable () -> Void)?) {
         upgradeRequiredHandler.set(handler)
     }
