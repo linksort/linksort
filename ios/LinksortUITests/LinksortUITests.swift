@@ -515,7 +515,9 @@ final class LinksortUITests: XCTestCase {
     /// The question opens by itself; swiping it away answers nothing.
     private func swipeConsentAway() {
         XCTAssertTrue(allowButton.waitForExistence(timeout: 15))
-        app.staticTexts["Use AI in Linksort?"].swipeDown(velocity: .fast)
+        // `swipeDown` on the heading is too short to close the sheet.
+        app.staticTexts["Use AI in Linksort?"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         XCTAssertTrue(allowButton.waitForNonExistence(timeout: 10))
     }
 
