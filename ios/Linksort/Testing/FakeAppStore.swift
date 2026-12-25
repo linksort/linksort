@@ -93,7 +93,8 @@ final class FakeAppStore: AppStoreClient {
     @discardableResult
     func addUnfinished(for accountToken: UUID?) -> StoreTransaction {
         let transaction = makeTransaction(for: accountToken)
-        unfinished.append(transaction)
+        // It may have been reported, and finished, before the purchase returns.
+        if !finished.contains(transaction.id) { unfinished.append(transaction) }
         return transaction
     }
 

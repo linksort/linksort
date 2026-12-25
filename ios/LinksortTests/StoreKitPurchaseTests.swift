@@ -63,8 +63,15 @@ final class StoreKitPurchaseTests: XCTestCase {
         await app.purchases.buy()
         XCTAssertEqual(app.purchases.phase, .idle)
         XCTAssertEqual(app.store.user?.hasPlus, true)
-        XCTAssertEqual(BillingServer.sent.count, 1)
+        expectOnePurchaseSent()
         return app
+    }
+
+    /// StoreKit may report a purchase before it returns, and then the app sends
+    /// it twice.
+    private func expectOnePurchaseSent(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(sent.count, BillingServer.sent.count, "readable", file: file, line: line)
+        XCTAssertEqual(Set(sent.map { $0["transactionId"] as? String }).count, 1, "one transaction", file: file, line: line)
     }
 
     private func unfinishedCount() async -> Int { await StoreKitClient().unfinishedTransactions().count }
@@ -91,9 +98,10 @@ final class StoreKitPurchaseTests: XCTestCase {
         XCTAssertEqual(app.purchases.phase, .idle)
         XCTAssertEqual(app.store.user?.hasPlus, true)
 
-        let sent = try payload(of: try XCTUnwrap(BillingServer.sent.first))
-        XCTAssertEqual(sent["productId"] as? String, productID)
-        XCTAssertEqual((sent["appAccountToken"] as? String).flatMap(UUID.init(uuidString:)), BillingServer.tokenA)
+        expectOnePurchaseSent()
+        let bought = try XCTUnwrap(sent.first)
+        XCTAssertEqual(bought["productId"] as? String, productID)
+        XCTAssertEqual((bought["appAccountToken"] as? String).flatMap(UUID.init(uuidString:)), BillingServer.tokenA)
         let unfinished = await unfinishedCount()
         XCTAssertEqual(unfinished, 0)
     }
@@ -114,6 +122,7 @@ final class StoreKitPurchaseTests: XCTestCase {
     func testExpiry() async throws {
         let app = await launchAndBuy()
         BillingServer.set { $0.hasPlus = false; $0.acceptingGivesPlus = false; $0.billing["appStore"] = ["status": "expired", "autoRenew": false] }
+        let before = BillingServer.sent.count
         try appStore.expireSubscription(productIdentifier: productID)
         // StoreKit lists it for up to half a second longer.
         var entitlements = await StoreKitClient().currentEntitlements()
@@ -123,7 +132,7 @@ final class StoreKitPurchaseTests: XCTestCase {
         }
         XCTAssertEqual(entitlements.count, 0, "nothing to restore")
 
-        await eventually("the expired transaction has been sent", seconds: 15) { BillingServer.sent.count >= 2 }
+        await eventually("the expired transaction has been sent", seconds: 15) { BillingServer.sent.count > before }
         XCTAssertEqual(sent.last?["transactionId"] as? String, sent.first?["transactionId"] as? String)
         await eventually("the account has lost Plus") { app.store.user?.hasPlus == false }
         await app.refreshOnForeground()

@@ -435,6 +435,55 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
     }
 
+    /// StoreKit reports the purchase, and the server accepts it, before the
+    /// purchase itself returns. Then it is sent a second time.
+    private func buyReportedEarly(secondStatus: Int, userStatus: Int = 200) async -> AppState {
+        let app = await launchWithOffer()
+        let asked = BillingServer.count("/api/users")
+        appStore.duringPurchase = {
+            BillingServer.set { $0.userStatus = userStatus }
+            self.appStore.reportAgain(1, for: BillingServer.tokenA)
+            await self.eventually("the report is dealt with") { BillingServer.count("/api/users") > asked }
+            BillingServer.set { $0.transactionStatus = secondStatus }
+        }
+        await app.purchases.buy()
+        await settle()
+        XCTAssertEqual(BillingServer.sent, ["signed-1-again", "signed-1"], "\(secondStatus)")
+        return app
+    }
+
+    /// Whatever comes of the second time, the account has Plus.
+    func testAPurchaseReportedBeforeItReturns() async {
+        for status in [204, 409, 400, 500, 0] {
+            BillingServer.reset()
+            defaults.removePersistentDomain(forName: "PlusPurchasesTests")
+            appStore = FakeAppStore(products: [product])
+            let app = await buyReportedEarly(secondStatus: status)
+            XCTAssertEqual(app.store.user?.hasPlus, true, "\(status)")
+            XCTAssertEqual(app.purchases.phase, .idle, "\(status)")
+            XCTAssertEqual(app.toasts.toasts.filter { $0.title == "You have Linksort Plus" }.count, 1, "\(status)")
+            // StoreKit has nothing left to confirm.
+            await app.refreshOnForeground()
+            XCTAssertFalse(app.purchases.isUnconfirmed, "\(status)")
+            XCTAssertEqual(BillingServer.sent.count, 2, "\(status)")
+        }
+    }
+
+    /// The same, while the user can't be loaded. `PurchaseNotice` says that the
+    /// payment went through for as long as `isUnconfirmed`, not the refusal.
+    func testASecondRefusalDoesNotHideAnAcceptedPurchase() async {
+        let app = await buyReportedEarly(secondStatus: 409, userStatus: 500)
+        XCTAssertEqual(app.store.user?.hasPlus, false)
+        XCTAssertTrue(app.purchases.isUnconfirmed)
+
+        BillingServer.set { $0.userStatus = 200 }
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.toasts.toasts.filter { $0.title == "You have Linksort Plus" }.count, 1)
+    }
+
     /// Refused, and then changed: the server is asked once more.
     func testARefusedTransactionIsSentAgainWhenItChanges() async {
         BillingServer.set { $0.transactionStatus = 409 }
