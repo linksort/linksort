@@ -315,7 +315,8 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 - **Typing indicator**: three Graphite dots that lift in turn while the assistant is thinking.
 - **Choice buttons**: pill (`full` radius) outline-blue `sm` buttons under the latest assistant message on a white fill; labels wrap; the chosen option becomes solid and the rest go inactive.
 - **Composer**: a `2xl` pill on Paper with a Pencil border that turns white with a Pen Blue border on focus; borderless textarea inside, placeholder "Ask about your links…"; a round brand send button at 35% opacity when empty, swapped for a round gray stop button while streaming.
-- **Header**: "Chat" centered with a ghost "New chat" (pencil) icon on the right, disabled when the thread is empty. There is no trailing "Clear Chat" button in the list.
+- **Header**: "Chat" centered with a ghost "New chat" (pencil) icon on the right, disabled when the thread is empty.
+- **"Clear Chat"**: a ghost `sm` button centered after the last message; it starts a new chat, like the header icon. Hidden when the thread is empty, while a reply streams, and when the account cannot use the assistant.
 
 ## Do's and Don'ts
 

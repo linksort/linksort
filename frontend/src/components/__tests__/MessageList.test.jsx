@@ -101,3 +101,38 @@ describe("MessageList choice prompts", () => {
     expect(screen.getByText(/Welcome back!/)).toBeInTheDocument();
   });
 });
+
+describe("MessageList Clear Chat button", () => {
+  const messages = [
+    { id: "1", role: "user", text: "Hello", isToolUse: false },
+    { id: "2", role: "assistant", text: "Hi there", isToolUse: false },
+  ];
+  const clearChat = () => screen.queryByRole("button", { name: "Clear Chat" });
+
+  it("starts a new conversation", () => {
+    const handleCreateConversation = jest.fn();
+    renderList({ messages, handleCreateConversation });
+
+    fireEvent.click(clearChat());
+    expect(handleCreateConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it("is hidden when the chat is empty", () => {
+    renderList({ messages: [] });
+    expect(clearChat()).not.toBeInTheDocument();
+  });
+
+  it("is hidden while a response is streaming", () => {
+    renderList({
+      messages,
+      isStreaming: true,
+      streamingResponse: { text: "", content: [], toolUses: {} },
+    });
+    expect(clearChat()).not.toBeInTheDocument();
+  });
+
+  it("is hidden when the assistant is not available", () => {
+    renderList({ messages, canUseAssistant: false });
+    expect(clearChat()).not.toBeInTheDocument();
+  });
+});
