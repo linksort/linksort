@@ -38,6 +38,17 @@ final class MockServer: URLProtocol {
     private static let chatFails = ProcessInfo.processInfo.arguments.contains("-MockChatFails")
     /// Made with the sign-up form: free, without links, and due for the tour.
     nonisolated(unsafe) private static var isNewAccount = false
+    /// The mock account has allowed AI. `-MockAIUnanswered`: it hasn't
+    /// answered; an AI request before "Allow" is answered 500, which the
+    /// tests would see. `-MockAIDeclined`: it has said no.
+    /// `-MockAIDeclinedElsewhere`: it says no on another client after launch,
+    /// so AI requests are refused with 403.
+    nonisolated(unsafe) private static var aiAllowed: Bool? = {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-MockAIUnanswered") { return nil }
+        return !args.contains("-MockAIDeclined")
+    }()
+    nonisolated(unsafe) private static var declinesElsewhere = ProcessInfo.processInfo.arguments.contains("-MockAIDeclinedElsewhere")
     nonisolated(unsafe) private static var backgroundObserver: NSObjectProtocol?
     /// `-MockUpgradeRequired`: the AI endpoints (conversations, converse,
     /// review, summarize) answer `402 upgrade_required`.
@@ -113,6 +124,11 @@ final class MockServer: URLProtocol {
             if losesPlus { hasLostPlus = true }
             return (402, json(["code": "upgrade_required", "feature": path.hasSuffix("/summarize") ? "summaries" : "assistant", "message": "Upgrade to Linksort Plus to use the AI assistant."]))
         }
+        if isAIRoute(method: method, path: path) {
+            if declinesElsewhere { (aiAllowed, declinesElsewhere) = (false, false) }
+            if aiAllowed == false { return (403, json(["code": "ai_consent_declined", "message": "AI is turned off for this account."])) }
+            if aiAllowed == nil { return (500, json(["message": "AI request before consent"])) }
+        }
         if chatFails, path.hasSuffix("/converse") { return (500, json(["message": "Something went wrong."])) }
         switch (method, path) {
         case ("POST", "/api/users/sessions"):
@@ -140,6 +156,10 @@ final class MockServer: URLProtocol {
             return (200, json(["user": user]))
         case ("PATCH", "/api/users"):
             if body?["hasSeenWelcomeTour"] as? Bool == true { isNewAccount = false }
+            return (200, json(["user": self.user(free: free)]))
+        case ("PUT", "/api/users/ai-consent"):
+            guard let allowed = body?["allowed"] as? Bool else { return (400, json(["message": "Invalid."])) }
+            aiAllowed = allowed
             return (200, json(["user": self.user(free: free)]))
         case ("GET", "/api/links"):
             let q = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
@@ -209,7 +229,7 @@ final class MockServer: URLProtocol {
         case ("GET", 1, _):
             var link = links[idx]
             // The server's `isSummarized` is false while a summary could still be made.
-            if refusesAI || (user["plan"] as? String) == "free" { link["isSummarized"] = link["summary"] as? String != "" }
+            if refusesAI || aiAllowed != true || declinesElsewhere || (user["plan"] as? String) == "free" { link["isSummarized"] = link["summary"] as? String != "" }
             return (200, json(["link": link]))
         case ("PATCH", 1, _):
             if let annotation = body?["annotation"] as? String { links[idx]["annotation"] = annotation }
@@ -298,7 +318,13 @@ final class MockServer: URLProtocol {
             "plan": free ? "free" : "plus",
             "features": ["assistant": !free, "autoTags": !free, "summaries": !free],
             "billing": ["enabled": true, "status": free ? "none" : "active", "canManage": !free],
+            "aiConsent": aiConsent,
         ]
+    }
+
+    private static var aiConsent: Any {
+        guard let aiAllowed else { return NSNull() }
+        return ["allowed": aiAllowed, "answeredAt": now] as [String: Any]
     }
 
     private static let autoTags: [[String: Any]] = [["name": "Technology", "path": "Technology", "count": 2, "children": [String]()]]

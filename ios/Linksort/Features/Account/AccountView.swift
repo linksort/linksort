@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import LinksortKit
 
-/// `Account.jsx`: Profile · API Access · Import from Pocket · Download Your Data · Danger.
+/// `Account.jsx`: Profile · AI features (iOS only) · API Access · Import from Pocket · Download Your Data · Danger.
 struct AccountView: View {
     @Environment(AppState.self) private var app
     @Environment(Store.self) private var store
@@ -12,6 +12,10 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 32) {
                 ProfileSection()
                 LSDivider()
+                if let user = store.user, user.needsAIConsent || user.aiConsent != nil {
+                    AIFeaturesSection(consent: user.aiConsent)
+                    LSDivider()
+                }
                 APIAccessSection()
                 LSDivider()
                 ImportPocketSection()
@@ -90,6 +94,55 @@ private struct ProfileSection: View {
                 self.error = .unknown(error.localizedDescription)
                 store.toasts.error("Whoops. That didn't work.")
             }
+            isSubmitting = false
+        }
+    }
+}
+
+/// The answer about AI. Turning AI on goes through `AIConsentView`, so what is
+/// sent is always said first.
+private struct AIFeaturesSection: View {
+    let consent: AIConsent?
+    @Environment(Store.self) private var store
+    @State private var isAIConsentOpen = false
+    @State private var isSubmitting = false
+
+    private var status: String {
+        switch consent?.allowed {
+        case true?: return "AI is on for this account."
+        case false?: return "AI is off for this account."
+        case nil: return "AI is off in this app until you choose."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionHeading(text: "AI Features")
+            Text(status)
+                .font(.lsBody)
+                .foregroundStyle(Theme.Colors.gray800)
+                .accessibilityIdentifier("ai-status")
+            if consent?.allowed == true {
+                Button { turnOff() } label: {
+                    if isSubmitting { ProgressView() } else { Text("Turn off AI") }
+                }
+                .buttonStyle(.ls(.solid))
+                .disabled(isSubmitting)
+                .accessibilityIdentifier("ai-turn-off")
+            } else {
+                Button(consent == nil ? "Review and choose" : "Turn on AI") { isAIConsentOpen = true }
+                    .buttonStyle(.ls(.solid))
+                    .accessibilityIdentifier("ai-consent-review")
+            }
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .aiConsentSheet(isPresented: $isAIConsentOpen)
+    }
+
+    private func turnOff() {
+        isSubmitting = true
+        Task {
+            do { try await store.setAIConsent(allowed: false) } catch { store.toasts.error(error) }
             isSubmitting = false
         }
     }

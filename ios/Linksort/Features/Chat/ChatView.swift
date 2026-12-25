@@ -11,6 +11,9 @@ struct ChatView: View {
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isAIConsentOpen = false
+
+    private var needsConsent: Bool { chat.access == .unanswered || chat.access == .declined }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +30,7 @@ struct ChatView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 LSIconButton(systemImage: "square.and.pencil", label: "New chat", variant: .ghost, size: .sm) {
-                    Task { await chat.createConversation() }
+                    if needsConsent { isAIConsentOpen = true } else { Task { await chat.createConversation() } }
                 }
                 .disabled(chat.messages.isEmpty || chat.isStreaming)
                 .accessibilityIdentifier("new-chat")
@@ -39,17 +42,22 @@ struct ChatView: View {
 
             MessageListView()
 
-            if chat.isPlusPromptShown {
+            if needsConsent {
+                AIConsentPrompt(feature: .assistant, access: chat.access) { isAIConsentOpen = true }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            } else if chat.isPlusPromptShown {
                 PlusPrompt(feature: .assistant)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
             }
 
             MessageInputView {
-                chat.sendDraft(pageContext: app.currentPageContext())
+                if needsConsent { isAIConsentOpen = true } else { chat.sendDraft(pageContext: app.currentPageContext()) }
             }
         }
         .background(Color.white)
+        .aiConsentSheet(isPresented: $isAIConsentOpen)
         .task {
             await chat.load()
             await startLinkReviewIfDue()
@@ -59,9 +67,9 @@ struct ChatView: View {
             // returns to the foreground; that is the mobile "page load".
             if phase == .active { Task { await startLinkReviewIfDue() } }
         }
-        .onChange(of: chat.hasAssistant) { _, hasAssistant in
-            // The account got Plus while the chat was open.
-            if hasAssistant, app.isSignedIn { Task { await chat.load() } }
+        .onChange(of: chat.canAsk) { _, canAsk in
+            // The account got Plus or allowed AI while the chat was open.
+            if canAsk, app.isSignedIn { Task { await chat.load() } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat")
@@ -81,6 +89,14 @@ struct MessageListView: View {
     @Environment(ChatModel.self) private var chat
     @Environment(AppState.self) private var app
 
+    private var intro: String {
+        switch chat.access {
+        case .allowed: return chatIntroMessage
+        case .needsPlus: return chatIntroMessageWithoutAssistant
+        case .unanswered, .declined: return chatIntroMessageUntilAIIsAllowed
+        }
+    }
+
     private var bubbles: [ChatBubble] { MessageGrouping.groupMessages(chat.messages) }
 
     var body: some View {
@@ -98,7 +114,7 @@ struct MessageListView: View {
                             .frame(maxWidth: .infinity)
                             .padding()
                         } else {
-                            MessageBubbleView(bubble: ChatBubble(id: "intro", role: .assistant, content: [.text(chat.hasAssistant ? chatIntroMessage : chatIntroMessageWithoutAssistant)]))
+                            MessageBubbleView(bubble: ChatBubble(id: "intro", role: .assistant, content: [.text(intro)]))
                         }
                     } else {
                         ForEach(Array(bubbles.enumerated()), id: \.element.id) { index, bubble in
@@ -106,7 +122,7 @@ struct MessageListView: View {
                             let next = index + 1 < bubbles.count ? bubbles[index + 1] : nil
                             MessageBubbleView(
                                 bubble: bubble,
-                                choicesLive: chat.hasAssistant && isLast && !chat.isStreaming && bubble.role == .assistant,
+                                choicesLive: chat.canAsk && isLast && !chat.isStreaming && bubble.role == .assistant,
                                 answeredText: next?.role == .user ? next?.text : nil,
                                 onChoiceSelect: { choice in chat.send(choice, pageContext: app.currentPageContext()) }
                             )

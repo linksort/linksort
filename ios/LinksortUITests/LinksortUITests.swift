@@ -501,4 +501,128 @@ final class LinksortUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts["header-title"].label, "All")
     }
+
+    // MARK: - AI consent
+
+    private var consentPrompt: XCUIElement { app.descendants(matching: .any)["ai-consent-prompt"] }
+    private var allowButton: XCUIElement { app.buttons["ai-consent-allow"] }
+
+    private func launchUnanswered(_ route: String? = nil) {
+        app.launchArguments += ["-MockSignedIn", "-MockAIUnanswered"] + (route.map { ["-MockRoute", $0] } ?? [])
+        app.launch()
+    }
+
+    /// The question opens by itself; swiping it away answers nothing.
+    private func swipeConsentAway() {
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 15))
+        app.staticTexts["Use AI in Linksort?"].swipeDown(velocity: .fast)
+        XCTAssertTrue(allowButton.waitForNonExistence(timeout: 10))
+    }
+
+    func testTheConsentScreenNamesWhoReceivesWhat() throws {
+        launchUnanswered()
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 15))
+        for name in ["AWS Bedrock", "Google Cloud", "Context.dev, String or Diffbot", "Iframely", "Reading pages stays on either way", "applies to the app and the web"] {
+            XCTAssertTrue(element(containing: name).exists, name)
+        }
+        XCTAssertTrue(app.buttons["ai-consent-dont-allow"].isHittable)
+        assertNothingAboutBuying()
+        attach("ai-consent")
+        app.swipeUp()
+        attach("ai-consent-scrolled")
+    }
+
+    /// "Don't allow" keeps the links and turns AI off; Account turns it on again.
+    func testDontAllowKeepsTheAppAndAccountChangesTheAnswer() throws {
+        launchUnanswered()
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 15))
+        app.buttons["ai-consent-dont-allow"].tap()
+        XCTAssertTrue(allowButton.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mock First Link"].exists)
+
+        app.buttons["user-menu"].tap()
+        app.buttons["Manage account"].tap()
+        let status = app.staticTexts["ai-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "AI is off for this account.")
+        for _ in 1...3 where !app.buttons["ai-consent-review"].isHittable { app.swipeUp() }
+        attach("account-ai-off")
+        app.buttons["ai-consent-review"].tap()
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 10))
+        allowButton.tap()
+        let off = app.buttons["ai-turn-off"]
+        XCTAssertTrue(off.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "AI is on for this account.")
+        attach("account-ai-on")
+        off.tap()
+        XCTAssertTrue(app.buttons["ai-consent-review"].waitForExistence(timeout: 10))
+    }
+
+    /// Sending before the answer brings up the question, keeps the message and
+    /// sends nothing. The mock answers 500 to an AI request before "Allow".
+    func testChatAsksBeforeTheFirstMessage() throws {
+        launchUnanswered("chat")
+        let input = app.textViews["chat-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 15))
+        XCTAssertTrue(consentPrompt.exists)
+        XCTAssertFalse(allowButton.waitForExistence(timeout: 3), "the question must not open over the chat by itself")
+        attach("chat-ai-unanswered")
+        input.tap()
+        input.typeText("hello")
+        app.buttons["chat-send"].tap()
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 10))
+        XCTAssertFalse(element(containing: "Failed").exists)
+        allowButton.tap()
+        XCTAssertTrue(consentPrompt.waitForNonExistence(timeout: 10))
+        XCTAssertEqual(input.value as? String, "hello")
+        app.buttons["chat-send"].tap()
+        XCTAssertTrue(element(containing: "Looked through your links").waitForExistence(timeout: 15))
+    }
+
+    /// The question waits for the tour, then opens. Closing it answers nothing.
+    func testTheQuestionWaitsForTheTourAndCanBeClosed() throws {
+        launchUnanswered("tour")
+        let skip = app.buttons["Skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 15))
+        XCTAssertFalse(allowButton.waitForExistence(timeout: 3))
+        skip.tap()
+        swipeConsentAway()
+        XCTAssertFalse(allowButton.waitForExistence(timeout: 3), "asked once per launch")
+
+        app.buttons["user-menu"].tap()
+        app.buttons["Manage account"].tap()
+        let status = app.staticTexts["ai-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "AI is off in this app until you choose.")
+    }
+
+    func testALinkPageAsksBeforeTheFirstSummary() throws {
+        launchUnanswered("detail?id=l2")
+        swipeConsentAway()
+        XCTAssertTrue(consentPrompt.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["summary-card"].exists)
+        attach("link-ai-unanswered")
+        app.buttons["ai-consent-review"].tap()
+        XCTAssertTrue(allowButton.waitForExistence(timeout: 10))
+        allowButton.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["summary-card"].webViews.staticTexts["A fresh summary."].waitForExistence(timeout: 15))
+        XCTAssertFalse(consentPrompt.exists)
+    }
+
+    func testAIDeclinedElsewhereShowsInTheChat() throws {
+        app.launchArguments += ["-MockSignedIn", "-MockAIDeclinedElsewhere", "-MockRoute", "chat?send=hello"]
+        app.launch()
+        XCTAssertTrue(consentPrompt.waitForExistence(timeout: 15))
+        XCTAssertTrue(consentPrompt.staticTexts["AI is turned off"].exists)
+        XCTAssertEqual(app.textViews["chat-input"].value as? String, "hello")
+        XCTAssertFalse(plusPrompt.exists)
+        attach("chat-ai-declined")
+    }
+
+    func testAFreeAccountIsNotAskedAboutAI() throws {
+        app.launchArguments += ["-MockFreePlan"]
+        launchUnanswered()
+        XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
+        XCTAssertFalse(allowButton.waitForExistence(timeout: 4))
+    }
 }

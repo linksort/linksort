@@ -133,12 +133,13 @@ signing files, account details, archives and screenshots out of Git.
 | `-MockLosesPlus` | With `-UITestMock -MockSignedIn`: the account has Plus at launch and is on the free plan from the moment the app goes to the background (or an AI request is refused, with `-MockUpgradeRequired`). It stays signed in. |
 | `-MockUpgradeRequired` | With `-UITestMock`: the AI endpoints (conversations, converse, review, summarize) answer `402 upgrade_required`. The app shows the Plus prompt. Alone, the user refresh that follows still reports the features as on; with `-MockLosesPlus` it reports them as off. |
 | `-MockRegainsPlus` | With `-UITestMock`: from the moment the app goes to the background, the account has Plus and nothing is refused. |
+| `-MockAIUnanswered`, `-MockAIDeclined`, `-MockAIDeclinedElsewhere` | With `-UITestMock`: the account hasn't answered `AIConsentView` (an AI request is then answered 500, so tests notice it); has said no; or says no elsewhere after launch, so the first AI request is refused with 403. Otherwise it has allowed AI. |
 | `-MockNoAutoTags`, `-MockUnsorted` | With `-UITestMock`: no link has auto tags; with `-MockUnsorted`, no folders or personal tags either. |
 | `-MockSavesInBackground` | With `-UITestMock`: `l3` ("Mock Shared Link") is saved elsewhere when the app goes to the background. |
 | `-MockChatFails` | With `-UITestMock`: `converse` answers 500. |
 | `-MockCoverImages` | With `-UITestMock`: replaces the mock links with six (`c1`–`c6`) whose covers overflow their frame, two with a very tall image and two with a very wide one, generated locally and loaded from `file://` URLs. Used by `TileHitAreaUITests`. |
 | `-MockRoute "<route>"` | Jump to a screen after launch (also as `linksort://mock/<route>`). Routes: `home`, `detail[?id=l1\|?index=0]`, `edit?id=l1`, `graph`, `account`, `extensions`, `sidebar`, `chat[?send=…]`, `newlink`, `tour`, `view?setting=condensed\|tall\|tiles`, `filters?favorite=1&search=…&tag=…&folder=…&page=…&group=day`. Honoured with `-UITestMock` or `-ScreenshotMode`. |
-| `-ScreenshotMode -ScreenshotEmail e -ScreenshotPassword p` | Real backend, in-memory keychain, signs in with the given account, no tour, honours `-MockRoute`. Used by `scripts/screenshots.sh`. Skips the automatic link review unless `-ScreenshotLinkReview` is also passed. |
+| `-ScreenshotMode -ScreenshotEmail e -ScreenshotPassword p` | Real backend, in-memory keychain, signs in with the given account, no tour or AI consent sheet (use an account that has allowed AI), honours `-MockRoute`. Used by `scripts/screenshots.sh`. Skips the automatic link review unless `-ScreenshotLinkReview` is also passed. |
 
 Mock data: any email/password signs in (`wrongpass` → `400 Invalid credentials given.`)
 as an account with Linksort Plus, except `free@example.com`, which is on the free
@@ -201,11 +202,40 @@ for early members, trials, late payments and cancelled subscriptions
   the composer) and `AppState.handleUpgradeRequired` refreshes the user once.
   The request is not retried and the server's message is never shown.
 - **Extensions.** Saving is part of the free plan. The server leaves out the auto
-  tags when the account doesn't include them; there is no check on the device.
+  tags when the account doesn't include them; the device doesn't check the plan.
 - **Nothing about buying.** No prices, "Upgrade" or "Subscribe" buttons,
   StoreKit, checkout or billing-portal links, or instructions to get Plus
   elsewhere, in the app or either extension. The web's Plan section on the
   Account page is not ported.
+
+### AI consent
+
+No AI request leaves the app or the extensions until the account has allowed AI.
+`user.aiConsent` is `null` or `{allowed, answeredAt}`, and
+`PUT /api/users/ai-consent {allowed}` changes it for the app and the web.
+`User.access(to:)` combines it with the plan: `needsPlus`, `unanswered`,
+`declined` or `allowed`. Every AI feature checks for `allowed`.
+
+- **Asking.** `AIConsentView` says what is sent and to whom. It opens by itself
+  once per launch for an account with AI features and no answer, never over the
+  welcome tour or anything else on screen. Free accounts are asked once they
+  have Plus. Closing it stores nothing.
+- **Until then** the chat and link pages without a summary show
+  `AIConsentPrompt`, which opens the same sheet. Account shows the answer and
+  changes it.
+- **Auto tags** are made by the server while it saves a link, and it takes no
+  answer for a yes. So a save sends `noAI: true` unless the account said yes.
+  The page is still fetched.
+- **Extensions** know only a token. The app leaves a fingerprint of the token of
+  the account that said yes in the shared defaults (`AIConsentRecord`). A
+  missing, unreadable or different one means `noAI: true`, and signing out
+  clears it. An account that signed in only on the Safari extension's own page
+  gets no auto tags on its saves until the app has been opened.
+- **`403 ai_consent_declined`** means AI was turned off elsewhere. The app takes
+  that as the answer and shows the prompt; a refused message goes back to the
+  composer.
+
+Keep the texts of `AIConsentView` in step with the privacy policy and the server.
 
 To try it against a local backend, use the fake billing provider ("Testing
 Locally with the Fake Provider" in the [root README](../README.md)): with

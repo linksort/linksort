@@ -94,7 +94,7 @@ struct LinkEditView: View {
                 }
                 FormField(label: "Auto tags") {
                     if link.tagDetails.isEmpty {
-                        Text(store.has(.autoTags) ? "No auto tags were assigned to this link." : "No auto tags on this link. \(UserFeature.autoTags.plusDescription)").font(.lsBody).foregroundStyle(Theme.Colors.gray600)
+                        Text(store.access(to: .autoTags).noAutoTagsReason.map { "No auto tags on this link. \($0)" } ?? "No auto tags were assigned to this link.").font(.lsBody).foregroundStyle(Theme.Colors.gray600)
                     } else {
                         FlowLayout(spacing: 8, lineSpacing: 8) {
                             ForEach(link.tagDetails, id: \.path) { TagChip(text: $0.displayLabel) }

@@ -62,7 +62,8 @@ final class ShareModel {
             title: page.title,
             favicon: URLExtraction.httpsOnly(page.favicon),
             description: page.description,
-            image: page.image.flatMap { $0.lowercased().hasPrefix("http") ? $0 : nil }
+            image: page.image.flatMap { $0.lowercased().hasPrefix("http") ? $0 : nil },
+            allowsAI: AIConsentRecord().allowsAI(token: keychain.getToken())
         )
         do {
             let env = try await api.createLink(req)

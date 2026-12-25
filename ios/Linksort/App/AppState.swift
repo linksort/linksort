@@ -28,6 +28,8 @@ final class AppState {
     private(set) var signedOutReason: String?
     /// One user refresh at a time in answer to `402 upgrade_required`.
     private var isRefreshingFeatures = false
+    /// `AIConsentView` opens by itself once per launch and account.
+    private var hasOfferedAIConsent = false
 
     static let isUITestMock = ProcessInfo.processInfo.arguments.contains("-UITestMock")
     /// With `-UITestMock`, start already signed in (skips the sign-in screen).
@@ -79,9 +81,10 @@ final class AppState {
         self.api = APIClient(baseURL: LinksortConfig.baseURL, session: s, tokenProvider: kc)
         let toasts = ToastCenter()
         self.toasts = toasts
-        let store = Store(api: api, toasts: toasts)
+        let isScripted = AppState.isUITestMock || AppState.isScreenshotMode
+        let store = Store(api: api, toasts: toasts, consentRecord: isScripted ? AIConsentRecord(defaults: UserDefaults(suiteName: "com.linksort.Linksort.scripted-consent") ?? .standard) : AIConsentRecord())
         self.store = store
-        if AppState.isUITestMock || AppState.isScreenshotMode {
+        if isScripted {
             // Isolated, reset-on-launch settings so scripted runs never inherit
             // a persisted view/sort/group from an earlier session.
             let suite = "com.linksort.Linksort.scripted"
@@ -92,12 +95,18 @@ final class AppState {
             self.filters = FilterState()
         }
         self.router = Router()
-        self.chat = ChatModel(api: api, toasts: toasts, hasAssistant: { store.has(.assistant) })
+        self.chat = ChatModel(api: api, toasts: toasts, access: { store.access(to: .assistant) })
         api.setUnauthorizedHandler { [weak self] in
             Task { @MainActor in self?.handleUnauthorized() }
         }
         api.setUpgradeRequiredHandler { [weak self] in
             Task { @MainActor in await self?.handleUpgradeRequired() }
+        }
+        api.setAIConsentDeclinedHandler { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isSignedIn else { return }
+                self.store.noteAIDeclined()
+            }
         }
     }
 
@@ -154,6 +163,24 @@ final class AppState {
         defer { isRefreshingFeatures = false }
         _ = try? await store.refreshUser()
     }
+
+    // MARK: - AI consent
+
+    /// Whether to open `AIConsentView` without being asked to. The welcome
+    /// tour goes first.
+    var shouldOfferAIConsent: Bool {
+        guard isSignedIn, !AppState.isScreenshotMode, !hasOfferedAIConsent, let user = store.user else { return false }
+        return user.needsAIConsent && !shouldShowTour
+    }
+
+    func offerAIConsent() {
+        guard shouldOfferAIConsent else { return }
+        noteAIConsentShown()
+        router.isAIConsentOpen = true
+    }
+
+    /// Opened from a prompt or Account counts too.
+    func noteAIConsentShown() { hasOfferedAIConsent = true }
 
     // MARK: - Auth
 
@@ -217,6 +244,7 @@ final class AppState {
         // Nothing of an account that was signed in before may carry over.
         store.clear()
         chat.reset()
+        hasOfferedAIConsent = false
         keychain.saveToken(token)
         store.user = user
         signedOutReason = nil
@@ -251,6 +279,7 @@ final class AppState {
         router.popToRoot()
         router.isChatSheetOpen = false
         router.isSidebarDrawerOpen = false
+        router.isAIConsentOpen = false
         filters.resetAll()
         session = .signedOut
     }

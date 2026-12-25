@@ -21,11 +21,11 @@ struct WelcomeTourView: View {
              text: "Use the blue + button in the upper right to save new links. It's most useful when you have a URL that you're ready to copy-paste in. You can also save from any app with the Share Sheet, or from Safari with the Linksort extension."),
         Step(icon: "line.3.horizontal.decrease.circle", custom: nil, title: "Search, sort, group and filter",
              text: "Open the navigation panel to search, sort, group, and filter your links with these controls."),
-        store.has(.autoTags)
+        store.access(to: .autoTags) == .allowed
             ? Step(icon: "tag", custom: CustomIcon.tag, title: "Auto tags",
                    text: "As you save links, they will be automatically tagged based on their content and organized for you in the Auto Tags section.")
             : Step(icon: "tag", custom: CustomIcon.tag, title: "Tags",
-                   text: "Add personal tags to your links to find them again quickly. Linksort Plus also tags new links for you."),
+                   text: "Add personal tags to your links to find them again quickly. \(store.has(.autoTags) ? "Linksort can also tag new links for you if you allow AI." : "Linksort Plus also tags new links for you.")"),
         Step(icon: "folder.fill", custom: CustomIcon.folder, title: "Folders",
              text: "Finally, you can create folders to organize your links the way you want. Drag links onto folders, or use the folder button on each link."),
     ] }

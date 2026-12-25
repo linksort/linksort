@@ -38,6 +38,10 @@ final class Router {
     var isNewLinkOpen = false
     /// Welcome tour sheet.
     var isTourOpen = false
+    /// `AIConsentView`, when it opens by itself.
+    var isAIConsentOpen = false
+    /// Nothing of `AppShell` covers the page, so a sheet can open.
+    var hasNoSheet: Bool { !isChatSheetOpen && !isNewLinkOpen && !isTourOpen && !isAIConsentOpen && !isSidebarDrawerOpen }
     /// Vertical scroll offset of the link detail page (drives the header title).
     var detailScrollOffset: CGFloat = 0
     /// `/links/{id}#h={highlightId}`: the highlight the detail page should scroll

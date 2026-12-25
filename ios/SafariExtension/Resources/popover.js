@@ -19,7 +19,7 @@ function openOptionsPage() {
   }
 }
 
-LinksortToken.getToken().then(({ token }) => {
+LinksortToken.getToken().then(({ token, allowsAI }) => {
   if (!token) {
     openOptionsPage();
     renderError("Please sign in.");
@@ -56,6 +56,9 @@ LinksortToken.getToken().then(({ token }) => {
           tab.favIconUrl && tab.favIconUrl.startsWith("https")
             ? tab.favIconUrl
             : "",
+        // The server takes no answer about AI for a yes, so say no until the
+        // account has allowed it.
+        ...(allowsAI ? {} : { noAI: true }),
       }),
     })
       .then((response) => {

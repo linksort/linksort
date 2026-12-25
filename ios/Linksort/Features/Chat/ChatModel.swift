@@ -31,7 +31,7 @@ final class ChatModel {
     /// The Plus prompt above the composer: something was asked of the
     /// assistant and the account doesn't include it.
     private(set) var isPlusPromptShown = false
-    private let hasAssistantFeature: @MainActor () -> Bool
+    private let assistantAccess: @MainActor () -> AIAccess
 
     /// Invoked after a write tool succeeds so the app can refetch user/links.
     var onToolSuccess: ((String) -> Void)?
@@ -44,15 +44,19 @@ final class ChatModel {
     /// `lastLinkReviewAt` stamp is the real safety net.
     private var hasAttemptedLinkReview = false
 
-    init(api: APIClient, toasts: ToastCenter, hasAssistant: @escaping @MainActor () -> Bool = { true }) {
+    init(api: APIClient, toasts: ToastCenter, access: @escaping @MainActor () -> AIAccess = { .allowed }) {
         self.api = api
         self.toasts = toasts
-        self.hasAssistantFeature = hasAssistant
+        self.assistantAccess = access
     }
 
-    /// Without the assistant, old chats stay readable and nothing is asked of
-    /// the server that it would refuse.
-    var hasAssistant: Bool { hasAssistantFeature() }
+    /// Without the assistant, or before AI is allowed, old chats stay readable
+    /// and no AI request is sent.
+    var access: AIAccess { assistantAccess() }
+    var canAsk: Bool { access == .allowed }
+    /// Something was asked of the assistant that it may not do. `ChatView`
+    /// always shows why when it is for want of consent.
+    private func showWhyNot() { isPlusPromptShown = access == .needsPlus }
     var isStreaming: Bool { streamingStatus == .streaming || streamingStatus == .connecting }
     var isLoading: Bool { conversationsStatus.isLoading || isCreatingConversation }
 
@@ -66,9 +70,9 @@ final class ChatModel {
     // MARK: - Loading
 
     /// On open: list conversations; select the newest, or create one if none
-    /// exist and the account has the assistant.
+    /// exist and the assistant may be asked.
     func load() async {
-        if hasAssistant { isPlusPromptShown = false }
+        if access != .needsPlus { isPlusPromptShown = false }
         if conversationsStatus == .loaded, activeConversationId != nil { return }
         conversationsStatus = .loading
         do {
@@ -78,7 +82,7 @@ final class ChatModel {
             if activeConversationId == nil {
                 if let first = list.first {
                     await select(first.id)
-                } else if hasAssistant {
+                } else if canAsk {
                     await createConversation(toastOnError: "Failed to create initial conversation")
                 }
             }
@@ -106,8 +110,8 @@ final class ChatModel {
     /// `handleCreateConversation` ("Clear Chat").
     @discardableResult
     func createConversation(toastOnError: String = "Failed to create conversation") async -> Conversation? {
-        guard hasAssistant else {
-            isPlusPromptShown = true
+        guard canAsk else {
+            showWhyNot()
             return nil
         }
         isCreatingConversation = true
@@ -121,6 +125,8 @@ final class ChatModel {
             return conv
         } catch let e as APIError where e.isUpgradeRequired {
             isPlusPromptShown = true
+            return nil
+        } catch APIError.aiConsentDeclined {
             return nil
         } catch {
             toasts.error(toastOnError, description: (error as? APIError)?.message ?? error.localizedDescription)
@@ -136,7 +142,7 @@ final class ChatModel {
     /// streams in like a normal reply; on 204 nothing happens. Best-effort —
     /// failures are logged, never surfaced.
     func startLinkReviewIfDue(pageContext: PageContext) async {
-        guard hasAssistant, !hasAttemptedLinkReview, !isStreaming else { return }
+        guard canAsk, !hasAttemptedLinkReview, !isStreaming else { return }
         hasAttemptedLinkReview = true
         do {
             guard let review = try await api.startLinkReview() else { return }
@@ -171,11 +177,11 @@ final class ChatModel {
 
     // MARK: - Sending
 
-    /// The composer's send button. Without the assistant the draft stays put.
+    /// The composer's send button. If it may not be asked, the draft stays put.
     func sendDraft(pageContext: PageContext) {
         guard !isStreaming else { return }
-        guard hasAssistant else {
-            isPlusPromptShown = true
+        guard canAsk else {
+            showWhyNot()
             return
         }
         let text = draft
@@ -186,8 +192,8 @@ final class ChatModel {
     func send(_ text: String, pageContext: PageContext) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isStreaming else { return }
-        guard hasAssistant else {
-            isPlusPromptShown = true
+        guard canAsk else {
+            showWhyNot()
             restoreDraft(message)
             return
         }
@@ -272,6 +278,9 @@ final class ChatModel {
             } else if e.isUpgradeRequired {
                 streamingStatus = .idle
                 isPlusPromptShown = true
+                await rollBack(request, in: conversationId)
+            } else if e == .aiConsentDeclined {
+                streamingStatus = .idle
                 await rollBack(request, in: conversationId)
             } else {
                 streamingError = e.message

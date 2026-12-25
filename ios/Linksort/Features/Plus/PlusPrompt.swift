@@ -9,15 +9,28 @@ struct PlusPrompt: View {
     let feature: UserFeature
 
     var body: some View {
+        FeatureCard(title: feature.plusTitle, text: feature.plusDescription) { EmptyView() }
+            .accessibilityIdentifier("plus-prompt")
+    }
+}
+
+/// The card shared by `PlusPrompt` and `AIConsentPrompt`.
+struct FeatureCard<Action: View>: View {
+    let title: String
+    let text: String
+    @ViewBuilder let action: Action
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(feature.plusTitle)
+            Text(title)
                 .font(.lsSmSemibold)
                 .foregroundStyle(Theme.Colors.gray800)
                 .accessibilityAddTraits(.isHeader)
-            Text(feature.plusDescription)
+            Text(text)
                 .font(.lsSm)
                 .foregroundStyle(Theme.Colors.gray600)
                 .fixedSize(horizontal: false, vertical: true)
+            action
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
@@ -26,7 +39,6 @@ struct PlusPrompt: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).strokeBorder(Theme.Colors.gray200, lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("plus-prompt")
     }
 }
 

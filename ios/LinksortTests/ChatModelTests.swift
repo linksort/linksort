@@ -18,11 +18,11 @@ final class ChatModelTests: XCTestCase {
         override func stopLoading() {}
     }
 
-    private func makeChat(hasAssistant: @escaping @MainActor () -> Bool = { true }) -> ChatModel {
+    private func makeChat(access: @escaping @MainActor () -> AIAccess = { .allowed }) -> ChatModel {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FakeProtocol.self]
         let api = APIClient(baseURL: URL(string: "https://linksort.test")!, session: URLSession(configuration: config), tokenProvider: InMemoryKeychain(token: "t"))
-        return ChatModel(api: api, toasts: ToastCenter(), hasAssistant: hasAssistant)
+        return ChatModel(api: api, toasts: ToastCenter(), access: access)
     }
 
     private func json(_ obj: Any) -> Data { try! JSONSerialization.data(withJSONObject: obj) }
@@ -175,7 +175,7 @@ final class ChatModelTests: XCTestCase {
 
     /// Old chats stay readable, and nothing is started on the account's behalf.
     func testWithoutTheAssistantOldChatsLoadAndNothingIsStarted() async {
-        let chat = makeChat(hasAssistant: { false })
+        let chat = makeChat(access: { .needsPlus })
         let stamp = "2024-09-04T18:21:07Z"
         var requests: [String] = []
         var list: [[String: Any]] = []
@@ -203,8 +203,8 @@ final class ChatModelTests: XCTestCase {
     }
 
     func testWithoutTheAssistantSendingKeepsTheDraftAndShowsThePrompt() async {
-        var hasAssistant = false
-        let chat = makeChat(hasAssistant: { hasAssistant })
+        var access = AIAccess.needsPlus
+        let chat = makeChat(access: { access })
         var requests = 0
         FakeProtocol.handler = { _ in requests += 1; return (500, Data()) }
 
@@ -220,7 +220,7 @@ final class ChatModelTests: XCTestCase {
         XCTAssertFalse(chat.isStreaming)
 
         // With Plus, the prompt goes and the draft can be sent.
-        hasAssistant = true
+        access = .allowed
         await chat.load()
         XCTAssertFalse(chat.isPlusPromptShown)
         XCTAssertEqual(chat.draft, "Tidy my links")
@@ -288,5 +288,45 @@ final class ChatModelTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(chat.draft, "Tidy my links")
         XCTAssertFalse(chat.isPlusPromptShown)
+    }
+
+    // MARK: - AI consent
+
+    /// Opening the chat, a link review, "New chat", the composer and a choice:
+    /// none of them reaches an AI endpoint before "Allow".
+    func testNothingIsAskedOfTheAssistantBeforeAIIsAllowed() async {
+        for blocked in [AIAccess.unanswered, .declined] {
+            var access = blocked
+            let chat = makeChat(access: { access })
+            var requests: [String] = []
+            let conversation: [String: Any] = ["id": "c1", "createdAt": "2024-09-04T18:21:07Z", "updatedAt": "2024-09-04T18:21:07Z", "length": 0, "messages": [[String: Any]]()]
+            FakeProtocol.handler = { [self] req in
+                requests.append("\(req.httpMethod!) \(req.url!.path)")
+                if req.httpMethod == "GET" { return (200, json(["conversations": [[String: Any]]()])) }
+                return req.url!.path.hasSuffix("/review") ? (204, Data()) : (201, json(["conversation": conversation]))
+            }
+            let page = PageContext(route: "/")
+            await chat.load()
+            await chat.startLinkReviewIfDue(pageContext: page)
+            _ = await chat.createConversation()
+            chat.draft = "Tidy my links"
+            chat.sendDraft(pageContext: page)
+            XCTAssertEqual(chat.draft, "Tidy my links")
+            chat.draft = ""
+            chat.send("Yes, do it", pageContext: page)
+            XCTAssertEqual(chat.draft, "Yes, do it")
+            try? await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(requests, ["GET /api/conversations"], "\(blocked)")
+            XCTAssertFalse(chat.isPlusPromptShown, "the account has Plus")
+
+            // Allowed: the chat starts, and the review wasn't used up.
+            access = .allowed
+            requests = []
+            await chat.load()
+            await chat.startLinkReviewIfDue(pageContext: page)
+            XCTAssertEqual(requests.filter { $0.hasPrefix("POST") }, ["POST /api/conversations", "POST /api/conversations/review"])
+            XCTAssertEqual(chat.activeConversationId, "c1")
+            XCTAssertEqual(chat.draft, "Yes, do it")
+        }
     }
 }

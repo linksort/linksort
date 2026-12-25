@@ -1,0 +1,92 @@
+import XCTest
+@testable import LinksortKit
+
+final class AIConsentTests: XCTestCase {
+    private func user(_ consent: String?, features: String = #"{"assistant":true,"autoTags":true,"summaries":true}"#) throws -> User {
+        let field = consent.map { #","aiConsent":\#($0)"# } ?? ""
+        return try APIClient.decoder.decode(User.self, from: Data(#"{"id":"u1","token":"token-a","features":\#(features)\#(field)}"#.utf8))
+    }
+
+    func testOnlyAClearYesAllowsAI() throws {
+        let cases: [(String?, AIAccess)] = [
+            (nil, .unanswered),
+            ("null", .unanswered),
+            (#""yes""#, .unanswered),
+            (#"{"allowed":false,"answeredAt":"2026-01-02T03:04:05Z"}"#, .declined),
+            (#"{"allowed":true,"answeredAt":"2026-01-02T03:04:05Z"}"#, .allowed),
+        ]
+        for (json, access) in cases {
+            let account = try user(json)
+            for feature in UserFeature.allCases { XCTAssertEqual(account.access(to: feature), access, json ?? "absent") }
+            XCTAssertEqual(account.allowsAI, access == .allowed, json ?? "absent")
+            XCTAssertEqual(account.needsAIConsent, access == .unanswered, json ?? "absent")
+        }
+    }
+
+    /// A free account isn't asked, and an old "yes" doesn't give it Plus.
+    func testThePlanComesBeforeConsent() throws {
+        let none = #"{"assistant":false,"autoTags":false,"summaries":false}"#
+        XCTAssertFalse(try user("null", features: none).needsAIConsent)
+        XCTAssertEqual(try user("null", features: none).access(to: .assistant), .needsPlus)
+        XCTAssertEqual(try user(#"{"allowed":true}"#, features: none).access(to: .assistant), .needsPlus)
+
+        let one = try user("null", features: #"{"summaries":true}"#)
+        XCTAssertTrue(one.needsAIConsent)
+        XCTAssertEqual(one.access(to: .summaries), .unanswered)
+        XCTAssertEqual(one.access(to: .assistant), .needsPlus)
+    }
+
+    private func makeRecord() -> AIConsentRecord {
+        let suite = "AIConsentTests"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return AIConsentRecord(defaults: defaults)
+    }
+
+    /// The extensions know only a token. The app's yes counts for the token of
+    /// the account that gave it, and goes with a no or a sign-out.
+    func testTheRecordAllowsAIOnlyForTheAccountThatSaidYes() throws {
+        let record = makeRecord()
+        XCTAssertFalse(record.allowsAI(token: "token-a"))
+        record.update(for: try user(#"{"allowed":true}"#))
+        XCTAssertTrue(record.allowsAI(token: "token-a"))
+        XCTAssertFalse(record.allowsAI(token: "token-b"))
+        XCTAssertFalse(record.allowsAI(token: nil))
+
+        for next in [try user(#"{"allowed":false}"#), try user("null"), nil] {
+            record.update(for: try user(#"{"allowed":true}"#))
+            record.update(for: next)
+            XCTAssertFalse(record.allowsAI(token: "token-a"))
+        }
+    }
+
+    func testAnUnreadableRecordAllowsNothing() throws {
+        let record = makeRecord()
+        for junk in [Data([1, 2]), ["token-a"], true, ""] as [Any] {
+            UserDefaults(suiteName: "AIConsentTests")!.set(junk, forKey: AIConsentRecord.key)
+            XCTAssertFalse(record.allowsAI(token: "token-a"))
+        }
+    }
+
+    func testTheSafariExtensionIsToldWhetherAIIsAllowed() throws {
+        let record = makeRecord()
+        let keychain = InMemoryKeychain(token: "token-a")
+        let host = SafariExtensionHost(keychain: keychain, consent: record)
+        XCTAssertEqual(host.reply(to: ["type": "getToken"])["allowsAI"] as? Bool, false)
+        record.update(for: try user(#"{"allowed":true}"#))
+        let reply = host.reply(to: ["type": "getToken"])
+        XCTAssertEqual(reply["token"] as? String, "token-a")
+        XCTAssertEqual(reply["allowsAI"] as? Bool, true)
+
+        // The extension's own form signs in as someone else.
+        XCTAssertEqual(host.reply(to: ["type": "setToken", "token": "token-b"])["ok"] as? Bool, true)
+        XCTAssertEqual(host.reply(to: ["type": "getToken"])["allowsAI"] as? Bool, false)
+
+        _ = host.reply(to: ["type": "clearToken"])
+        XCTAssertNil(keychain.getToken())
+        XCTAssertFalse(record.allowsAI(token: "token-a"))
+        XCTAssertTrue(host.reply(to: ["type": "getToken"])["token"] is NSNull)
+        XCTAssertNotNil(host.reply(to: ["type": "nope"])["error"])
+    }
+}
