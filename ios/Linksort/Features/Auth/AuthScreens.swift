@@ -2,6 +2,14 @@ import SwiftUI
 import AuthenticationServices
 import LinksortKit
 
+private extension APIError {
+    /// Web: `mutation.error?.message || mutation.error?.email`
+    var emailFieldError: String? {
+        if case let .server(_, fields) = self { return fields["message"] ?? fields["email"] }
+        return message
+    }
+}
+
 // MARK: - Sign in (`SignIn.jsx`)
 
 struct SignInView: View {
@@ -14,12 +22,7 @@ struct SignInView: View {
     @State private var error: APIError?
     @State private var isWebSignInRunning = false
 
-    /// Web: `mutation.error?.message || mutation.error?.email`
-    private var emailFieldError: String? {
-        guard let error else { return nil }
-        if case let .server(_, fields) = error { return fields["message"] ?? fields["email"] }
-        return error.message
-    }
+    private var emailFieldError: String? { error?.emailFieldError }
 
     var body: some View {
         FloatingPill {
@@ -39,6 +42,10 @@ struct SignInView: View {
                 .padding(.bottom, 16)
             Button("I forgot my password.") { screen = .forgotPassword }
                 .buttonStyle(.ls(.ghost, fullWidth: true))
+                .padding(.bottom, 8)
+            Button("Don't have an account? Sign up.") { screen = .signUp }
+                .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
+                .multilineTextAlignment(.center)
                 .padding(.bottom, 8)
             Button {
                 startWebSignIn()
@@ -95,6 +102,87 @@ final class WebAuthPresentationContext: NSObject, ASWebAuthenticationPresentatio
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+    }
+}
+
+// MARK: - Sign up (`SignUp.jsx`)
+
+/// The server checks the form, so its messages show under the fields.
+struct SignUpView: View {
+    @Binding var screen: AuthScreen
+    @Environment(AppState.self) private var app
+
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var isSubmitting = false
+    @State private var error: APIError?
+
+    @FocusState private var isLastNameFocused: Bool
+    @FocusState private var isEmailFocused: Bool
+    @FocusState private var isPasswordFocused: Bool
+
+    var body: some View {
+        FloatingPill {
+            AuthHeading(text: "Sign up")
+            fields
+                // Also puts the keyboard away, which could cover an error.
+                .disabled(isSubmitting)
+            Text(.init("By signing up, you agree to the [Terms of service](\(LinksortConfig.termsURL.absoluteString)) and [Privacy policy](\(LinksortConfig.privacyURL.absoluteString))."))
+                .font(.lsSm)
+                .foregroundStyle(Theme.Colors.gray600)
+                .tint(Theme.Colors.brand500)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("signup-terms")
+                .padding(.bottom, 24)
+            SubmitButton(title: "Submit", isLoading: isSubmitting, action: submit)
+                .accessibilityIdentifier("signup-submit")
+                .padding(.bottom, 16)
+            Button("Already have an account? Sign in.") { screen = .signIn }
+                .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    @ViewBuilder private var fields: some View {
+        FormField(label: "First name", isRequired: true, error: error?.field("firstName")) {
+            LSTextField(placeholder: "", text: $firstName, isInvalid: error?.field("firstName") != nil, contentType: .givenName, autocapitalization: .words, submitLabel: .next, onSubmit: { isLastNameFocused = true })
+                .accessibilityIdentifier("signup-first-name")
+        }
+        .padding(.bottom, 24)
+        FormField(label: "Last name", error: error?.field("lastName")) {
+            LSTextField(placeholder: "", text: $lastName, isInvalid: error?.field("lastName") != nil, contentType: .familyName, autocapitalization: .words, submitLabel: .next, onSubmit: { isEmailFocused = true }, focus: $isLastNameFocused)
+                .accessibilityIdentifier("signup-last-name")
+        }
+        .padding(.bottom, 24)
+        FormField(label: "Email address", isRequired: true, error: error?.emailFieldError, helper: "We'll never sell your email.") {
+            LSTextField(placeholder: "", text: $email, isInvalid: error?.emailFieldError != nil, keyboard: .emailAddress, contentType: .username, autocapitalization: .never, submitLabel: .next, onSubmit: { isPasswordFocused = true }, focus: $isEmailFocused)
+                .accessibilityIdentifier("signup-email")
+        }
+        .padding(.bottom, 24)
+        FormField(label: "Password", isRequired: true, error: error?.field("password"), helper: "Your password must be at least six characters long.") {
+            LSTextField(placeholder: "", text: $password, isSecure: true, isInvalid: error?.field("password") != nil, contentType: .newPassword, autocapitalization: .never, submitLabel: .go, onSubmit: submit, focus: $isPasswordFocused)
+                .accessibilityIdentifier("signup-password")
+        }
+        .padding(.bottom, 24)
+    }
+
+    private func submit() {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        error = nil
+        let trimmed = { (text: String) in text.trimmingCharacters(in: .whitespaces) }
+        Task {
+            do {
+                try await app.signUp(SignUpRequest(email: trimmed(email), firstName: trimmed(firstName), lastName: trimmed(lastName), password: password))
+            } catch let e as APIError {
+                error = e
+            } catch {
+                self.error = .unknown(error.localizedDescription)
+            }
+            isSubmitting = false
+        }
     }
 }
 

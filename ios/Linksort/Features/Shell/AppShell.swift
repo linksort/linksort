@@ -66,7 +66,7 @@ struct AppShell: View {
             chat.onLinkReviewStarted = { [store] in
                 Task { @MainActor in _ = try? await store.refreshUser() }
             }
-            if app.shouldShowTour && !AppState.isUITestMock {
+            if app.shouldShowTour {
                 try? await Task.sleep(for: .seconds(0.8))
                 router.isTourOpen = true
             }

@@ -163,6 +163,13 @@ final class AppState {
         complete(with: user, token: user.token)
     }
 
+    /// The new account is signed in; `shouldShowTour` is true for it.
+    func signUp(_ request: SignUpRequest) async throws {
+        signedOutReason = nil
+        let user = try await api.signUp(request)
+        complete(with: user, token: user.token)
+    }
+
     func forgotPassword(email: String) async throws {
         try await api.forgotPassword(email: email)
     }

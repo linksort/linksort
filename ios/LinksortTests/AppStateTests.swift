@@ -128,6 +128,35 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(FakeProtocol.count("DELETE", "/api/users/sessions"), 0)
     }
 
+    func testSignUpSignsTheNewAccountIn() async throws {
+        let (app, keychain) = makeApp()
+        let new: [String: Any] = ["id": "u3", "email": "new@example.com", "firstName": "Ada", "token": "token-new", "hasSeenWelcomeTour": false, "plan": "free", "features": ["assistant": false, "autoTags": false, "summaries": false]]
+        FakeProtocol.handler = { [self] req in
+            route(req) == "GET /sign-up" ? (200, Data(#"<meta name="csrf" content="csrf-1" />"#.utf8)) : (201, json(["user": new]))
+        }
+        try await app.signUp(SignUpRequest(email: "new@example.com", firstName: "Ada", lastName: "", password: "secret1"))
+        assertSignedInAsFree(app, keychain, token: "token-new")
+        XCTAssertTrue(app.shouldShowTour)
+        XCTAssertEqual(FakeProtocol.last("POST", "/api/users")?.value(forHTTPHeaderField: "X-Csrf-Token"), "csrf-1")
+    }
+
+    func testRefusedSignUpStaysSignedOut() async throws {
+        let (app, keychain) = makeApp()
+        await app.bootstrap()
+        let taken = "This email has already been registered."
+        FakeProtocol.handler = { [self] req in
+            route(req) == "GET /sign-up" ? (200, Data(#"<meta name="csrf" content="csrf-1" />"#.utf8)) : (400, json(["email": taken]))
+        }
+        do {
+            try await app.signUp(SignUpRequest(email: "a@example.com", firstName: "Ada", lastName: "", password: "secret1"))
+            XCTFail("expected an error")
+        } catch let e as APIError {
+            XCTAssertEqual(e.field("email"), taken)
+        }
+        XCTAssertEqual(app.session, .signedOut)
+        XCTAssertFalse(keychain.hasToken())
+    }
+
     func testFreeAccountSignsInByWebSignIn() async throws {
         let (app, keychain) = makeApp()
         FakeProtocol.handler = { [self] _ in (200, user("u2", plan: "free", token: "token-free")) }
