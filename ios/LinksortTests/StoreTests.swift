@@ -271,7 +271,7 @@ final class StoreTests: XCTestCase {
         let store = makeStore()
         let answered = Date(timeIntervalSince1970: 1_700_000_000)
         store.user = account(AIConsent(allowed: true, answeredAt: answered))
-        store.noteAIDeclined()
+        store.noteAIDeclined(after: store.user?.aiConsent)
         store.user = account(AIConsent(allowed: true, answeredAt: answered))
         XCTAssertEqual(store.access(to: .assistant), .declined, "a late response")
         store.user = account(AIConsent(allowed: true, answeredAt: answered.addingTimeInterval(1)))
