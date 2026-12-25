@@ -287,7 +287,8 @@ func boughtAfterEnd(transactions []*appstore.Transaction, token string) bool {
 		}
 		before := transactions[i+1]
 		end := before.ExpiresDate
-		if !before.RevocationDate.IsZero() {
+		// A refund can also come after the period has ended.
+		if !before.RevocationDate.IsZero() && before.RevocationDate.Before(end.Time) {
 			end = before.RevocationDate
 		}
 		// An upgrade is a purchase too, but the subscription goes on.
