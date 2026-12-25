@@ -13,7 +13,7 @@ import LinksortKit
 /// an account on the free plan, and so does the web sign-in token
 /// `mock-free-token`. A free account has one old chat, is refused the AI
 /// endpoints, and finds that `l2` could have a summary. See `-MockFreePlan`,
-/// `-MockLosesPlus` and `-MockUpgradeRequired` below.
+/// `-MockLosesPlus`, `-MockRegainsPlus` and `-MockUpgradeRequired` below.
 final class MockServer: URLProtocol {
     nonisolated(unsafe) private static var signedIn = false
     /// `-MockFreePlan`: the stored session's account is on the free plan
@@ -24,24 +24,40 @@ final class MockServer: URLProtocol {
     /// is refused (`-MockUpgradeRequired`).
     private static let losesPlus = ProcessInfo.processInfo.arguments.contains("-MockLosesPlus")
     nonisolated(unsafe) private static var hasLostPlus = false
+    /// `-MockRegainsPlus`: from the moment the app goes to the background, the
+    /// account has Plus and nothing is refused.
+    private static let regainsPlus = ProcessInfo.processInfo.arguments.contains("-MockRegainsPlus")
+    /// `-MockSavesInBackground`: a link is saved elsewhere (`l3`, "Mock Shared
+    /// Link") when the app goes to the background.
+    private static let savesInBackground = ProcessInfo.processInfo.arguments.contains("-MockSavesInBackground")
+    /// `-MockNoAutoTags`: the account never had auto tags. `-MockUnsorted`: its
+    /// links have no folders or personal tags either.
+    private static let isUnsorted = ProcessInfo.processInfo.arguments.contains("-MockUnsorted")
+    private static let hasNoAutoTags = isUnsorted || ProcessInfo.processInfo.arguments.contains("-MockNoAutoTags")
+    /// `-MockChatFails`: `converse` answers 500.
+    private static let chatFails = ProcessInfo.processInfo.arguments.contains("-MockChatFails")
     nonisolated(unsafe) private static var backgroundObserver: NSObjectProtocol?
     /// `-MockUpgradeRequired`: the AI endpoints (conversations, converse,
     /// review, summarize) answer `402 upgrade_required`.
-    private static let refusesAI = ProcessInfo.processInfo.arguments.contains("-MockUpgradeRequired")
+    nonisolated(unsafe) private static var refusesAI = ProcessInfo.processInfo.arguments.contains("-MockUpgradeRequired")
     static let freeEmail = "free@example.com"
     static let freeToken = "mock-free-token"
     /// `-MockLinkReview`: `POST /api/conversations/review` returns 201 once and
     /// the review turn streams a reply ending in a choices block.
     nonisolated(unsafe) private static var pendingLinkReview = ProcessInfo.processInfo.arguments.contains("-MockLinkReview")
     /// `-MockCoverImages` swaps in the cover fixture (`MockCoverImages.swift`).
-    nonisolated(unsafe) private static var links: [[String: Any]] = isCoverImageFixture ? coverImageLinks : initialLinks
+    nonisolated(unsafe) private static var links: [[String: Any]] = (isCoverImageFixture ? coverImageLinks : initialLinks).map(untagged)
     private static let lock = NSLock()
 
     static func makeSession() -> URLSession {
-        if losesPlus, backgroundObserver == nil {
+        if backgroundObserver == nil {
             backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
                 lock.lock(); defer { lock.unlock() }
-                hasLostPlus = true
+                hasLostPlus = losesPlus && !regainsPlus
+                if regainsPlus { refusesAI = false }
+                if savesInBackground {
+                    links.insert(initialLinks[1].merging(["id": "l3", "url": "https://example.com/shared", "title": "Mock Shared Link", "folderId": "root", "tagPaths": [String](), "tagDetails": [String]()]) { $1 }, at: 0)
+                }
             }
         }
         let config = URLSessionConfiguration.ephemeral
@@ -95,6 +111,7 @@ final class MockServer: URLProtocol {
             if losesPlus { hasLostPlus = true }
             return (402, json(["code": "upgrade_required", "feature": path.hasSuffix("/summarize") ? "summaries" : "assistant", "message": "Upgrade to Linksort Plus to use the AI assistant."]))
         }
+        if chatFails, path.hasSuffix("/converse") { return (500, json(["message": "Something went wrong."])) }
         switch (method, path) {
         case ("POST", "/api/users/sessions"):
             if body?["password"] as? String == "wrongpass" {
@@ -190,6 +207,7 @@ final class MockServer: URLProtocol {
             links.remove(at: idx)
             return (200, json(["user": user]))
         case ("POST", 2, "summarize"):
+            links[idx].merge(["summary": "<p>A fresh summary.</p>", "isSummarized": true]) { $1 }
             return (200, json(["link": links[idx]]))
         case ("POST", 2, "highlights"):
             guard let exact = (body?["exact"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !exact.isEmpty else {
@@ -223,6 +241,13 @@ final class MockServer: URLProtocol {
         }
     }
 
+    private static func untagged(_ link: [String: Any]) -> [String: Any] {
+        var l = link
+        if hasNoAutoTags { l.merge(["tagPaths": [String](), "tagDetails": [[String: Any]]()]) { $1 } }
+        if isUnsorted { l.merge(["folderId": "root", "userTags": [String]()]) { $1 } }
+        return l
+    }
+
     private static func recomputeAnnotated(_ idx: Int) {
         let note = links[idx]["annotation"] as? String ?? ""
         let hs = links[idx]["highlights"] as? [[String: Any]] ?? []
@@ -253,13 +278,15 @@ final class MockServer: URLProtocol {
             "id": free ? "u2" : "u1", "email": free ? freeEmail : "test@example.com", "firstName": "Test", "lastName": "User",
             "createdAt": now, "updatedAt": now, "token": free ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": true,
             "folderTree": ["id": "root", "name": "root", "children": [["id": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a", "name": "Long Reads", "children": []]]],
-            "tagTree": ["name": "root", "path": "root", "count": 0, "children": [["name": "Technology", "path": "Technology", "count": 2, "children": []]]],
+            "tagTree": ["name": "root", "path": "root", "count": 0, "children": hasNoAutoTags ? [] : autoTags],
             "userTags": ["to-read": 1],
             "plan": free ? "free" : "plus",
             "features": ["assistant": !free, "autoTags": !free, "summaries": !free],
             "billing": ["enabled": true, "status": free ? "none" : "active", "canManage": !free],
         ]
     }
+
+    private static let autoTags: [[String: Any]] = [["name": "Technology", "path": "Technology", "count": 2, "children": [String]()]]
 
     /// A conversation from when the free account still had Plus.
     private static let oldChat: [String: Any] = [

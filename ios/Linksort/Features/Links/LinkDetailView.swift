@@ -109,6 +109,8 @@ struct LinkDetailView: View {
         isGeneratingSummary = true
         await store.summarize(linkId: linkId)
         isGeneratingSummary = false
+        // Refused for want of Plus: ask again once the account has it.
+        if store.refusedSummaries.contains(linkId) { requestedSummary = false }
     }
 
     // MARK: - Derived state

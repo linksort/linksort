@@ -26,7 +26,7 @@ final class ChatModel {
     private var streamTask: Task<Void, Never>?
 
     /// What is typed in the composer. It lives here so that a message that
-    /// could not be sent for want of Linksort Plus is still there.
+    /// could not be sent is still there.
     var draft = ""
     /// The Plus prompt above the composer: something was asked of the
     /// assistant and the account doesn't include it.
@@ -187,7 +187,8 @@ final class ChatModel {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isStreaming else { return }
         guard hasAssistant else {
-            refuse(message)
+            isPlusPromptShown = true
+            restoreDraft(message)
             return
         }
         isPlusPromptShown = false
@@ -196,11 +197,29 @@ final class ChatModel {
         }
     }
 
-    /// Shows the Plus prompt and puts the message (back) in the composer,
-    /// unless something else has been typed there since.
-    private func refuse(_ message: String?) {
-        isPlusPromptShown = true
-        if let message, draft.isEmpty { draft = message }
+    /// Puts a message that was not sent (back) in the composer, unless
+    /// something else has been typed there since, or the account has signed
+    /// out (`reset` cancels the turn).
+    private func restoreDraft(_ message: String) {
+        if draft.isEmpty, !Task.isCancelled { draft = message }
+    }
+
+    /// Takes back the optimistic message of a failed turn.
+    private func rollBack(_ request: ConverseRequest, in conversationId: String) async {
+        guard let message = request.message else {
+            await select(conversationId)
+            return
+        }
+        if conversationDetails[conversationId]?.messages.last?.id.hasPrefix("temp-") == true {
+            conversationDetails[conversationId]?.messages.removeLast()
+        }
+        func timesSent() -> Int {
+            messages.filter { $0.role == .user && $0.text == message }.count
+        }
+        let before = timesSent()
+        await select(conversationId)
+        // If only the connection was lost, the server may have the message.
+        if timesSent() <= before { restoreDraft(message) }
     }
 
     private func sendInternal(_ message: String, pageContext: PageContext) async {
@@ -209,7 +228,7 @@ final class ChatModel {
             conversationId = await createConversation()?.id
         }
         guard let conversationId else {
-            if isPlusPromptShown { refuse(message) }
+            restoreDraft(message)
             return
         }
 
@@ -251,21 +270,20 @@ final class ChatModel {
                 }
                 streamingStatus = .idle
             } else if e.isUpgradeRequired {
-                // Take back the optimistic message; the text is a draft again.
                 streamingStatus = .idle
-                refuse(request.message)
-                await select(conversationId)
+                isPlusPromptShown = true
+                await rollBack(request, in: conversationId)
             } else {
                 streamingError = e.message
                 streamingStatus = .error
                 toasts.error("Failed to send message", description: e.message)
-                // Roll back the optimistic update like the web client.
-                await select(conversationId)
+                await rollBack(request, in: conversationId)
             }
         } catch {
             streamingError = error.localizedDescription
             streamingStatus = .error
             toasts.error("Failed to send message", description: error.localizedDescription)
+            await rollBack(request, in: conversationId)
         }
         streamingResponse = StreamingResponse()
     }

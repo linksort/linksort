@@ -83,6 +83,9 @@ struct ErrorScreen: View {
 
 /// `NullScreen.jsx`: illustration + copy depending on the active filters.
 struct NullScreen: View {
+    /// The graph has links, but no tags or folders to connect them.
+    var isGraphWithoutEdges = false
+
     @Environment(FilterState.self) private var filters
     @Environment(Store.self) private var store
     @Environment(Router.self) private var router
@@ -90,7 +93,9 @@ struct NullScreen: View {
     var body: some View {
         let folderName = store.folderName(filters.folderId)
         Group {
-            if filters.isSearching {
+            if isGraphWithoutEdges {
+                helper(image: "crystal-ball", heading: "Nothing to connect yet.", detail: "Move links into folders or add personal tags, and the graph will show how they connect.") { EmptyView() }
+            } else if filters.isSearching {
                 helper(image: "thinking-face", heading: "Nada.", detail: "We couldn't find anything.") {
                     Button("Clear search") { filters.clearSearch() }.buttonStyle(.ls(.solid))
                 }

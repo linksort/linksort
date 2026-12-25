@@ -1,9 +1,10 @@
 import SwiftUI
 import LinksortKit
 
-/// `Graph.jsx`: an interactive force-directed graph of links and their auto tags,
-/// rendered natively with `Canvas`. Pan/zoom with gestures; tap a link node to
-/// select it in the info panel.
+/// `Graph.jsx`: an interactive force-directed graph of links and their auto tags
+/// (or folders and personal tags, see `GraphBuilder`), rendered natively with
+/// `Canvas`. Pan/zoom with gestures; tap a link node to select it in the info
+/// panel.
 struct GraphView: View {
     @Environment(Store.self) private var store
     @Environment(FilterState.self) private var filters
@@ -25,10 +26,13 @@ struct GraphView: View {
             if let error = status.error, store.links(for: query) == nil {
                 ErrorScreen(error: error) { retry += 1 }
             } else if let links = store.links(for: query) {
+                let graph = GraphBuilder.build(from: links, folders: store.folderTree)
                 if links.isEmpty, !status.isLoading {
                     NullScreen()
+                } else if graph.edges.isEmpty {
+                    NullScreen(isGraphWithoutEdges: true)
                 } else {
-                    GraphCanvas(links: links, selectedLinkId: $selectedLinkId)
+                    GraphCanvas(graph: graph, selectedLinkId: $selectedLinkId)
                         .overlay(alignment: .topTrailing) {
                             GraphInfoPanel(linkId: selectedLinkId, onVisit: { visitURL = $0 })
                                 .padding(8)
@@ -46,6 +50,10 @@ struct GraphView: View {
         }
         .background(Color.white)
         .task(id: query) { await store.fetchLinks(query, force: store.isStale(query)) }
+        .onChange(of: store.isStale(query)) { _, isStale in
+            // Something was saved or removed while the graph is on screen.
+            if isStale { Task { await store.fetchLinks(query, force: true) } }
+        }
         .task(id: retry) { if retry > 0 { await store.fetchLinks(query, force: true) } }
         .visitLink($visitURL)
         .accessibilityElement(children: .contain)
@@ -55,7 +63,7 @@ struct GraphView: View {
 
 /// Canvas + simulation + gestures.
 struct GraphCanvas: View {
-    let links: [Link]
+    let graph: Graph
     @Binding var selectedLinkId: String
 
     @State private var simulation: GraphSimulation
@@ -68,14 +76,17 @@ struct GraphCanvas: View {
     @State private var tick = 0
     @State private var draggingNode: Int?
 
-    init(links: [Link], selectedLinkId: Binding<String>) {
-        self.links = links
+    init(graph: Graph, selectedLinkId: Binding<String>) {
+        self.graph = graph
         _selectedLinkId = selectedLinkId
-        let built = GraphBuilder.build(from: links)
-        _simulation = State(initialValue: GraphSimulation(nodes: built.nodes, edges: built.edges))
+        _simulation = State(initialValue: GraphSimulation(nodes: graph.nodes, edges: graph.edges))
+        _groups = State(initialValue: GraphCanvas.groups(in: graph))
+    }
+
+    private static func groups(in graph: Graph) -> [String] {
         var seen: [String] = []
-        for n in built.nodes where !seen.contains(n.group) { seen.append(n.group) }
-        _groups = State(initialValue: seen)
+        for n in graph.nodes where !seen.contains(n.group) { seen.append(n.group) }
+        return seen
     }
 
     var body: some View {
@@ -99,14 +110,16 @@ struct GraphCanvas: View {
                     try? await Task.sleep(for: .milliseconds(16))
                 }
             }
-            .onChange(of: links.count) { _, _ in
-                let built = GraphBuilder.build(from: links)
-                simulation = GraphSimulation(nodes: built.nodes, edges: built.edges)
+            .onChange(of: graph) { _, graph in
+                simulation = GraphSimulation(nodes: graph.nodes, edges: graph.edges)
+                groups = GraphCanvas.groups(in: graph)
+                draggingNode = nil
                 didFit = false
+                fitIfNeeded(in: geo.size)
             }
         }
         .background(Color.white)
-        .accessibilityLabel("Graph of \(links.count) links")
+        .accessibilityLabel("Graph of \(graph.nodes.filter { $0.linkId != nil }.count) links")
         .accessibilityHint("Tap a dot to select a link")
     }
 
