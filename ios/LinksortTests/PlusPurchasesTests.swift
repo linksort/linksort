@@ -166,12 +166,45 @@ final class PlusPurchasesTests: XCTestCase {
         appStore.answer = .waits
         let app = await launchWithOffer()
         await app.purchases.buy()
-        XCTAssertEqual(app.purchases.phase, .waitingForApproval)
+        XCTAssertEqual(app.purchases.phase, .requestSent)
         XCTAssertEqual(BillingServer.sent, [])
         appStore.approve()
         await eventually("the account has Plus") { app.store.user?.hasPlus == true }
         await eventually("nothing is waiting") { app.purchases.phase == .idle }
         XCTAssertEqual(appStore.finished, [1])
+    }
+
+    /// The note goes away with the paywall, since a declined request is never
+    /// reported. Buying stays possible, and an approval still arrives.
+    func testTheRequestNoteGoesAwayAndTheApprovalStillCounts() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.phase, .requestSent)
+        XCTAssertFalse(app.purchases.isBusy)
+        app.purchases.clearRequestNote()
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertNotNil(app.purchases.offer)
+        appStore.approve()
+        await eventually("the account has Plus") { app.store.user?.hasPlus == true }
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(appStore.finished, [1])
+    }
+
+    /// Approved and paid for, but refused by the server: that must be said even
+    /// though the note is gone.
+    func testARefusalAfterTheApprovalIsStillSaid() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        app.purchases.clearRequestNote()
+        BillingServer.set { $0.transactionStatus = 409 }
+        appStore.approve()
+        await eventually("the refusal is said") {
+            if case .failed = app.purchases.phase { return true }
+            return false
+        }
+        XCTAssertEqual(appStore.finished, [])
     }
 
     /// The server is asked again right before buying: a plan bought elsewhere
