@@ -65,29 +65,23 @@ final class AIConsentTests: XCTestCase {
         XCTAssertNil(try user("null").keepingNewestAIConsent(from: nil).aiConsent)
     }
 
-    /// The user the server saved last is kept, with the newest answer about AI.
-    func testTheNewestUserIsKept() throws {
-        func saved(_ name: String, at date: String, id: String = "u1", consent: String = "null") throws -> User {
-            try APIClient.decoder.decode(User.self, from: Data(#"{"id":"\#(id)","firstName":"\#(name)","updatedAt":"\#(date)","aiConsent":\#(consent)}"#.utf8))
+    /// The same save, read back, isn't an older one.
+    func testWhichUserWasSavedLater() throws {
+        func saved(_ date: String) throws -> User {
+            try APIClient.decoder.decode(User.self, from: Data(#"{"id":"u1","updatedAt":"\#(date)"}"#.utf8))
         }
-        let known = try saved("Known", at: "2026-01-02T03:04:05.123456789Z", consent: #"{"allowed":true,"answeredAt":"2026-01-02T03:04:05Z"}"#)
-        let cases: [(incoming: String, kept: String)] = [
-            ("2026-01-02T03:04:04Z", "Known"),
-            ("2026-01-02T03:04:05.1Z", "Known"),
-            // The same save, read back: the plan can change without a new date.
-            ("2026-01-02T03:04:05.123Z", "Incoming"),
-            ("2026-01-02T03:04:06Z", "Incoming"),
+        let user = try saved("2026-01-02T03:04:05.123456789Z")
+        let cases: [(other: String, isBefore: Bool, isAfter: Bool)] = [
+            ("2026-01-02T03:04:04Z", true, false),
+            ("2026-01-02T03:04:05.1Z", true, false),
+            ("2026-01-02T03:04:05.123Z", false, false),
+            ("2026-01-02T03:04:06Z", false, true),
         ]
-        for (incoming, kept) in cases {
-            let merged = try saved("Incoming", at: incoming).keepingNewest(from: known)
-            XCTAssertEqual(merged.firstName, kept, incoming)
-            XCTAssertTrue(merged.allowsAI, incoming)
+        for (date, isBefore, isAfter) in cases {
+            let other = try saved(date)
+            XCTAssertEqual(user.isSaved(after: other), isBefore, date)
+            XCTAssertEqual(other.isSaved(after: user), isAfter, date)
         }
-
-        let older = try saved("Incoming", at: "2026-01-02T03:04:04Z", consent: #"{"allowed":false,"answeredAt":"2026-01-02T03:04:07Z"}"#)
-        XCTAssertEqual(older.keepingNewest(from: known).aiConsent?.allowed, false)
-        XCTAssertEqual(try saved("Incoming", at: "2026-01-02T03:04:04Z", id: "u2").keepingNewest(from: known).firstName, "Incoming")
-        XCTAssertEqual(older.keepingNewest(from: nil).firstName, "Incoming")
     }
 
     private func makeRecord() -> AIConsentRecord {

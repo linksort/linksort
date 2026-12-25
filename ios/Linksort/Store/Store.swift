@@ -23,17 +23,19 @@ final class Store {
 
     // MARK: Cached data
 
-    /// Every user the server sends ends up here: the refreshes, and each
-    /// mutation that returns the user. They can arrive out of order.
+    /// Every user the server sends ends up here. The answer to a request goes
+    /// through `saveUser(_:answering:)`.
     var user: User? {
         get { storedUser }
-        set {
-            storedUser = newValue?.keepingNewest(from: storedUser)
-            consentRecord.update(for: storedUser)
-            api.setKnownAIConsent(storedUser?.aiConsent)
-        }
+        set { saveUser(newValue?.keepingNewestAIConsent(from: storedUser)) }
     }
     private var storedUser: User?
+    /// How many requests that return the user were sent, and how many of those
+    /// before the user was last stored.
+    @ObservationIgnored private var userRequests = 0
+    @ObservationIgnored private var requestsBeforeUser = 0
+    /// The request whose answer is stored.
+    @ObservationIgnored private var answeredRequest = 0
     private let consentRecord: AIConsentRecord
     private(set) var linkLists: [LinkQuery: [Link]] = [:]
     private(set) var listStatus: [LinkQuery: LoadStatus] = [:]
@@ -51,9 +53,6 @@ final class Store {
 
     private var inflightLists: [LinkQuery: Task<Void, Never>] = [:]
     private var inflightDetails: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var userRefreshes = 0
-    /// The newest refresh whose answer has been used.
-    @ObservationIgnored private var lastUserRefresh = 0
 
     init(api: APIClient, toasts: ToastCenter, consentRecord: AIConsentRecord = AIConsentRecord()) {
         self.consentRecord = consentRecord
@@ -81,35 +80,64 @@ final class Store {
     func link(id: String) -> Link? { linkDetails[id] }
     func status(forLink id: String) -> LoadStatus { detailStatus[id] ?? .idle }
 
-    /// Replaces the cached user (every mutation that returns `user`).
-    func setUser(_ newUser: User?) {
-        if let newUser { user = newUser }
+    private func saveUser(_ user: User?) {
+        storedUser = user
+        requestsBeforeUser = userRequests
+        consentRecord.update(for: user)
+        api.setKnownAIConsent(user?.aiConsent)
+    }
+
+    /// The number of a request that is about to be sent and returns the user.
+    private func nextUserRequest() -> Int {
+        userRequests += 1
+        return userRequests
+    }
+
+    /// Stores the user from the answer to `request`.
+    ///
+    /// If nothing was stored since it was sent, the answer is newer than what
+    /// is here, whatever its date says: two servers' clocks can differ, and an
+    /// answer refused for its date would be refused again at every refresh. If
+    /// something was, the answers crossed and the one saved later is kept. With
+    /// equal dates that is the one asked for later, since the plan can change
+    /// without a new date. Nothing is stored for an account that is gone.
+    private func saveUser(_ answer: User?, answering request: Int) {
+        guard let answer else { return }
+        if request <= requestsBeforeUser {
+            guard let known = storedUser, known.id == answer.id else { return }
+            let isNewer = request > answeredRequest ? !known.isSaved(after: answer) : answer.isSaved(after: known)
+            guard isNewer else {
+                saveUser(known.keepingNewestAIConsent(from: answer))
+                return
+            }
+            saveUser(answer.keepingNewestAIConsent(from: known))
+        } else {
+            saveUser(answer)
+        }
+        answeredRequest = request
     }
 
     // MARK: - User
 
-    /// Several refreshes can be on their way at once. One that is answered
-    /// after a newer one, or after the account was cleared, changes nothing.
     @discardableResult
     func refreshUser() async throws -> User {
-        userRefreshes += 1
-        let refresh = userRefreshes
+        let request = nextUserRequest()
         let u = try await api.getUser()
-        guard refresh > lastUserRefresh else { return u }
-        lastUserRefresh = refresh
-        user = u
+        saveUser(u, answering: request)
         return u
     }
 
     func updateUser(_ req: UpdateUserRequest, toast: String? = "Profile updated") async throws {
+        let request = nextUserRequest()
         let u = try await api.updateUser(req)
-        user = u
+        saveUser(u, answering: request)
         if let toast { toasts.success(toast) }
     }
 
     /// The answer to `AIConsentView`.
     func setAIConsent(allowed: Bool) async throws {
-        user = try await api.setAIConsent(allowed: allowed)
+        let request = nextUserRequest()
+        saveUser(try await api.setAIConsent(allowed: allowed), answering: request)
     }
 
     /// The server refused an AI request with `403 ai_consent_declined`: AI was
@@ -229,11 +257,12 @@ final class Store {
     func createLink(_ req: CreateLinkRequest) async throws -> Link {
         var req = req
         req.allowsAI = user?.allowsAI == true
+        let request = nextUserRequest()
         let env = try await api.createLink(req)
         linkLists[activeQuery, default: []].insert(env.link, at: 0)
         listStatus[activeQuery] = .loaded
         linkDetails[env.link.id] = env.link
-        setUser(env.user)
+        saveUser(env.user, answering: request)
         invalidateLists(except: activeQuery)
         return env.link
     }
@@ -241,9 +270,10 @@ final class Store {
     /// `useUpdateLink`: replace in detail + lists, replace user, toast.
     @discardableResult
     func updateLink(id: String, _ req: UpdateLinkRequest, toast: String? = "Link updated") async throws -> Link {
+        let request = nextUserRequest()
         do {
             let env = try await api.updateLink(id: id, req)
-            setUser(env.user)
+            saveUser(env.user, answering: request)
             linkDetails[id] = env.link
             detailStatus[id] = .loaded
             replaceInLists(env.link)
@@ -275,12 +305,13 @@ final class Store {
 
     /// `useDeleteLink`.
     func deleteLink(id: String) async throws {
+        let request = nextUserRequest()
         do {
             let u = try await api.deleteLink(id: id)
             removeFromLists(id)
             linkDetails[id] = nil
             detailStatus[id] = nil
-            setUser(u)
+            saveUser(u, answering: request)
             invalidateLists(except: activeQuery)
             toasts.success("Link deleted")
         } catch {
@@ -373,26 +404,30 @@ final class Store {
     // MARK: - Folders
 
     func createFolder(name: String, parentId: String? = nil) async throws {
+        let request = nextUserRequest()
         let u = try await api.createFolder(CreateFolderRequest(name: name, parentId: parentId))
-        user = u
+        saveUser(u, answering: request)
         toasts.success("Folder \"\(name)\" created")
     }
 
     func renameFolder(_ folder: Folder, to name: String) async throws {
+        let request = nextUserRequest()
         let u = try await api.updateFolder(id: folder.id, UpdateFolderRequest(name: name))
-        user = u
+        saveUser(u, answering: request)
         toasts.success("Folder \"\(name)\" renamed")
     }
 
     func moveFolder(_ folder: Folder, toParent parentId: String) async throws {
+        let request = nextUserRequest()
         let u = try await api.updateFolder(id: folder.id, UpdateFolderRequest(name: folder.name, parentId: parentId))
-        user = u
+        saveUser(u, answering: request)
         toasts.success("Moved folder")
     }
 
     func deleteFolder(_ folder: Folder) async throws {
+        let request = nextUserRequest()
         let u = try await api.deleteFolder(id: folder.id)
-        user = u
+        saveUser(u, answering: request)
         // Links in the folder fall back to root.
         invalidateAllLinks()
         toasts.success("Folder \"\(folder.name)\" deleted")
@@ -401,7 +436,6 @@ final class Store {
     // MARK: - Reset
 
     func clear() {
-        lastUserRefresh = userRefreshes
         user = nil
         linkLists = [:]
         listStatus = [:]

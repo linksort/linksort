@@ -537,6 +537,94 @@ final class AppStateTests: XCTestCase {
         }
     }
 
+    /// The same for the answers to two changes.
+    func testALateAnswerToAChangeDoesNotUndoANewerOne() async throws {
+        let (app, _) = await signedInApp()
+        FakeProtocol.reset()
+        FakeProtocol.handler = { [self] req in
+            route(req) == "POST /api/folders"
+                ? (200, user(fields: ["updatedAt": "2026-01-02T03:04:05Z"]))
+                : (200, user(fields: ["updatedAt": "2026-01-02T03:04:06Z", "firstName": "Alex"]))
+        }
+        FakeProtocol.delay = { [self] req in route(req) == "POST /api/folders" ? 0.6 : 0 }
+        let late = Task { @MainActor in try await app.store.createFolder(name: "Recipes") }
+        await waitUntil("the first change is sent") { FakeProtocol.count("POST", "/api/folders") == 1 }
+        try await app.store.updateUser(UpdateUserRequest(firstName: "Alex"))
+        try await late.value
+        XCTAssertEqual(app.store.user?.firstName, "Alex")
+    }
+
+    /// The plan can change without a new date. Of two answers that cross, the
+    /// one asked for later has the current plan, whichever arrives first.
+    func testTheLaterRequestHasTheCurrentPlan() async throws {
+        for (folderDelay, refreshDelay) in [(0.3, 0.6), (0.6, 0.3)] {
+            let saved: [String: Any] = ["updatedAt": "2026-01-02T03:04:05Z"]
+            let (app, _) = await signedInApp()
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] req in (200, user(plan: route(req) == "GET /api/users" ? "free" : "plus", fields: saved)) }
+            FakeProtocol.delay = { [self] req in route(req) == "GET /api/users" ? refreshDelay : folderDelay }
+            let folder = Task { @MainActor in try await app.store.createFolder(name: "Recipes") }
+            await waitUntil("the folder is sent") { FakeProtocol.count("POST /api/folders") == 1 }
+            let refresh = Task { @MainActor in try await app.store.refreshUser() }
+            try await folder.value
+            _ = try await refresh.value
+            XCTAssertEqual(app.store.user?.plan, "free", "folder after \(folderDelay) s")
+        }
+    }
+
+    /// Two servers' clocks can differ, so a newer answer can have the earlier
+    /// date. If nothing else was stored since its request was sent, it counts.
+    func testAnAnswerThatIsNotLateCountsWhateverItsDate() async throws {
+        let requests: [(what: String, send: @MainActor (Store) async throws -> Void)] = [
+            ("refresh", { _ = try await $0.refreshUser() }),
+            ("profile", { try await $0.updateUser(UpdateUserRequest(firstName: "Alex")) }),
+            ("AI answer", { try await $0.setAIConsent(allowed: false) }),
+            ("new link", { _ = try await $0.createLink(CreateLinkRequest(url: "https://example.com/l1")) }),
+            ("changed link", { _ = try await $0.updateLink(id: "l1", UpdateLinkRequest(title: "One")) }),
+            ("deleted link", { try await $0.deleteLink(id: "l1") }),
+            ("new folder", { try await $0.createFolder(name: "Recipes") }),
+            ("renamed folder", { try await $0.renameFolder(Folder(id: "f1", name: "Soup"), to: "Recipes") }),
+            ("moved folder", { try await $0.moveFolder(Folder(id: "f1", name: "Soup"), toParent: "root") }),
+            ("deleted folder", { try await $0.deleteFolder(Folder(id: "f1", name: "Soup")) }),
+        ]
+        for request in requests {
+            let (app, _) = makeApp(token: "token-plus")
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] _ in (200, user(answeredAt: "2026-01-02T03:05:00Z", fields: ["updatedAt": "2026-01-02T03:05:00Z"])) }
+            await app.bootstrap()
+            FakeProtocol.handler = { [self] _ in
+                let answer = user(aiAllowed: false, answeredAt: "2026-01-02T03:04:00Z", fields: ["updatedAt": "2026-01-02T03:04:00Z", "firstName": "Alex"])
+                var body = try! JSONSerialization.jsonObject(with: answer) as! [String: Any]
+                body["link"] = ["id": "l1", "url": "https://example.com/l1", "title": "One"]
+                return (200, json(body))
+            }
+            try await request.send(app.store)
+            XCTAssertEqual(app.store.user?.firstName, "Alex", request.what)
+            XCTAssertEqual(app.store.access(to: .assistant), .declined, request.what)
+            XCTAssertFalse(AIConsentRecord().allowsAI(token: "token-plus"), request.what)
+        }
+    }
+
+    /// The store was emptied while the request was on its way, even if the
+    /// token is still the same.
+    func testAnAnswerAfterTheStoreWasClearedIsDropped() async throws {
+        let requests: [(route: String, send: @MainActor (Store) async throws -> Void)] = [
+            ("GET /api/users", { _ = try await $0.refreshUser() }),
+            ("POST /api/folders", { try await $0.createFolder(name: "Recipes") }),
+        ]
+        for request in requests {
+            let (app, _) = await signedInApp()
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] _ in (200, user()) }
+            FakeProtocol.delay = { _ in 0.3 }
+            let late = Task { @MainActor in try await request.send(app.store) }
+            await waitUntil("the request is sent") { FakeProtocol.count(request.route) == 1 }
+            app.store.clear()
+            try await late.value
+            XCTAssertNil(app.store.user, request.route)
+        }
+    }
+
     // MARK: - 402 upgrade_required
 
     /// The server is right about the account and the app was out of date.
