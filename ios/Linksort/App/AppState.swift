@@ -21,6 +21,7 @@ final class AppState {
     let filters: FilterState
     let router: Router
     let chat: ChatModel
+    let purchases: PlusPurchases
 
     private(set) var session: SessionState = .loading
     /// Why the sign-in screen is showing when the session ended by itself (a
@@ -50,7 +51,7 @@ final class AppState {
     /// True when launch arguments may drive navigation (`-MockRoute`).
     static var allowsScriptedNavigation: Bool { isUITestMock || isScreenshotMode }
 
-    init(keychain: KeychainManaging? = nil, session urlSession: URLSession? = nil) {
+    init(keychain: KeychainManaging? = nil, session urlSession: URLSession? = nil, appStore: AppStoreClient? = nil, accountTokens: AppAccountTokens = AppAccountTokens()) {
         #if DEBUG
         AppState.applyBaseURLOverrideArgument()
         #endif
@@ -91,8 +92,10 @@ final class AppState {
             let defaults = UserDefaults(suiteName: suite) ?? .standard
             defaults.removePersistentDomain(forName: suite)
             self.filters = FilterState(persistence: FilterPersistence(defaults: defaults))
+            self.purchases = PlusPurchases(api: api, appStore: appStore ?? AppState.makeAppStore(), store: store, toasts: toasts, accountTokens: AppAccountTokens(defaults: defaults))
         } else {
             self.filters = FilterState()
+            self.purchases = PlusPurchases(api: api, appStore: appStore ?? AppState.makeAppStore(), store: store, toasts: toasts, accountTokens: accountTokens)
         }
         self.router = Router()
         self.chat = ChatModel(api: api, toasts: toasts, access: { store.access(to: .assistant) })
@@ -110,6 +113,12 @@ final class AppState {
         }
     }
 
+    /// UI tests never reach StoreKit.
+    private static func makeAppStore() -> AppStoreClient {
+        if isUITestMock { return FakeAppStore.fromLaunchArguments() }
+        return StoreKitClient()
+    }
+
     var isSignedIn: Bool { session == .signedIn }
 
     // MARK: - Bootstrap
@@ -124,6 +133,7 @@ final class AppState {
             try await store.refreshUser()
             session = .signedIn
             applyMockRouteIfNeeded()
+            Task { await purchases.resume() }
         } catch let e as APIError {
             switch e {
             case .unauthorized:
@@ -148,7 +158,9 @@ final class AppState {
             return
         }
         _ = try? await store.refreshUser()
+        async let resumed: Void = purchases.resume()
         await store.refreshLists()
+        await resumed
     }
 
     // MARK: - Plan
@@ -244,6 +256,7 @@ final class AppState {
         // Nothing of an account that was signed in before may carry over.
         store.clear()
         chat.reset()
+        purchases.reset()
         hasOfferedAIConsent = false
         keychain.saveToken(token)
         store.user = user
@@ -251,6 +264,7 @@ final class AppState {
         filters.resetAll()
         router.popToRoot()
         session = .signedIn
+        Task { await purchases.resume() }
     }
 
     /// Signs out everywhere at once: the token is removed from the shared
@@ -266,6 +280,7 @@ final class AppState {
 
     func deleteAccount() async throws {
         try await api.deleteUser()
+        purchases.forgetAccount()
         clearLocalSession()
     }
 
@@ -276,6 +291,7 @@ final class AppState {
         api.session.configuration.urlCache?.removeAllCachedResponses()
         store.clear()
         chat.reset()
+        purchases.reset()
         router.popToRoot()
         router.isChatSheetOpen = false
         router.isSidebarDrawerOpen = false

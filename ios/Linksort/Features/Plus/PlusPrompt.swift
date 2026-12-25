@@ -2,15 +2,27 @@ import SwiftUI
 import LinksortKit
 
 /// `UpgradePrompt.jsx`: a small card that says what Linksort Plus includes,
-/// shown where an account without `feature` would have found it. It says
-/// nothing about buying: no price, no button and no mention of the web
-/// (App Review guideline 3.1.1).
+/// shown where an account without `feature` would have found it. The button
+/// opens the paywall, and is only there while Plus can be bought in the App
+/// Store. It never mentions the web (App Review guideline 3.1.1).
 struct PlusPrompt: View {
     let feature: UserFeature
+    @Environment(PlusPurchases.self) private var purchases
+    @State private var isPaywallOpen = false
+
+    static let buttonTitle = "Get Linksort Plus"
 
     var body: some View {
-        FeatureCard(title: feature.plusTitle, text: feature.plusDescription) { EmptyView() }
-            .accessibilityIdentifier("plus-prompt")
+        FeatureCard(title: feature.plusTitle, text: feature.plusDescription) {
+            if purchases.offer != nil {
+                Button(PlusPrompt.buttonTitle) { isPaywallOpen = true }
+                    .buttonStyle(.ls(.solid, size: .sm, wraps: true))
+                    .accessibilityIdentifier("open-paywall")
+            }
+        }
+        .accessibilityIdentifier("plus-prompt")
+        .onAppear { purchases.loadOffer() }
+        .paywallSheet(isPresented: $isPaywallOpen)
     }
 }
 
