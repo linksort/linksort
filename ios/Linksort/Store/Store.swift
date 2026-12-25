@@ -109,7 +109,7 @@ final class Store {
     /// made: a late response can't undo it, and any real answer since then,
     /// here or elsewhere, stands.
     func noteAIDeclined(after known: AIConsent?) {
-        user?.aiConsent = AIConsent(allowed: false, answeredAt: known?.answeredAt?.addingTimeInterval(0.001))
+        user?.aiConsent = AIConsent(allowed: false, answeredAt: user?.aiConsent?.answeredAt?.addingTimeInterval(0.001))
     }
 
     /// Link reads need the stored token. Signing out removes it while the old
@@ -350,7 +350,7 @@ final class Store {
             refusedSummaries.insert(linkId)
         } catch APIError.aiConsentDeclined {
             // The link page shows the AI prompt.
-            if user?.id == asker?.id { noteAIDeclined(after: asker?.aiConsent) }
+            noteAIDeclined(after: asker?.aiConsent)
         } catch {
             // Marked as summarized either way, so the page doesn't ask again.
             if var l = linkDetails[linkId] {

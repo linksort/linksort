@@ -87,10 +87,11 @@ public final class APIClient: Sendable {
         aiConsentDeclined: Locked<(@Sendable (AIConsent?) -> Void)?>,
         knownAIConsent: AIConsent?
     ) {
-        if let token = tokenProvider.currentToken(), !token.isEmpty,
-           request.value(forHTTPHeaderField: "Authorization") != "Bearer \(token)" { return }
         switch error {
-        case .unauthorized: unauthorized.get()?()
+        case .unauthorized:
+            if let token = tokenProvider.currentToken(), !token.isEmpty,
+               request.value(forHTTPHeaderField: "Authorization") != "Bearer \(token)" { return }
+            unauthorized.get()?()
         case .upgradeRequired: upgradeRequired.get()?()
         case .aiConsentDeclined: aiConsentDeclined.get()?(knownAIConsent)
         default: break
