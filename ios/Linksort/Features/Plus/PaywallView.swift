@@ -44,8 +44,8 @@ struct PaywallView: View {
         .onChange(of: store.user?.hasPlus == true, initial: true) { _, hasPlus in
             if hasPlus { dismiss() }
         }
-        .onAppear { purchases.clearRequestNote() }
-        .onDisappear { purchases.clearRequestNote() }
+        .onAppear { purchases.clearRequest() }
+        .onDisappear { purchases.clearRequest() }
     }
 
     private var content: some View {
@@ -114,7 +114,7 @@ struct PaywallView: View {
                 if purchases.phase == .buying { ProgressView().tint(.white) } else { Text("Subscribe") }
             }
             .buttonStyle(.ls(.brand, fullWidth: true, wraps: true))
-            .disabled(purchases.isBusy)
+            .disabled(purchases.isBusy || purchases.isRequestSent)
             .accessibilityIdentifier("paywall-subscribe")
             RestoreButton(fullWidth: true)
         }
@@ -153,8 +153,7 @@ extension PlusPurchases {
     var notice: Notice? {
         switch phase {
         case .buying, .restoring: nil
-        case .requestSent: .requestSent
-        case .idle, .confirming: isUnconfirmed ? .unconfirmed : nil
+        case .idle, .confirming: isUnconfirmed ? .unconfirmed : isRequestSent ? .requestSent : nil
         case let .failed(message): isUnconfirmed ? .unconfirmed : .failed(message)
         }
     }

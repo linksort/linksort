@@ -158,7 +158,7 @@ final class StoreKitPurchaseTests: XCTestCase {
         appStore.askToBuyEnabled = true
         let app = await launchWithOffer()
         await app.purchases.buy()
-        XCTAssertEqual(app.purchases.phase, .requestSent)
+        XCTAssertTrue(app.purchases.isRequestSent)
         XCTAssertEqual(BillingServer.sent, [])
 
         let waiting = try XCTUnwrap(appStore.allTransactions().first)

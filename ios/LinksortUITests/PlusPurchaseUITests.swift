@@ -154,6 +154,8 @@ final class PlusPurchaseUITests: XCTestCase {
         openThePaywall()
         subscribe()
         XCTAssertTrue(app.staticTexts["purchase-requested"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["paywall-subscribe"].isEnabled, "no second request")
+        XCTAssertTrue(paywall.buttons["restore-purchases"].isEnabled)
         attach("paywall-requested")
         app.buttons["paywall-close"].tap()
         XCTAssertTrue(paywall.waitForNonExistence(timeout: 10))

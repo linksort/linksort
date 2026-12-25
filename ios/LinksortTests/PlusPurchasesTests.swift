@@ -166,12 +166,35 @@ final class PlusPurchasesTests: XCTestCase {
         appStore.answer = .waits
         let app = await launchWithOffer()
         await app.purchases.buy()
-        XCTAssertEqual(app.purchases.phase, .requestSent)
+        XCTAssertTrue(app.purchases.isRequestSent)
         XCTAssertEqual(BillingServer.sent, [])
         appStore.approve()
         await eventually("the account has Plus") { app.store.user?.hasPlus == true }
-        await eventually("nothing is waiting") { app.purchases.phase == .idle }
+        await eventually("nothing is waiting") { !app.purchases.isRequestSent }
+        XCTAssertEqual(app.purchases.phase, .idle)
         XCTAssertEqual(appStore.finished, [1])
+    }
+
+    /// A second request could become a second subscription. Restoring stays
+    /// possible and doesn't make buying possible again.
+    func testNoSecondRequestIsSentWhileThePaywallIsOpen() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.count, 1)
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.count, 1)
+
+        let synced = appStore.syncCount
+        await app.purchases.restore()
+        XCTAssertEqual(appStore.syncCount, synced + 1, "restoring still works")
+        XCTAssertTrue(app.purchases.isRequestSent)
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.count, 1)
+
+        app.purchases.clearRequest()
+        await app.purchases.buy()
+        XCTAssertEqual(appStore.purchases.count, 2)
     }
 
     /// The note goes away with the paywall, since a declined request is never
@@ -180,10 +203,9 @@ final class PlusPurchasesTests: XCTestCase {
         appStore.answer = .waits
         let app = await launchWithOffer()
         await app.purchases.buy()
-        XCTAssertEqual(app.purchases.phase, .requestSent)
-        XCTAssertFalse(app.purchases.isBusy)
-        app.purchases.clearRequestNote()
-        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertTrue(app.purchases.isRequestSent)
+        app.purchases.clearRequest()
+        XCTAssertFalse(app.purchases.isRequestSent)
         XCTAssertNotNil(app.purchases.offer)
         appStore.approve()
         await eventually("the account has Plus") { app.store.user?.hasPlus == true }
@@ -197,7 +219,7 @@ final class PlusPurchasesTests: XCTestCase {
         appStore.answer = .waits
         let app = await launchWithOffer()
         await app.purchases.buy()
-        app.purchases.clearRequestNote()
+        app.purchases.clearRequest()
         BillingServer.set { $0.transactionStatus = 409 }
         appStore.approve()
         await eventually("the refusal is said") {
