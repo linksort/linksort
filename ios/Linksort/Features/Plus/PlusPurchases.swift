@@ -313,7 +313,7 @@ final class PlusPurchases {
     }
 
     private func received(_ transaction: StoreTransaction) async {
-        guard let ownToken, transaction.accountToken == ownToken else { return }
+        guard ownToken != nil else { return }
         // StoreKit reports a transaction again when it has changed, so the
         // answer may be another one now.
         refused.remove(transaction.id)
@@ -321,10 +321,10 @@ final class PlusPurchases {
     }
 
     private func deliverUnfinished() async {
-        guard let ownToken else { return }
+        guard ownToken != nil else { return }
         let session = self.session
         let known = unconfirmed
-        let own = await appStore.unfinishedTransactions().filter { $0.accountToken == ownToken }
+        let own = await appStore.unfinishedTransactions()
         guard session == self.session else { return }
         unconfirmed.subtract(known.subtracting(own.map(\.id)))
         await handle(own)
