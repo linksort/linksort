@@ -42,13 +42,31 @@ final class TileHitAreaUITests: XCTestCase {
 
     /// iPad in landscape without the chat column: the three-column grid.
     func testControlsWorkInTheThreeColumnGrid() throws {
+        try launchInLandscapeWithoutChat()
+        // `AppShell`'s sidebar and its hairline; `HomeView.tileColumns` needs
+        // 1000pt for three columns. An 11-inch iPad has 921pt.
+        let available = app.windows.firstMatch.frame.width - 289
+        try XCTSkipUnless(available >= 1000, "needs an iPad with room for three columns: 1000pt beside the sidebar, this one has \(Int(available))pt")
+        XCTAssertTrue(waitForColumns { $0 == 3 }, "the grid has three columns, not \(columnCount())")
+        try exerciseTilesNextToOverflowingCovers()
+    }
+
+    /// The widest grid the iPad has: two columns on an 11-inch, three on a
+    /// 13-inch. `tearDown` turns the device back to portrait.
+    private func launchInLandscapeWithoutChat() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "needs an iPad")
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         XCTAssertTrue(app.staticTexts["Cover Tall One"].waitForExistence(timeout: 10))
-        let hideChat = app.buttons["Hide chat"]
-        if hideChat.exists { hideChat.tap() }
-        try exerciseTilesNextToOverflowingCovers()
+        let window = app.windows.firstMatch
+        XCTAssertTrue(poll { window.frame.width > window.frame.height }, "the app is in landscape")
+        // The choice is remembered between launches, so chat may be hidden already.
+        let toggle = app.buttons["chat-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        if toggle.label == "Hide chat" {
+            toggle.tap()
+            XCTAssertTrue(poll { toggle.label == "Show chat" }, "the chat column is hidden")
+        }
     }
 
     private func exerciseTilesNextToOverflowingCovers() throws {
@@ -86,11 +104,14 @@ final class TileHitAreaUITests: XCTestCase {
 
     /// iPad with the sidebar: a tile dragged by its cover is the tile that
     /// lands in the folder, even when a wide cover next to it overflows.
+    ///
+    /// In landscape without chat, because it needs two tiles side by side: an
+    /// 11-inch iPad in portrait has only one column.
     func testDraggingATileByItsCoverMovesThatTile() throws {
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Cover Tall One"].waitForExistence(timeout: 10))
+        try launchInLandscapeWithoutChat()
+        XCTAssertTrue(waitForColumns { $0 >= 2 }, "the grid has at least two columns, not \(columnCount())")
         let folder = app.buttons["folder-Long Reads"]
-        try XCTSkipUnless(folder.exists, "needs the fixed sidebar (iPad)")
+        XCTAssertTrue(folder.waitForExistence(timeout: 10), "the fixed sidebar shows the folder")
         let dragged = try XCTUnwrap(tall.first { self.wideTile(rightOf: $0) != nil }, "a tall tile with a wide cover to its right")
         let neighbor = try XCTUnwrap(wideTile(rightOf: dragged))
         assertCover(of: dragged, shows: tallBlock)
@@ -181,6 +202,31 @@ final class TileHitAreaUITests: XCTestCase {
     }
 
     // MARK: - Geometry
+
+    /// How many columns the grid shows, from the tiles' left edges.
+    private func columnCount() -> Int {
+        Set((plain + tall + wide).compactMap { tileFrame($0).map { Int($0.minX.rounded()) } }).count
+    }
+
+    /// Waits for the column count and for the tiles to stop moving: the grid
+    /// slides into place when the chat column closes.
+    private func waitForColumns(_ matches: (Int) -> Bool) -> Bool {
+        var previous: [CGRect?] = []
+        return poll {
+            let frames = (plain + tall + wide).map { tileFrame($0) }
+            defer { previous = frames }
+            return frames == previous && matches(columnCount())
+        }
+    }
+
+    private func poll(timeout: TimeInterval = 10, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+            usleep(250_000)
+        } while Date() < deadline
+        return false
+    }
 
     /// The tile's frame, derived from its title button, or nil for a tile the
     /// lazy grid has not created yet. The tile element's own accessibility
