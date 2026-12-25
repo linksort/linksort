@@ -15,8 +15,7 @@ import (
 	"github.com/linksort/linksort/testutil"
 )
 
-// appStoreRecord is a complete, active record as it is stored. The tests
-// write it directly because the server has no writer for it yet.
+// appStoreRecord is a complete, active record as it is stored.
 func appStoreRecord(transactionID string) bson.M {
 	at := func(d time.Duration) primitive.DateTime {
 		return primitive.NewDateTimeFromTime(time.Now().Add(d))
@@ -61,6 +60,8 @@ func TestAppStoreRecordSurvivesUserWrites(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			u, _ := testutil.NewUser(t, ctx)
 			record := appStoreRecord(u.ID)
+			// Expired, or Stripe checkout would refuse her.
+			record["status"] = int32(2)
 			testutil.SetRawUserField(t, ctx, u, "appStore", record)
 
 			c.Do(t, u)

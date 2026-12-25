@@ -10,6 +10,7 @@ import (
 
 	"github.com/linksort/linksort/agent"
 	"github.com/linksort/linksort/analyze"
+	"github.com/linksort/linksort/appstore"
 	"github.com/linksort/linksort/assistant"
 	"github.com/linksort/linksort/billing"
 	"github.com/linksort/linksort/controller"
@@ -68,6 +69,33 @@ type BillingConfig struct {
 	AppURL string
 	// Prices caches the price shown to clients. Optional.
 	Prices interface{ Price() *model.Price }
+	// AppStore configures App Store purchases. Nil means they are off.
+	AppStore *controller.AppStore
+}
+
+// NewBilling returns the controller that New uses for the same config. It keeps
+// no state, so the server's background jobs can have their own.
+func NewBilling(c BillingConfig) *controller.Billing {
+	b := &controller.Billing{
+		Store:         c.UserStore,
+		EventStore:    c.EventStore,
+		Provider:      c.Provider,
+		PriceID:       c.PriceID,
+		WebhookSecret: c.WebhookSecret,
+		AppURL:        c.AppURL,
+		AppStore:      c.AppStore,
+	}
+	if c.Provider != nil {
+		b.Entitlements = &billing.Entitlements{
+			Enabled:           true,
+			GrandfatherBefore: c.GrandfatherBefore,
+			Prices:            c.Prices,
+			AppStore:          c.AppStore != nil,
+			RefuseSandbox:     c.AppStore != nil && c.AppStore.Clients[appstore.Sandbox] == nil,
+		}
+	}
+
+	return b
 }
 
 func New(c *Config) http.Handler {
@@ -77,28 +105,12 @@ func New(c *Config) http.Handler {
 	// Billing. Every controller reads users through a store that adds the
 	// computed plan, features and billing view, so the user object looks
 	// the same in every response.
-	var entitlements *billing.Entitlements
-	if c.Billing.Provider != nil {
-		entitlements = &billing.Entitlements{
-			Enabled:           true,
-			GrandfatherBefore: c.Billing.GrandfatherBefore,
-			Prices:            c.Billing.Prices,
-		}
-	}
+	billingC := NewBilling(c.Billing)
+	entitlements := billingC.Entitlements
 
 	cfg := *c
 	cfg.UserStore = billing.WithEntitlements(c.UserStore, entitlements)
 	c = &cfg
-
-	billingC := &controller.Billing{
-		Store:         c.Billing.UserStore,
-		EventStore:    c.Billing.EventStore,
-		Provider:      c.Billing.Provider,
-		Entitlements:  entitlements,
-		PriceID:       c.Billing.PriceID,
-		WebhookSecret: c.Billing.WebhookSecret,
-		AppURL:        c.Billing.AppURL,
-	}
 
 	var fakeHandler http.Handler
 	if fake, ok := c.Billing.Provider.(*billing.Fake); ok && !c.IsProd {
