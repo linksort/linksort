@@ -130,7 +130,17 @@ final class DecodingTests: XCTestCase {
     func testEncodeCreateLinkRequestOmitsEmptyStrings() throws {
         let data = try APIClient.encoder.encode(CreateLinkRequest(url: "https://a.b", title: "", favicon: nil, description: "d"))
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(obj.keys), ["url", "description"])
+        XCTAssertEqual(Set(obj.keys), ["url", "description", "noAI"])
+    }
+
+    /// The server takes silence for a yes, so a save says `noAI` unless told
+    /// that the account allowed AI.
+    func testASaveSaysNoAIUnlessItIsAllowed() throws {
+        func body(_ r: CreateLinkRequest) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: APIClient.encoder.encode(r)) as? [String: Any])
+        }
+        XCTAssertEqual(try body(CreateLinkRequest(url: "https://a.b"))["noAI"] as? Bool, true)
+        XCTAssertNil(try body(CreateLinkRequest(url: "https://a.b", allowsAI: true))["noAI"])
     }
 
     func testEncodeCreateFolderRequestDropsRootParent() throws {

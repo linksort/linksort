@@ -198,6 +198,7 @@ final class StoreTests: XCTestCase {
     /// The link still counts as missing its summary, so the page can say so.
     func testARefusedSummaryIsRememberedWithoutAnError() async {
         let store = makeStore()
+        store.user = account(AIConsent(allowed: true))
         FakeProtocol.handler = { [self] req in
             req.url!.path.hasSuffix("/summarize")
                 ? (402, json(["code": "upgrade_required", "feature": "summaries", "message": "Upgrade"]))
@@ -221,5 +222,69 @@ final class StoreTests: XCTestCase {
                 XCTAssertFalse(text.localizedCaseInsensitiveContains(word), "\(text): \(word)")
             }
         }
+    }
+
+    // MARK: - AI consent
+
+    private func account(_ consent: AIConsent?) -> User {
+        User(id: "u1", email: "a@b.c", firstName: "A", token: "t", aiConsent: consent)
+    }
+
+    func testNoSummaryIsRequestedBeforeAIIsAllowed() async {
+        let store = makeStore()
+        var summarizeRequests = 0
+        FakeProtocol.handler = { [self] req in
+            if req.url!.path.hasSuffix("/summarize") { summarizeRequests += 1 }
+            return (200, json(["link": linkJSON("a")]))
+        }
+        await store.fetchLink(id: "a")
+        for consent in [nil, AIConsent(allowed: false)] {
+            store.user = account(consent)
+            await store.summarize(linkId: "a")
+        }
+        XCTAssertEqual(summarizeRequests, 0)
+        XCTAssertEqual(store.link(id: "a")?.isSummarized, false, "the page can still say why")
+        store.user = account(AIConsent(allowed: true))
+        await store.summarize(linkId: "a")
+        XCTAssertEqual(summarizeRequests, 1)
+    }
+
+    /// Turned off on another client: no error, and the page shows the prompt.
+    func testASummaryRefusedForWantOfConsentTurnsAIOff() async {
+        let store = makeStore()
+        store.user = account(AIConsent(allowed: true))
+        FakeProtocol.handler = { [self] req in
+            req.url!.path.hasSuffix("/summarize")
+                ? (403, json(["code": "ai_consent_declined", "message": "AI is turned off for this account."]))
+                : (200, json(["link": linkJSON("a")]))
+        }
+        await store.fetchLink(id: "a")
+        await store.summarize(linkId: "a")
+        XCTAssertEqual(store.access(to: .summaries), .declined)
+        XCTAssertEqual(store.link(id: "a")?.isSummarized, false)
+        XCTAssertTrue(store.toasts.toasts.isEmpty)
+    }
+
+    /// Auto tags are made on the server at save, so the save itself has to say no.
+    func testASaveAsksForNoAIUntilItIsAllowed() async throws {
+        let store = makeStore()
+        var bodies: [[String: Any]] = []
+        FakeProtocol.handler = { [self] req in
+            var data = Data()
+            if let stream = req.httpBodyStream {
+                stream.open()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { data.append(contentsOf: buffer[0..<n]) }
+                stream.close()
+            }
+            bodies.append((try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:])
+            return (201, json(["link": linkJSON("new")]))
+        }
+        for consent in [nil, AIConsent(allowed: false), AIConsent(allowed: true)] {
+            store.user = account(consent)
+            _ = try await store.createLink(CreateLinkRequest(url: "https://e.com/new"))
+        }
+        XCTAssertEqual(bodies.map { $0["url"] as? String }, Array(repeating: "https://e.com/new", count: 3))
+        XCTAssertEqual(bodies.map { $0["noAI"] as? Bool }, [true, true, nil])
     }
 }

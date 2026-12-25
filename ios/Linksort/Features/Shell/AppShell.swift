@@ -10,6 +10,13 @@ struct AppShell: View {
     @Environment(ChatModel.self) private var chat
     @Environment(\.horizontalSizeClass) private var sizeClass
 
+    private static var isPresenting: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
     var body: some View {
         @Bindable var router = router
         GeometryReader { geo in
@@ -54,6 +61,16 @@ struct AppShell: View {
         .sheet(isPresented: $router.isTourOpen, onDismiss: { Task { await app.markTourCompleted() } }) {
             WelcomeTourView()
                 .presentationDetents([.large])
+        }
+        .aiConsentSheet(isPresented: $router.isAIConsentOpen)
+        .task(id: app.shouldOfferAIConsent && router.hasNoSheet) {
+            while app.shouldOfferAIConsent, router.hasNoSheet {
+                // Let the screen, or the sheet that just closed, settle first.
+                try? await Task.sleep(for: .seconds(0.8))
+                guard !Task.isCancelled else { return }
+                // A page can have its own sheet, dialog or menu up. Wait for it.
+                if !Self.isPresenting { app.offerAIConsent() }
+            }
         }
         .task {
             chat.onToolSuccess = { [store] tool in

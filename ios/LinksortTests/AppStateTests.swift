@@ -79,13 +79,14 @@ final class AppStateTests: XCTestCase {
 
     /// A user as the server sends it, with every feature or none depending on
     /// the plan. `plan: nil` leaves both fields out.
-    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus") -> Data {
+    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true) -> Data {
         var u: [String: Any] = ["id": id, "email": "\(id)@example.com", "firstName": "Sam", "token": token, "hasSeenWelcomeTour": true]
         if let plan {
             let has = plan != "free"
             u["plan"] = plan
             u["features"] = ["assistant": has, "autoTags": has, "summaries": has]
         }
+        if let aiAllowed { u["aiConsent"] = ["allowed": aiAllowed, "answeredAt": "2026-01-02T03:04:05Z"] as [String: Any] }
         return json(["user": u])
     }
 
@@ -106,7 +107,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(app.signedOutReason, file: file, line: line)
         XCTAssertEqual(keychain.getToken(), token, "the extensions can save", file: file, line: line)
         XCTAssertEqual(app.store.user?.features, UserFeatures.none, file: file, line: line)
-        XCTAssertFalse(app.chat.hasAssistant, file: file, line: line)
+        XCTAssertFalse(app.chat.canAsk, file: file, line: line)
     }
 
     private func signedInApp(plan: String? = "plus") async -> (AppState, InMemoryKeychain) {
@@ -249,7 +250,7 @@ final class AppStateTests: XCTestCase {
 
     func testReturningToTheForegroundAfterLosingPlusStaysSignedIn() async throws {
         let (app, keychain) = await signedInApp()
-        XCTAssertTrue(app.chat.hasAssistant)
+        XCTAssertTrue(app.chat.canAsk)
         FakeProtocol.handler = { [self] _ in (200, user(plan: "free")) }
         await app.refreshOnForeground()
         await settle()
@@ -258,7 +259,7 @@ final class AppStateTests: XCTestCase {
         // And back again.
         FakeProtocol.handler = { [self] _ in (200, user(plan: "plus")) }
         await app.refreshOnForeground()
-        XCTAssertTrue(app.chat.hasAssistant)
+        XCTAssertTrue(app.chat.canAsk)
     }
 
     func testAMutationThatReturnsAFreeUserStaysSignedIn() async throws {
@@ -400,7 +401,7 @@ final class AppStateTests: XCTestCase {
         async let second: Void = app.chat.startLinkReviewIfDue(pageContext: PageContext(route: "/", query: [:]))
         _ = await (first, second)
         XCTAssertTrue(app.chat.isPlusPromptShown)
-        await waitUntil("the user is refreshed") { !app.chat.hasAssistant }
+        await waitUntil("the user is refreshed") { !app.chat.canAsk }
         await settle()
 
         assertSignedInAsFree(app, keychain, token: "token-plus")
@@ -517,6 +518,99 @@ final class AppStateTests: XCTestCase {
         FakeProtocol.handler = { _ in nil }
         await app.refreshOnForeground()
         XCTAssertEqual(app.store.links(for: shown)?.map(\.id), ["b", "a"])
+        XCTAssertEqual(app.session, .signedIn)
+    }
+
+    // MARK: - AI consent
+
+    private func openedApp(plan: String = "plus", aiAllowed: Bool?) async -> AppState {
+        let (app, _) = makeApp(token: "token-plus")
+        FakeProtocol.handler = { [self] _ in (200, user(plan: plan, aiAllowed: aiAllowed)) }
+        await app.bootstrap()
+        return app
+    }
+
+    /// Asked once per launch, only if the account has AI features and hasn't
+    /// answered. A free account is asked when it gets Plus.
+    func testWhoIsAskedAboutAI() async throws {
+        for (plan, answer) in [("free", nil), ("plus", true), ("plus", false)] as [(String, Bool?)] {
+            let app = await openedApp(plan: plan, aiAllowed: answer)
+            app.offerAIConsent()
+            XCTAssertFalse(app.router.isAIConsentOpen, "\(plan) \(String(describing: answer))")
+        }
+
+        let app = await openedApp(plan: "free", aiAllowed: nil)
+        FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: nil)) }
+        await app.refreshOnForeground()
+        XCTAssertTrue(app.shouldOfferAIConsent)
+        app.offerAIConsent()
+        XCTAssertTrue(app.router.isAIConsentOpen)
+        // Swiped away: not again until the next launch, and nothing is allowed.
+        app.router.isAIConsentOpen = false
+        XCTAssertFalse(app.shouldOfferAIConsent)
+        XCTAssertFalse(app.chat.canAsk)
+    }
+
+    func testAnsweringIsSavedAndCanBeChanged() async throws {
+        let app = await openedApp(aiAllowed: nil)
+        FakeProtocol.reset()
+        for answer in [true, false, true] {
+            FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: answer)) }
+            try await app.store.setAIConsent(allowed: answer)
+            XCTAssertEqual(app.chat.canAsk, answer)
+        }
+        XCTAssertEqual(FakeProtocol.count("PUT", "/api/users/ai-consent"), 3)
+
+        // An answer that wasn't saved doesn't count.
+        FakeProtocol.handler = { _ in (500, Data()) }
+        try? await app.store.setAIConsent(allowed: false)
+        XCTAssertTrue(app.chat.canAsk)
+    }
+
+    /// The extensions follow the answer, and a sign-out takes it away.
+    func testTheExtensionsFollowTheAnswer() async throws {
+        let record = AIConsentRecord()
+        let app = await openedApp(aiAllowed: true)
+        XCTAssertTrue(record.allowsAI(token: "token-plus"))
+        FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: false)) }
+        try await app.store.setAIConsent(allowed: false)
+        XCTAssertFalse(record.allowsAI(token: "token-plus"))
+        FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: true)) }
+        try await app.store.setAIConsent(allowed: true)
+        XCTAssertTrue(record.allowsAI(token: "token-plus"))
+
+        // Changed on another device: the next refresh brings it.
+        for answer in [false, true] {
+            FakeProtocol.handler = { [self] _ in (200, user(aiAllowed: answer)) }
+            await app.refreshOnForeground()
+            XCTAssertEqual(record.allowsAI(token: "token-plus"), answer)
+            XCTAssertEqual(app.chat.canAsk, answer)
+        }
+        app.signOut()
+        XCTAssertFalse(record.allowsAI(token: "token-plus"))
+    }
+
+    /// AI was turned off on another client: the message comes back, and the
+    /// chat says why instead of showing an error.
+    func testAChatMessageRefusedForWantOfConsentGoesBackToTheComposer() async throws {
+        let app = await openedApp(aiAllowed: true)
+        let conversation: [String: Any] = ["id": "c1", "userId": "u1", "createdAt": "2024-09-04T18:21:07Z", "updatedAt": "2024-09-04T18:21:07Z", "length": 0, "messages": [[String: Any]]()]
+        FakeProtocol.handler = { [self] req in
+            switch route(req) {
+            case "GET /api/conversations": return (200, json(["conversations": [conversation]]))
+            case "GET /api/conversations/c1": return (200, json(["conversation": conversation]))
+            case "PUT /api/conversations/c1/converse": return (403, json(["code": "ai_consent_declined", "message": "AI is turned off for this account."]))
+            default: return (204, Data())
+            }
+        }
+        await app.chat.load()
+        app.chat.draft = "Tidy my links"
+        app.chat.sendDraft(pageContext: PageContext(route: "/", query: [:]))
+        await waitUntil("AI counts as turned off") { app.chat.access == .declined }
+        await waitUntil("the message is back") { app.chat.draft == "Tidy my links" }
+        XCTAssertTrue(app.chat.messages.isEmpty)
+        XCTAssertFalse(app.chat.isPlusPromptShown)
+        XCTAssertTrue(app.toasts.toasts.isEmpty)
         XCTAssertEqual(app.session, .signedIn)
     }
 }

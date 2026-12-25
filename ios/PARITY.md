@@ -33,6 +33,16 @@ Free accounts can use the app; the AI features come with Linksort Plus. The app 
 
 Saving links is free, so neither extension checks the plan. The server skips auto tags for an account without them.
 
+## AI consent (`ai_consent_declined`, `PUT /api/users/ai-consent`)
+
+| Web | iOS | Status |
+|---|---|---|
+| No answer yet: AI works | No AI until "Allow": the app sends no AI request, and the app and both extensions save with `noAI: true` — tested | 🟡 stricter |
+| Declined: a message in place of the AI features | `AIConsentPrompt` in chat and on the link page, adapted text for auto tags — tested | ✅ |
+| None: the web only follows the answer | Account → AI Features. Turning it on goes through `AIConsentView` — tested | ✅ |
+| `403` with `code: "ai_consent_declined"` | Taken as the account's answer; a refused message goes back to the composer — tested | ✅ |
+| (iOS) | `AIConsentView` names who receives what. It opens once per launch until answered, for accounts with AI features — tested | ✅ |
+
 ## Home / link list (`Home.jsx`, `LinkItem*.jsx`, `hooks/filters.js`, `hooks/views.js`)
 
 | Web | iOS | Status |
@@ -193,14 +203,14 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
 | Dark theme following the system setting (web only so far; the app is fixed to light in `LinksortApp.swift`) | Not implemented yet |
 | 401 → sign out; connectivity error screen with retry | ✅ |
-| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (72 Kit + 56 app unit tests, 29 UI tests + 2 E2E) |
+| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (80 Kit + 63 app unit tests, 34 UI tests + 2 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
 | App Store readiness: alpha-free icon, privacy manifests, `ITSAppUsesNonExemptEncryption`, shared version/build numbers, archive + screenshot scripts | ✅ (`docs/APP_STORE.md`) |
 
 ## Verification
 
 - `xcodebuild -scheme Linksort -destination 'platform=iOS Simulator,name=iPhone 17' build` — succeeds with no warnings in project code (app + both extensions).
-- `xcodebuild … test` — **128 unit tests (72 Kit + 56 app) and 27 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, sign-up, a free account's sign-in, list, link pages, old chat, kept draft, graph and sidebar, losing Plus while signed in, the Plus prompt for a refused AI request, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
+- `xcodebuild … test` — **143 unit tests (80 Kit + 63 app) and 32 UI tests pass** on the iPhone 17 simulator (the UI tests cover sign-in, sign-up, a free account's sign-in, list, link pages, old chat, kept draft, graph and sidebar, losing Plus while signed in, the Plus prompt for a refused AI request, the AI consent sheet and prompts and changing the answer in Account, the notes view → article deep link, the Notebook sheet, long-press → selection pill → highlight creation, the mark popover, the sidebar search field, tool-activity cards, link-review choices, and every tile control next to a cover image that overflows its frame). Two of the tile tests need the fixed sidebar and skip on iPhone; `TileHitAreaUITests` also passes on the iPad Pro 13-inch (M5) simulator in the two- and three-column grids, including dragging a tile by its cover onto a folder.
 - `scripts/kit-test.sh` / `swift test` — the Kit tests also pass on macOS.
 - `xcodebuild archive` (Release, generic iOS device) succeeds for app + both extensions; builds have been uploaded to App Store Connect (version 1.0, build numbers ≤ 8).
 - Smoke-tested by hand on the iPhone 17 and iPad Pro 13" simulators with the mocked backend (sign-in, all list views, Notes & highlights, sidebar, detail with the Notebook column/sheet and highlights, edit, chat streaming with activity cards, graph, account, extensions, tour, null screens) and against production with the beta account (`scripts/screenshots.sh`, automatic link review + choice buttons).
@@ -210,5 +220,5 @@ Still worth a first pass on a real device / against production:
 
 - Keychain sharing, share-sheet activation and `Action.js` results from Safari have been verified on device (that is how the stale-session bug was found) and are covered by the end-to-end test on the simulator. Still to watch on device: the `openURL:` responder-chain hop to the app, and the Safari extension's native messaging (`sendNativeMessage("application.id", …)`) after an app sign-out — the host process is long-lived, so this is exactly where a cached token would have shown.
 - ⚠️ Forgot-password CSRF scraping against the live site; WKWebView sizing on very long corpora; graph performance with ~1000 nodes.
-- `TEST_RUNNER_SHARE_E2E=1 … -only-testing:LinksortUITests/ShareExtensionUITests` — the real app + Share Extension against an in-runner HTTP server: save as A, sign out → "Please sign in", sign in as B → saved as B; and for the plans: a free account saves, a Plus account saves, and it still saves after losing Plus. Passes on the iPhone 17 simulator (iOS 26.5).
+- `TEST_RUNNER_SHARE_E2E=1 … -only-testing:LinksortUITests/ShareExtensionUITests` — the real app + Share Extension against an in-runner HTTP server: save as A, sign out → "Please sign in", sign in as B → saved as B, with `noAI` because B declined AI; and for the plans: a free account saves, a Plus account saves, and it still saves after losing Plus. Passes on the iPhone 17 simulator (iOS 26.5).
 - ⚠️ Highlights against real articles: the native edit-menu "Highlight" actions (`buildMenu(with:)`) on a device, selection handles inside the outer `ScrollView`, and anchoring on corpora with unusual markup (the mock corpus is plain paragraphs).

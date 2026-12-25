@@ -39,6 +39,7 @@ public final class APIClient: Sendable {
     private let tokenProvider: TokenProviding
     private let unauthorizedHandler = Locked<(@Sendable () -> Void)?>(nil)
     private let upgradeRequiredHandler = Locked<(@Sendable () -> Void)?>(nil)
+    private let aiConsentDeclinedHandler = Locked<(@Sendable () -> Void)?>(nil)
 
     public init(baseURL: URL = LinksortConfig.baseURL, session: URLSession = .shared, tokenProvider: TokenProviding) {
         self.baseURL = baseURL
@@ -62,13 +63,20 @@ public final class APIClient: Sendable {
         upgradeRequiredHandler.set(handler)
     }
 
+    /// Called whenever the server answers `403` with `ai_consent_declined`:
+    /// AI was turned off on another client.
+    public func setAIConsentDeclinedHandler(_ handler: (@Sendable () -> Void)?) {
+        aiConsentDeclinedHandler.set(handler)
+    }
+
     /// Tells the handlers about a failed response.
     private static func report(
         _ error: APIError,
         for request: URLRequest,
         tokenProvider: TokenProviding,
         unauthorized: Locked<(@Sendable () -> Void)?>,
-        upgradeRequired: Locked<(@Sendable () -> Void)?>
+        upgradeRequired: Locked<(@Sendable () -> Void)?>,
+        aiConsentDeclined: Locked<(@Sendable () -> Void)?>
     ) {
         switch error {
         case .unauthorized:
@@ -76,6 +84,7 @@ public final class APIClient: Sendable {
                request.value(forHTTPHeaderField: "Authorization") != "Bearer \(token)" { return }
             unauthorized.get()?()
         case .upgradeRequired: upgradeRequired.get()?()
+        case .aiConsentDeclined: aiConsentDeclined.get()?()
         default: break
         }
     }
@@ -170,7 +179,7 @@ public final class APIClient: Sendable {
         if http.statusCode >= 400 {
             let err = APIError.from(status: http.statusCode, data: data)
             if reportingFailures {
-                APIClient.report(err, for: request, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
+                APIClient.report(err, for: request, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler, aiConsentDeclined: aiConsentDeclinedHandler)
             }
             throw err
         }
@@ -257,6 +266,11 @@ public final class APIClient: Sendable {
 
     public func updateUser(_ request: UpdateUserRequest) async throws -> User {
         try await send(UserEnvelope.self, .PATCH, "/api/users", body: try encodeBody(request)).user
+    }
+
+    /// Records the account's answer about AI, for every client.
+    public func setAIConsent(allowed: Bool) async throws -> User {
+        try await send(UserEnvelope.self, .PUT, "/api/users/ai-consent", body: try encodeBody(AIConsentRequest(allowed: allowed))).user
     }
 
     public func deleteUser() async throws {
@@ -389,6 +403,7 @@ public final class APIClient: Sendable {
         let tokenProvider = self.tokenProvider
         let unauthorizedHandler = self.unauthorizedHandler
         let upgradeRequiredHandler = self.upgradeRequiredHandler
+        let aiConsentDeclinedHandler = self.aiConsentDeclinedHandler
 
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -399,7 +414,7 @@ public final class APIClient: Sendable {
                         var data = Data()
                         for try await b in bytes { data.append(b) }
                         let err = APIError.from(status: http.statusCode, data: data)
-                        APIClient.report(err, for: req, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
+                        APIClient.report(err, for: req, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler, aiConsentDeclined: aiConsentDeclinedHandler)
                         throw err
                     }
                     var buffer = NDJSONLineBuffer()

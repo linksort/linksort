@@ -25,7 +25,10 @@ final class Store {
 
     /// Every user the server sends ends up here: the refreshes, and each
     /// mutation that returns the user.
-    var user: User?
+    var user: User? {
+        didSet { consentRecord.update(for: user) }
+    }
+    private let consentRecord: AIConsentRecord
     private(set) var linkLists: [LinkQuery: [Link]] = [:]
     private(set) var listStatus: [LinkQuery: LoadStatus] = [:]
     /// Lists invalidated by a mutation; they refetch next time they're shown.
@@ -43,7 +46,8 @@ final class Store {
     private var inflightLists: [LinkQuery: Task<Void, Never>] = [:]
     private var inflightDetails: [String: Task<Void, Never>] = [:]
 
-    init(api: APIClient, toasts: ToastCenter) {
+    init(api: APIClient, toasts: ToastCenter, consentRecord: AIConsentRecord = AIConsentRecord()) {
+        self.consentRecord = consentRecord
         self.api = api
         self.toasts = toasts
     }
@@ -52,6 +56,9 @@ final class Store {
 
     /// `User.has` for the signed-in user.
     func has(_ feature: UserFeature) -> Bool { user?.has(feature) ?? true }
+
+    /// `User.access(to:)`. With nobody signed in nothing may be asked for.
+    func access(to feature: UserFeature) -> AIAccess { user?.access(to: feature) ?? .unanswered }
 
     var folderTree: Folder { user?.folderTree ?? .root }
     var tagTree: TagNode { user?.tagTree ?? .root }
@@ -83,6 +90,17 @@ final class Store {
         let u = try await api.updateUser(req)
         user = u
         if let toast { toasts.success(toast) }
+    }
+
+    /// The answer to `AIConsentView`.
+    func setAIConsent(allowed: Bool) async throws {
+        user = try await api.setAIConsent(allowed: allowed)
+    }
+
+    /// The server refused an AI request with `403 ai_consent_declined`: AI was
+    /// turned off on another client.
+    func noteAIDeclined() {
+        user?.aiConsent = AIConsent(allowed: false)
     }
 
     /// Link reads need the stored token. Signing out removes it while the old
@@ -191,6 +209,8 @@ final class Store {
     /// `useCreateLink`: prepend to the active list, replace user, invalidate others.
     @discardableResult
     func createLink(_ req: CreateLinkRequest) async throws -> Link {
+        var req = req
+        req.allowsAI = user?.allowsAI == true
         let env = try await api.createLink(req)
         linkLists[activeQuery, default: []].insert(env.link, at: 0)
         listStatus[activeQuery] = .loaded
@@ -305,9 +325,10 @@ final class Store {
         }
     }
 
-    /// `useGenerateSummary`. Does nothing for an account without summaries.
+    /// `useGenerateSummary`. Does nothing for an account without summaries, or
+    /// one that hasn't allowed AI.
     func summarize(linkId: String) async {
-        guard has(.summaries) else { return }
+        guard access(to: .summaries) == .allowed else { return }
         refusedSummaries.remove(linkId)
         do {
             let link = try await api.summarizeLink(id: linkId)
@@ -317,6 +338,9 @@ final class Store {
         } catch let e as APIError where e.isUpgradeRequired {
             // Still without a summary: the link page shows the Plus prompt.
             refusedSummaries.insert(linkId)
+        } catch APIError.aiConsentDeclined {
+            // The link page shows the AI prompt.
+            noteAIDeclined()
         } catch {
             // Marked as summarized either way, so the page doesn't ask again.
             if var l = linkDetails[linkId] {

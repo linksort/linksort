@@ -248,12 +248,15 @@ final class ShareExtensionUITests: XCTestCase {
         expectSignedOutCard(cell: cell, screenshot: "share-signed-out")
         XCTAssertEqual(server.savedLinkTokens, ["token-a"], "nothing may be saved while signed out")
 
-        // 3. Sign in as B: the share sheet saves as B, not A.
+        // 3. Sign in as B, who said no to AI: the share sheet saves as B, not A.
+        server.setAIAllowed(false, for: "b@example.com")
         app.activate()
         signIn(as: "b@example.com")
         cell = shareToLinksort()
         waitForSave(count: 2, cell: cell, screenshot: "share-saved-as-b")
         XCTAssertEqual(server.savedLinkTokens, ["token-a", "token-b"], "the share sheet saved to the previously signed-in account")
+        // A has allowed AI and B hasn't. A's yes must not carry over.
+        XCTAssertEqual(server.savesWithoutAI, [false, true])
 
         let log = XCTAttachment(string: server.connections.joined(separator: "\n"))
         log.name = "server-connections"

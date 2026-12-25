@@ -54,20 +54,21 @@
     });
   }
 
-  // { token, source } where source is "native" (the app's Keychain), "storage"
-  // (this extension's own copy, native messaging unavailable) or null.
+  // { token, source, allowsAI } where source is "native" (the app's Keychain), "storage"
+  // (this extension's own copy, native messaging unavailable) or null, and
+  // allowsAI is true only when the app says this account has allowed AI.
   async function getToken() {
     const native = await sendNative({ type: "getToken" });
     if (native) {
       if (native.token) {
-        return { token: native.token, source: "native" };
+        return { token: native.token, source: "native", allowsAI: native.allowsAI === true };
       }
       // The app is signed out: drop any copy this page stored earlier.
       await setStoredToken(NULL);
-      return { token: null, source: null };
+      return { token: null, source: null, allowsAI: false };
     }
     const stored = await getStoredToken();
-    return { token: stored, source: stored ? "storage" : null };
+    return { token: stored, source: stored ? "storage" : null, allowsAI: false };
   }
 
   // Resolves with the source the token ended up in ("native" or "storage").

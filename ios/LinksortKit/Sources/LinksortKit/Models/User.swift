@@ -34,6 +34,29 @@ public struct UserFeatures: Codable, Equatable, Sendable {
     }
 }
 
+/// The account's answer about AI (`model.AIConsent`). It applies on every
+/// client.
+public struct AIConsent: Codable, Equatable, Sendable {
+    public var allowed: Bool
+    public var answeredAt: Date?
+
+    public init(allowed: Bool, answeredAt: Date? = nil) {
+        self.allowed = allowed
+        self.answeredAt = answeredAt
+    }
+}
+
+/// Whether the app may ask the server for an AI feature.
+public enum AIAccess: Equatable, Sendable {
+    /// The account doesn't include the feature.
+    case needsPlus
+    /// It does, but nobody has answered whether AI may be used. The server
+    /// would go ahead; the apps for iPhone and iPad ask first.
+    case unanswered
+    case declined
+    case allowed
+}
+
 /// The authenticated Linksort user. Returned by most mutations so that the
 /// client can refresh the folder tree, auto-tag tree and personal tag counts.
 public struct User: Codable, Equatable, Sendable, Identifiable {
@@ -60,6 +83,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     public var plan: String
     /// Feature entitlements. Defaults to `.all` when omitted by older servers.
     public var features: UserFeatures
+    /// The answer about AI, or `nil` until there is one.
+    public var aiConsent: AIConsent?
 
     public init(
         id: String,
@@ -75,7 +100,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         userTags: [String: Int] = [:],
         lastLinkReviewAt: Date? = nil,
         plan: String = User.plusPlan,
-        features: UserFeatures = .all
+        features: UserFeatures = .all,
+        aiConsent: AIConsent? = nil
     ) {
         self.id = id
         self.email = email
@@ -91,12 +117,13 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         self.lastLinkReviewAt = lastLinkReviewAt
         self.plan = plan
         self.features = features
+        self.aiConsent = aiConsent
     }
 
     enum CodingKeys: String, CodingKey {
         case id, email, firstName, lastName, createdAt, updatedAt, token
         case hasSeenWelcomeTour, folderTree, tagTree, userTags, lastLinkReviewAt
-        case plan, features
+        case plan, features, aiConsent
     }
 
     public init(from decoder: Decoder) throws {
@@ -121,6 +148,7 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         // Lenient: a missing, null or unreadable value is treated as absent.
         plan = (try? c.decodeIfPresent(String.self, forKey: .plan)) ?? User.plusPlan
         features = (try? c.decodeIfPresent(UserFeatures.self, forKey: .features)) ?? .all
+        aiConsent = try? c.decodeIfPresent(AIConsent.self, forKey: .aiConsent)
     }
 
     // MARK: - Features
@@ -137,6 +165,22 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         case .autoTags: return features.autoTags
         case .summaries: return features.summaries
         }
+    }
+
+    /// Whether the account has agreed to its data going to the AI services.
+    public var allowsAI: Bool { aiConsent?.allowed == true }
+
+    /// Whether `feature` may be asked for. The plan comes first, so an account
+    /// without the feature is never asked about AI.
+    public func access(to feature: UserFeature) -> AIAccess {
+        guard has(feature) else { return .needsPlus }
+        guard let aiConsent else { return .unanswered }
+        return aiConsent.allowed ? .allowed : .declined
+    }
+
+    /// The account includes an AI feature and hasn't answered yet.
+    public var needsAIConsent: Bool {
+        aiConsent == nil && UserFeature.allCases.contains(where: has)
     }
 
     /// Personal tags sorted alphabetically for stable display.

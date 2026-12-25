@@ -27,6 +27,20 @@ final class FakeLinksortServer: @unchecked Sendable {
     private var recorded: [Request] = []
     private var connectionLog: [String] = []
     private var plans: [String: String] = ["free@example.com": "free"]
+    private var aiAnswers: [String: Bool?] = [:]
+
+    /// Accounts have allowed AI unless set otherwise; `nil` is unanswered.
+    func setAIAllowed(_ allowed: Bool?, for email: String) {
+        lock.lock(); defer { lock.unlock() }
+        aiAnswers[email] = .some(allowed)
+    }
+
+    private func aiConsent(for email: String) -> Any {
+        lock.lock(); defer { lock.unlock() }
+        let answer: Bool? = aiAnswers[email] ?? true
+        guard let allowed = answer else { return NSNull() }
+        return ["allowed": allowed, "answeredAt": Self.now] as [String: Any]
+    }
 
     /// The plan the server reports for the account from now on (`"plus"` or `"free"`).
     func setPlan(_ plan: String, for email: String) {
@@ -52,6 +66,13 @@ final class FakeLinksortServer: @unchecked Sendable {
 
     private func log(_ line: String) {
         lock.lock(); connectionLog.append(line); lock.unlock()
+    }
+
+    /// Whether each save asked for no AI, in order.
+    var savesWithoutAI: [Bool] {
+        requests.filter { $0.method == "POST" && $0.path == "/api/links" }.map {
+            ((try? JSONSerialization.jsonObject(with: $0.body)) as? [String: Any])?["noAI"] as? Bool == true
+        }
     }
 
     /// `POST /api/links` requests in order, with the bearer token used.
@@ -185,6 +206,11 @@ final class FakeLinksortServer: @unchecked Sendable {
         case ("GET", "/api/users"):
             guard let email, let token else { return unauthorized }
             return (200, "application/json", json(["user": user(email: email, token: token)]))
+        case ("PUT", "/api/users/ai-consent"):
+            guard let email, let token else { return unauthorized }
+            let body = (try? JSONSerialization.jsonObject(with: request.body) as? [String: Any]) ?? [:]
+            setAIAllowed(body["allowed"] as? Bool, for: email)
+            return (200, "application/json", json(["user": user(email: email, token: token)]))
         case ("GET", "/api/links"):
             guard email != nil else { return unauthorized }
             return (200, "application/json", json(["links": [Self.link(url: pageURL.absoluteString)]]))
@@ -217,6 +243,7 @@ final class FakeLinksortServer: @unchecked Sendable {
             "userTags": [:],
             "plan": plan,
             "features": ["assistant": hasPlus, "autoTags": hasPlus, "summaries": hasPlus],
+            "aiConsent": aiConsent(for: email),
         ]
     }
 

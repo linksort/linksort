@@ -15,6 +15,9 @@ public enum APIError: Error, Equatable, Sendable {
     /// server's `message` tells people to upgrade, so it is kept here for
     /// logging only and never shown (see `message`).
     case upgradeRequired(feature: String?, message: String)
+    /// 403 with `code == "ai_consent_declined"`: the account has turned AI
+    /// off, perhaps on another device.
+    case aiConsentDeclined
     /// Transport-level failure (offline, DNS, timeout...).
     case network(String)
     /// The response could not be decoded.
@@ -26,6 +29,8 @@ public enum APIError: Error, Equatable, Sendable {
 
     public static let duplicateLinkMessage = "This link has already been saved."
     public static let upgradeRequiredCode = "upgrade_required"
+    public static let aiConsentDeclinedCode = "ai_consent_declined"
+    public static let aiConsentDeclinedMessage = "AI is turned off for this account."
     /// Stands in for the server's upgrade message wherever an error is shown
     /// as text.
     public static let unavailableMessage = "This isn't available right now."
@@ -34,6 +39,7 @@ public enum APIError: Error, Equatable, Sendable {
         if case let .server(status, _) = self { return status }
         if case .unauthorized = self { return 401 }
         if case .upgradeRequired = self { return 402 }
+        if case .aiConsentDeclined = self { return 403 }
         return nil
     }
 
@@ -59,6 +65,8 @@ public enum APIError: Error, Equatable, Sendable {
             return "Unauthorized"
         case .upgradeRequired:
             return APIError.unavailableMessage
+        case .aiConsentDeclined:
+            return APIError.aiConsentDeclinedMessage
         case let .network(desc):
             return desc.isEmpty ? "The network connection was lost." : desc
         case let .decoding(desc):
@@ -101,6 +109,7 @@ public enum APIError: Error, Equatable, Sendable {
         if status == 402, fields["code"] == APIError.upgradeRequiredCode {
             return .upgradeRequired(feature: fields["feature"], message: fields["message"] ?? "")
         }
+        if status == 403, fields["code"] == APIError.aiConsentDeclinedCode { return .aiConsentDeclined }
         if fields.isEmpty {
             fields["message"] = HTTPURLResponse.localizedString(forStatusCode: status).capitalized
         }

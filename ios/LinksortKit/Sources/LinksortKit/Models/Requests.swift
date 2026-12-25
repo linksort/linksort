@@ -31,6 +31,12 @@ public struct ForgotPasswordRequest: Encodable, Sendable {
 
 // MARK: - Users
 
+/// `PUT /api/users/ai-consent`.
+public struct AIConsentRequest: Encodable, Sendable, Equatable {
+    public var allowed: Bool
+    public init(allowed: Bool) { self.allowed = allowed }
+}
+
 /// `PATCH /api/users`. Only non-nil fields are sent.
 public struct UpdateUserRequest: Encodable, Sendable, Equatable {
     public var email: String?
@@ -67,8 +73,12 @@ public struct CreateLinkRequest: Encodable, Sendable, Equatable {
     public var image: String?
     public var site: String?
     public var corpus: String?
+    /// Whether the server may send the page to an AI service for auto tags.
+    /// Off unless the account has said yes (`User.allowsAI`): the server takes
+    /// no answer for a yes, so a save has to say `noAI`.
+    public var allowsAI: Bool
 
-    public init(url: String, title: String? = nil, favicon: String? = nil, description: String? = nil, image: String? = nil, site: String? = nil, corpus: String? = nil) {
+    public init(url: String, title: String? = nil, favicon: String? = nil, description: String? = nil, image: String? = nil, site: String? = nil, corpus: String? = nil, allowsAI: Bool = false) {
         self.url = url
         self.title = title
         self.favicon = favicon
@@ -76,9 +86,10 @@ public struct CreateLinkRequest: Encodable, Sendable, Equatable {
         self.image = image
         self.site = site
         self.corpus = corpus
+        self.allowsAI = allowsAI
     }
 
-    enum CodingKeys: String, CodingKey { case url, title, favicon, description, image, site, corpus }
+    enum CodingKeys: String, CodingKey { case url, title, favicon, description, image, site, corpus, noAI }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -92,6 +103,7 @@ public struct CreateLinkRequest: Encodable, Sendable, Equatable {
         try put(image, .image)
         try put(site, .site)
         try put(corpus, .corpus)
+        if !allowsAI { try c.encode(true, forKey: .noAI) }
     }
 }
 

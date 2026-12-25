@@ -46,6 +46,7 @@ struct LinkDetailView: View {
     @State private var isCreatingHighlight = false
     @State private var anchorY: CGFloat = 0
     @State private var handledPendingHighlight = false
+    @State private var isAIConsentOpen = false
 
     private static let notebookPrefKey = "isNotebookVisible"
 
@@ -73,9 +74,9 @@ struct LinkDetailView: View {
                 await summarizeIfNeeded(l)
             }
         }
-        .onChange(of: store.has(.summaries)) { _, hasSummaries in
-            // The account got Plus while the page was open.
-            if hasSummaries, let link { Task { await summarizeIfNeeded(link) } }
+        .onChange(of: store.access(to: .summaries)) { _, access in
+            // The account got Plus or allowed AI while the page was open.
+            if access == .allowed, let link { Task { await summarizeIfNeeded(link) } }
         }
         .onChange(of: annotation) { _, newValue in
             guard loadedAnnotation else { return }
@@ -99,27 +100,28 @@ struct LinkDetailView: View {
             }
         }
         .visitLink($visitURL)
+        .aiConsentSheet(isPresented: $isAIConsentOpen)
     }
 
     /// Asks for a missing summary once per visit, and never for an account
-    /// that doesn't include summaries.
+    /// that doesn't include summaries or hasn't allowed AI.
     private func summarizeIfNeeded(_ link: Link) async {
-        guard store.has(.summaries), !link.isSummarized, !requestedSummary else { return }
+        guard store.access(to: .summaries) == .allowed, !link.isSummarized, !requestedSummary else { return }
         requestedSummary = true
         isGeneratingSummary = true
         await store.summarize(linkId: linkId)
         isGeneratingSummary = false
-        // Refused for want of Plus: ask again once the account has it.
-        if store.refusedSummaries.contains(linkId) { requestedSummary = false }
+        // Refused for want of Plus or consent: ask again once that changes.
+        if store.link(id: linkId)?.isSummarized == false { requestedSummary = false }
     }
 
     // MARK: - Derived state
 
     /// A link that could have a summary but has none, on an account that
-    /// doesn't include them. `isSummarized` is also true for a link with too
-    /// little text to summarize, where Plus would not add one.
+    /// doesn't include them or hasn't allowed AI. `isSummarized` is also true
+    /// for a link with too little text to summarize, where neither would help.
     private func showsSummaryPrompt(_ link: Link) -> Bool {
-        !link.isSummarized && (!store.has(.summaries) || store.refusedSummaries.contains(link.id))
+        !link.isSummarized && (store.access(to: .summaries) != .allowed || store.refusedSummaries.contains(link.id))
     }
 
     private var isCompact: Bool { sizeClass != .regular }
@@ -199,7 +201,12 @@ struct LinkDetailView: View {
                     if (link.isSummarized && !link.summary.isEmpty) || isGeneratingSummary {
                         summaryCard(link)
                     } else if showsSummaryPrompt(link) {
-                        PlusPrompt(feature: .summaries)
+                        let access = store.access(to: .summaries)
+                        if access == .unanswered || access == .declined {
+                            AIConsentPrompt(feature: .summaries, access: access) { isAIConsentOpen = true }
+                        } else {
+                            PlusPrompt(feature: .summaries)
+                        }
                     }
 
                     articleSection(link)

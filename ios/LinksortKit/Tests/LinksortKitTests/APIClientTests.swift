@@ -246,4 +246,44 @@ final class APIClientTests: XCTestCase {
         let body = String(data: req.httpBody ?? Data(), encoding: .utf8) ?? ""
         XCTAssertTrue(body.contains("name=\"file\"; filename=\"p.csv\""))
     }
+
+    // MARK: - AI consent
+
+    func testSetAIConsentPutsTheAnswer() async throws {
+        let body = try Fixtures.data("user.json")
+        let sent = Locked<[String]>([])
+        MockURLProtocol.handler = { req in
+            sent.withValue { $0.append("\(req.httpMethod ?? "") \(req.url?.path ?? "")") }
+            return .init(status: 200, body: body)
+        }
+        _ = try await makeClient().setAIConsent(allowed: false)
+        XCTAssertEqual(sent.get(), ["PUT /api/users/ai-consent"])
+        let encoded = try JSONSerialization.jsonObject(with: APIClient.encoder.encode(AIConsentRequest(allowed: false))) as? [String: Bool]
+        XCTAssertEqual(encoded, ["allowed": false])
+    }
+
+    func testAIConsentDeclined403IsItsOwnError() async {
+        MockURLProtocol.handler = { _ in .init(status: 403, body: Data(#"{"code":"ai_consent_declined","message":"AI is turned off for this account."}"#.utf8)) }
+        let client = makeClient()
+        let calls = Locked(0)
+        client.setAIConsentDeclinedHandler { calls.withValue { $0 += 1 } }
+        do {
+            _ = try await client.createConversation()
+            XCTFail("expected error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .aiConsentDeclined)
+        }
+        do {
+            for try await _ in client.converse(conversationId: "c1", ConverseRequest(message: "hi")) {}
+            XCTFail("expected error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .aiConsentDeclined)
+        }
+        XCTAssertEqual(calls.get(), 2)
+
+        // Any other 403 is an ordinary error.
+        MockURLProtocol.handler = { _ in .init(status: 403, body: Data(#"{"message":"Forbidden"}"#.utf8)) }
+        do { _ = try await client.createConversation() } catch { XCTAssertEqual((error as? APIError)?.status, 403) }
+        XCTAssertEqual(calls.get(), 2)
+    }
 }
