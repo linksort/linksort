@@ -5,15 +5,14 @@ import LinksortKit
 extension APIError {
     /// Web: `mutation.error?.message || mutation.error?.email`
     var emailFieldError: String? {
-        guard formError == nil, case let .server(_, fields) = self else { return nil }
-        return fields["message"] ?? fields["email"]
+        if case let .server(_, fields) = self { return fields["message"] ?? fields["email"] }
+        return message
     }
 
     /// An error that isn't about what was typed: no connection, or a server
     /// that failed. It shows above the submit button, not under a field.
     var formError: String? {
-        if case let .server(status, _) = self, status < 500 { return nil }
-        return message
+        nil
     }
 }
 
@@ -52,11 +51,9 @@ struct SignInView: View {
                 .padding(.bottom, 16)
             Button("I forgot my password.") { screen = .forgotPassword }
                 .buttonStyle(.ls(.ghost, fullWidth: true))
-                .disabled(isBusy)
                 .padding(.bottom, 8)
             Button("Don't have an account? Sign up.") { screen = .signUp }
                 .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
-                .disabled(isBusy)
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 8)
             Button {
@@ -65,7 +62,7 @@ struct SignInView: View {
                 if isWebSignInRunning { ProgressView() } else { Text("Sign in with linksort.com").foregroundStyle(Theme.Colors.gray600) }
             }
             .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
-            .disabled(isBusy)
+            .disabled(isWebSignInRunning)
         }
     }
 
@@ -162,7 +159,6 @@ struct SignUpView: View {
                 .padding(.bottom, 16)
             Button("Already have an account? Sign in.") { screen = .signIn }
                 .buttonStyle(.ls(.ghost, size: .sm, fullWidth: true))
-                .disabled(isBusy)
                 .multilineTextAlignment(.center)
         }
     }
@@ -233,7 +229,6 @@ struct ForgotPasswordView: View {
                 .padding(.bottom, 16)
             Button("Go back to sign in") { screen = .signIn }
                 .buttonStyle(.ls(.ghost, fullWidth: true))
-                .disabled(isBusy)
         }
     }
 

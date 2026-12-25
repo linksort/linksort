@@ -46,19 +46,14 @@ struct ChatView: View {
             // the keyboard. The message box gets its height first, and the
             // card scrolls in what is left.
             if needsConsent || chat.isPlusPromptShown {
-                ViewThatFits(in: .vertical) {
-                    prompt
-                    ScrollView { prompt }
-                }
+                prompt
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
-                .layoutPriority(1)
             }
 
             MessageInputView {
                 if needsConsent { isAIConsentOpen = true } else { chat.sendDraft(pageContext: app.currentPageContext()) }
             }
-            .layoutPriority(2)
         }
         .background(Color.white)
         .aiConsentSheet(isPresented: $isAIConsentOpen)
