@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -169,6 +170,53 @@ func (c *Client) Subscriptions(ctx context.Context, transactionID string) ([]Sub
 	}
 
 	return subs, nil
+}
+
+// Transactions returns the purchase and the renewals of a subscription, latest
+// first. This is Apple's "Get Transaction History", which is about everything
+// that the customer bought.
+func (c *Client) Transactions(ctx context.Context, originalTransactionID string) ([]*Transaction, error) {
+	if err := checkTransactionID(originalTransactionID); err != nil {
+		return nil, err
+	}
+
+	byID := map[string]*Transaction{}
+	params := url.Values{"productType": {"AUTO_RENEWABLE"}}
+	for {
+		var res struct {
+			appIdentity
+			SignedTransactions []string `json:"signedTransactions"`
+			HasMore            bool     `json:"hasMore"`
+			Revision           string   `json:"revision"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/inApps/v2/history/"+originalTransactionID, params, nil, &res); err != nil {
+			return nil, err
+		}
+		if err := c.verifier.checkApp(res.appIdentity, false); err != nil {
+			return nil, err
+		}
+		for _, signed := range res.SignedTransactions {
+			t, _, err := c.verifier.pair(signed, "", c.cfg.Environment)
+			if err != nil {
+				return nil, err
+			}
+			// One that changes while we read comes again, on a later page.
+			if t != nil && t.OriginalTransactionID == originalTransactionID {
+				byID[t.TransactionID] = t
+			}
+		}
+		if !res.HasMore {
+			break
+		}
+		if res.Revision == "" || res.Revision == params.Get("revision") {
+			return nil, errors.New("appstore: there are more transactions but no next page")
+		}
+		params.Set("revision", res.Revision)
+	}
+
+	return slices.SortedFunc(maps.Values(byID), func(a, b *Transaction) int {
+		return b.PurchaseDate.Compare(a.PurchaseDate.Time)
+	}), nil
 }
 
 // SetAppAccountToken replaces the UUID that ties a purchase to an account. It

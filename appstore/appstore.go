@@ -83,7 +83,9 @@ type Transaction struct {
 	// AppAccountToken is the UUID the app attached to the purchase, if any.
 	AppAccountToken string `json:"appAccountToken,omitempty"`
 	// OwnershipType is PURCHASED or FAMILY_SHARED.
-	OwnershipType        string `json:"inAppOwnershipType,omitempty"`
+	OwnershipType string `json:"inAppOwnershipType,omitempty"`
+	// Reason is PURCHASE, or RENEWAL if the App Store renewed a subscription.
+	Reason               string `json:"transactionReason,omitempty"`
 	IsUpgraded           bool   `json:"isUpgraded,omitempty"`
 	PurchaseDate         Time   `json:"purchaseDate,omitzero"`
 	OriginalPurchaseDate Time   `json:"originalPurchaseDate,omitzero"`

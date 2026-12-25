@@ -2,6 +2,7 @@ package appstore_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -283,4 +284,71 @@ func TestNewClientRefuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClientTransactions(t *testing.T) {
+	store := appstoretest.New(t)
+	client := newClient(t, store, appstore.Production)
+	const total = 25
+	for i := range total {
+		sub := appstoretest.NewSubscription(appstore.Production, "1000")
+		sub.Transaction.TransactionID = fmt.Sprint(2000 + i)
+		sub.Transaction.PurchaseDate.Time = sub.Transaction.PurchaseDate.AddDate(i-total, 0, 0)
+		store.SetSubscription(sub)
+	}
+
+	got, err := client.Transactions(t.Context(), "1000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != total {
+		t.Fatalf("got %d transactions, want %d", len(got), total)
+	}
+	for i, tx := range got {
+		if want := fmt.Sprint(2000 + total - 1 - i); tx.TransactionID != want {
+			t.Errorf("transaction %d = %s, want %s", i, tx.TransactionID, want)
+		}
+	}
+
+	if _, err := client.Transactions(t.Context(), "../1"); err == nil {
+		t.Error("a bad ID was accepted")
+	}
+
+	respond := func(more bool, revision string, txs ...*appstore.Transaction) {
+		signed := []string{}
+		for _, tx := range txs {
+			signed = append(signed, store.Chain.Sign(tx))
+		}
+		store.FailWith(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"bundleId": appstoretest.BundleID, "appAppleId": appstoretest.AppAppleID, "environment": "Production",
+				"signedTransactions": signed, "hasMore": more && r.URL.Query().Get("revision") != "last", "revision": revision,
+			})
+		})
+	}
+	mine, other := *got[0], *got[0]
+	other.OriginalTransactionID, other.TransactionID = "3000", "3000"
+
+	// The same one twice, and one of another subscription.
+	respond(true, "last", &mine, &other)
+	if got, err := client.Transactions(t.Context(), "1000"); err != nil || len(got) != 1 {
+		t.Errorf("got %d transactions and %v, want 1", len(got), err)
+	}
+	respond(true, "", &mine)
+	if _, err := client.Transactions(t.Context(), "1000"); err == nil {
+		t.Error("hasMore without a next page was accepted")
+	}
+	respond(true, "same", &mine)
+	if _, err := client.Transactions(t.Context(), "1000"); err == nil {
+		t.Error("a page that leads to itself was accepted")
+	}
+	store.FailWith(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"bundleId":"com.example.other","environment":"Production"}`)
+	})
+	_, err = client.Transactions(t.Context(), "1000")
+	checkErr(t, err, appstore.ErrWrongApp, "")
+	mine.Environment = appstore.Sandbox
+	respond(false, "", &mine)
+	_, err = client.Transactions(t.Context(), "1000")
+	checkErr(t, err, appstore.ErrWrongEnvironment, "")
 }
