@@ -579,6 +579,16 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
     }
 
+    /// Each test is a new app in the same process.
+    func testListeningEndsWithTheApp() async {
+        var app: AppState? = await launch()
+        XCTAssertFalse(appStore.updatesEnded.get())
+        weak var purchases = app?.purchases
+        app = nil
+        await eventually("the app is gone") { purchases == nil }
+        await eventually("nobody listens") { self.appStore.updatesEnded.get() }
+    }
+
     // MARK: - Old transactions
 
     /// StoreKit reports an expired one while the user can't be loaded. That is

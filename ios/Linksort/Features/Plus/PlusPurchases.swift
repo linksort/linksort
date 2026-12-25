@@ -108,6 +108,9 @@ final class PlusPurchases {
         self.accountTokens = accountTokens
     }
 
+    /// Otherwise it would read StoreKit's updates forever, for nobody.
+    deinit { listener?.cancel() }
+
     var isBusy: Bool { phase == .buying || phase == .restoring || phase == .confirming }
     /// Paid for, and the account doesn't show it yet.
     var isUnconfirmed: Bool { !accepted.isEmpty || unconfirmed.values.contains(true) }

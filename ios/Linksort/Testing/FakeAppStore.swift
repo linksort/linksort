@@ -1,4 +1,5 @@
 import Foundation
+import LinksortKit
 
 /// Stands in for StoreKit in the UI tests (`-UITestMock`) and the unit tests.
 /// Like StoreKit, it keeps a transaction until it is finished.
@@ -25,6 +26,8 @@ final class FakeAppStore: AppStoreClient {
 
     let updates: AsyncStream<StoreTransaction>
     private let sendUpdate: AsyncStream<StoreTransaction>.Continuation
+    /// Nobody reads `updates` anymore.
+    let updatesEnded = Locked(false)
     private var lastID: UInt64 = 0
 
     init(products: [PlusProduct] = [], answer: Answer = .buys) {
@@ -33,6 +36,7 @@ final class FakeAppStore: AppStoreClient {
         let (stream, continuation) = AsyncStream<StoreTransaction>.makeStream()
         updates = stream
         sendUpdate = continuation
+        continuation.onTermination = { [updatesEnded] _ in updatesEnded.set(true) }
     }
 
     /// With `-MockAppStore`, a subscription for $10.00 a year.
