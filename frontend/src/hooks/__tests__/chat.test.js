@@ -5,6 +5,7 @@ import MessageInput from '../../components/MessageInput';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import {
   useChat,
+  useChatContext,
   useConverse,
   ChatProvider,
   __resetLinkReviewAttempt,
@@ -615,5 +616,130 @@ describe('AI consent gating in chat hooks', () => {
 
     expect(result.current.aiConsentDeclined).toBe(false);
     expect(result.current.canUseAssistant).toBe(true);
+  });
+});
+
+describe('automatic link review when the chat comes on screen', () => {
+  const originalMatchMedia = window.matchMedia;
+  const conversation = { id: 'review-1', kind: 'link_review', messages: [] };
+  let reviewResponse;
+
+  function setup({ isDesktop, user = {} }) {
+    window.matchMedia = jest.fn().mockReturnValue({
+      matches: isDesktop,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    });
+    const fullUser = {
+      id: 'user-1',
+      plan: 'plus',
+      features: { assistant: true, autoTags: true, summaries: true },
+      ...user,
+    };
+    window.__SERVER_DATA__ = { user: fullUser };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData('user', fullUser);
+    return renderHook(() => useChatContext(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          <ChatProvider>{children}</ChatProvider>
+        </QueryClientProvider>
+      ),
+    });
+  }
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  const reviewRequests = () =>
+    apiFetch.mock.calls.filter(([url]) => url === '/api/conversations/review');
+  const reviewTurns = () =>
+    global.fetch.mock.calls.filter(
+      ([url, options]) =>
+        url === '/api/conversations/review-1/converse' &&
+        JSON.parse(options.body).trigger === 'link_review'
+    );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+    __resetLinkReviewAttempt();
+    reviewResponse = { conversation };
+    apiFetch.mockImplementation(async (url) => {
+      if (url === '/api/conversations/review') return reviewResponse;
+      if (url === '/api/conversations') {
+        return { conversations: [{ id: 'old-1', messages: [] }] };
+      }
+      return { conversation: { id: 'old-1', messages: [] } };
+    });
+    global.fetch.mockResolvedValue({
+      ok: true,
+      body: { getReader: () => ({ read: async () => ({ done: true }) }) },
+    });
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    window.localStorage.clear();
+    window.__SERVER_DATA__ = {};
+    __resetLinkReviewAttempt();
+  });
+
+  it('starts the review when the drawer opens on a small screen, not before', async () => {
+    const { result } = setup({ isDesktop: false });
+    await settle();
+    expect(reviewRequests()).toHaveLength(0);
+
+    act(() => result.current.openChatDrawer());
+    await settle();
+
+    expect(reviewRequests()).toHaveLength(1);
+    expect(reviewTurns()).toHaveLength(1);
+    expect(result.current.activeConversationId).toBe('review-1');
+  });
+
+  it('asks only once per page load when the drawer is reopened', async () => {
+    reviewResponse = {}; // 204: nothing to review
+    const { result } = setup({ isDesktop: false });
+    act(() => result.current.openChatDrawer());
+    await settle();
+    act(() => result.current.closeChatDrawer());
+    await settle();
+    act(() => result.current.openChatDrawer());
+    await settle();
+
+    expect(reviewRequests()).toHaveLength(1);
+    expect(reviewTurns()).toHaveLength(0);
+  });
+
+  it('starts the review on load when the desktop column is visible', async () => {
+    setup({ isDesktop: true });
+    await settle();
+    expect(reviewRequests()).toHaveLength(1);
+    expect(reviewTurns()).toHaveLength(1);
+  });
+
+  it('starts the review when the hidden desktop column is turned on', async () => {
+    window.localStorage.setItem('isChatVisible', 'false');
+    const { result } = setup({ isDesktop: true });
+    await settle();
+    expect(reviewRequests()).toHaveLength(0);
+
+    act(() => result.current.toggleChatVisible());
+    await settle();
+    expect(reviewRequests()).toHaveLength(1);
+  });
+
+  it.each([
+    ['the plan has no assistant', { features: { assistant: false } }],
+    ['AI is declined', { aiConsent: { allowed: false } }],
+  ])('asks for nothing when the drawer opens and %s', async (_, user) => {
+    const { result } = setup({ isDesktop: false, user });
+    act(() => result.current.openChatDrawer());
+    await settle();
+    expect(reviewRequests()).toHaveLength(0);
   });
 });
