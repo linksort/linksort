@@ -93,6 +93,12 @@ launch the app with `-UITestMock`, which swaps the network layer for an
 in-process fake server (`Linksort/Testing/MockServer.swift`) and an in-memory
 keychain, so they need no network or credentials.
 
+CI turns password AutoFill off in its simulator, because the offer to save a
+password can cover what a test taps next. That also hides problems with typing a
+password while AutoFill is on, so after a change to the sign-up form, run
+`testSignUpSignsInAndShowsTheTour` and `testSignUpShowsServerErrorsUnderTheFields`
+locally with AutoFill on (Settings > General > AutoFill & Passwords).
+
 The share-sheet end-to-end test is opt-in (see *Testing the Share Extension*). The
 UI tests also drive the article web view (long-press to select, the selection
 pill, the mark popover, the Notebook sheet), so WebKit needs a moment on a cold

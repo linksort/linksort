@@ -162,7 +162,9 @@ struct SignUpView: View {
         }
         .padding(.bottom, 24)
         FormField(label: "Password", isRequired: true, error: error?.field("password"), helper: "Your password must be at least six characters long.") {
-            LSTextField(placeholder: "", text: $password, isSecure: true, isInvalid: error?.field("password") != nil, contentType: .newPassword, autocapitalization: .never, submitLabel: .go, onSubmit: submit, focus: $isPasswordFocused)
+            // Not `.newPassword`: without iCloud Keychain, iOS tries to suggest
+            // a strong password, fails, and drops what is typed.
+            LSTextField(placeholder: "", text: $password, isSecure: true, isInvalid: error?.field("password") != nil, contentType: .password, autocapitalization: .never, submitLabel: .go, onSubmit: submit, focus: $isPasswordFocused)
                 .accessibilityIdentifier("signup-password")
         }
         .padding(.bottom, 24)
