@@ -51,12 +51,13 @@ final class PlusPurchases {
     private(set) var offer: PlusProduct?
     private(set) var phase: Phase = .idle
     private var check: OfferCheck = .notAsked
-    /// Not yet confirmed by the server.
-    private var unconfirmed: Set<UInt64> = []
-    /// Those that are current, plus current ones accepted since the user was
-    /// loaded. StoreKit also reports old transactions, which must be handed
-    /// over but aren't a payment that somebody is waiting for.
-    private var payments: Set<UInt64> = []
+    /// Not yet confirmed by the server, and whether each is current. StoreKit
+    /// also reports old transactions, which must be handed over but aren't a
+    /// payment that somebody is waiting for.
+    private var unconfirmed: [UInt64: Bool] = [:]
+    /// Current ones accepted since the user was loaded. If the server refuses
+    /// one when it is sent again, it has still been accepted.
+    private var accepted: Set<UInt64> = []
     /// Refused by the server. Not sent again by themselves in this session.
     private var refused: Set<UInt64> = []
     /// Ask to Buy, on the open paywall. Said there once: StoreKit never reports
@@ -102,7 +103,7 @@ final class PlusPurchases {
 
     var isBusy: Bool { phase == .buying || phase == .restoring || phase == .confirming }
     /// Paid for, and the account doesn't show it yet.
-    var isUnconfirmed: Bool { needsRefresh ? !payments.isEmpty : !payments.isDisjoint(with: unconfirmed) }
+    var isUnconfirmed: Bool { !accepted.isEmpty || unconfirmed.values.contains(true) }
     private var needsRetry: Bool { !unconfirmed.isEmpty || needsRefresh }
     /// The server hasn't said yet whether this account has a plan by now.
     var isCheckingPlan: Bool { check == .notAsked || check == .asking }
@@ -143,8 +144,8 @@ final class PlusPurchases {
         offer = nil
         phase = .idle
         check = .notAsked
-        unconfirmed = []
-        payments = []
+        unconfirmed = [:]
+        accepted = []
         refused = []
         isRequestSent = false
         mayBeApproved = false
@@ -305,7 +306,7 @@ final class PlusPurchases {
         if !needsRefresh {
             // Only a transaction that StoreKit still holds for this account is
             // tried again by itself.
-            for transaction in found { unconfirmed.remove(transaction.id) }
+            for transaction in found { unconfirmed[transaction.id] = nil }
             await deliverUnfinished()
         }
         guard session == self.session, !isUnconfirmed, !hasPlus else { return .idle }
@@ -347,11 +348,10 @@ final class PlusPurchases {
     private func deliverUnfinished() async {
         guard let ownToken else { return }
         let session = self.session
-        let known = unconfirmed
+        let known = Set(unconfirmed.keys)
         let own = await appStore.unfinishedTransactions().filter { $0.accountToken == ownToken }
         guard session == self.session else { return }
-        unconfirmed.subtract(known.subtracting(own.map(\.id)))
-        if !needsRefresh { payments.formIntersection(unconfirmed) }
+        for id in known.subtracting(own.map(\.id)) { unconfirmed[id] = nil }
         await handle(own)
     }
 
@@ -401,9 +401,9 @@ final class PlusPurchases {
             try await api.sendAppStoreTransaction(transaction.signed)
             await transaction.finish()
             guard session == self.session else { return .abandoned }
-            unconfirmed.remove(transaction.id)
+            unconfirmed[transaction.id] = nil
             refused.remove(transaction.id)
-            note(transaction)
+            if transaction.isCurrent { accepted.insert(transaction.id) } else { accepted.remove(transaction.id) }
             needsRefresh = true
             acceptedCount += 1
             // Unless it was said while this one was on its way.
@@ -414,30 +414,24 @@ final class PlusPurchases {
             let error = error as? APIError
             switch error?.status {
             case 400, 409:
-                unconfirmed.remove(transaction.id)
-                payments.remove(transaction.id)
+                unconfirmed[transaction.id] = nil
                 refused.insert(transaction.id)
                 return .refused(error?.status == 409 ? error?.message ?? Self.unverifiedMessage : Self.unverifiedMessage)
             case 401:
                 return .abandoned
             default:
-                unconfirmed.insert(transaction.id)
-                note(transaction)
+                unconfirmed[transaction.id] = transaction.isCurrent
                 return .unconfirmed
             }
         }
     }
 
-    private func note(_ transaction: StoreTransaction) {
-        if transaction.isCurrent { payments.insert(transaction.id) } else { payments.remove(transaction.id) }
-    }
-
     private func refreshUser() async {
         let session = self.session
-        let accepted = acceptedCount
-        guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh, accepted == acceptedCount else { return }
+        let count = acceptedCount
+        guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh, count == acceptedCount else { return }
         needsRefresh = false
-        payments.formIntersection(unconfirmed)
+        accepted = []
         if announcesPlus, hasPlus {
             announcements += 1
             toasts.success("You have Linksort Plus")

@@ -599,6 +599,20 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.toasts.toasts.filter { $0.title == "You have Linksort Plus" }.count, 1)
     }
 
+    /// Never accepted, so once it is refused nothing is left to confirm.
+    func testARefusalEndsTheWaitForAPaymentThatWasNeverAccepted() async {
+        BillingServer.set { $0.transactionStatus = 500 }
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertTrue(app.purchases.isUnconfirmed)
+
+        BillingServer.set { $0.transactionStatus = 409 }
+        await app.refreshOnForeground()
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.purchases.phase, .failed("Refused."))
+        XCTAssertEqual(appStore.finished, [])
+    }
+
     /// Refused, and then changed: the server is asked once more.
     func testARefusedTransactionIsSentAgainWhenItChanges() async {
         BillingServer.set { $0.transactionStatus = 409 }
