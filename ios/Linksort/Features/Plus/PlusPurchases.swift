@@ -60,6 +60,11 @@ final class PlusPurchases {
     private var accepted: Set<UInt64> = []
     /// Refused by the server. Not sent again by themselves in this session.
     private var refused: Set<UInt64> = []
+    /// Current ones bought for this account that the server refused and never
+    /// accepted. Apple bills for them all the same.
+    @ObservationIgnored private var refusedPayments: Set<UInt64> = []
+    /// Every one accepted in this session.
+    @ObservationIgnored private var everAccepted: Set<UInt64> = []
     /// Ask to Buy, on the open paywall. Said there once: StoreKit never reports
     /// that a request was declined, so it must not look like a lasting state.
     /// Meanwhile nothing can be bought, since each tap would send another
@@ -114,10 +119,10 @@ final class PlusPurchases {
     enum DeletionWarning: Equatable { case billing, openRequest }
 
     /// What Apple may bill for after the account is gone. A payment the server
-    /// doesn't know about yet counts too. A request from an earlier launch isn't
-    /// known here.
+    /// doesn't know about yet, or has refused, counts too. A request from an
+    /// earlier launch isn't known here.
     var deletionWarning: DeletionWarning? {
-        if isUnconfirmed || store.user?.billing?.appStore?.willBeBilledAgain == true { return .billing }
+        if isUnconfirmed || !refusedPayments.isEmpty || store.user?.billing?.appStore?.willBeBilledAgain == true { return .billing }
         return mayBeApproved ? .openRequest : nil
     }
 
@@ -159,6 +164,8 @@ final class PlusPurchases {
         unconfirmed = [:]
         accepted = []
         refused = []
+        refusedPayments = []
+        everAccepted = []
         isRequestSent = false
         mayBeApproved = false
         needsRefresh = false
@@ -413,6 +420,8 @@ final class PlusPurchases {
             guard session == self.session else { return .abandoned }
             unconfirmed[transaction.id] = nil
             refused.remove(transaction.id)
+            refusedPayments.remove(transaction.id)
+            everAccepted.insert(transaction.id)
             if transaction.isCurrent {
                 accepted.insert(transaction.id)
                 mayBeApproved = false
@@ -431,6 +440,11 @@ final class PlusPurchases {
             case 400, 409:
                 unconfirmed[transaction.id] = nil
                 refused.insert(transaction.id)
+                if transaction.isCurrent, let ownToken, transaction.accountToken == ownToken, !everAccepted.contains(transaction.id) {
+                    refusedPayments.insert(transaction.id)
+                } else {
+                    refusedPayments.remove(transaction.id)
+                }
                 return .refused(error?.status == 409 ? error?.message ?? Self.unverifiedMessage : Self.unverifiedMessage)
             case 401:
                 return .abandoned

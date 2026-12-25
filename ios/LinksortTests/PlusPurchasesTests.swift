@@ -245,6 +245,55 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.purchases.deletionWarning, .openRequest)
     }
 
+    /// Apple has charged for it and will again, whatever the server says.
+    func testDeletingTheAccountWarnsOfARefusedPurchase() async {
+        BillingServer.set { $0.transactionStatus = 409 }
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        XCTAssertFalse(app.purchases.isUnconfirmed)
+        XCTAssertEqual(app.purchases.deletionWarning, .billing)
+        // The message goes away with the next attempt; the warning stays.
+        appStore.answer = .cancels
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(app.purchases.deletionWarning, .billing)
+
+        // Accepted after all, and cancelled with Apple.
+        BillingServer.set {
+            $0.transactionStatus = 204
+            $0.acceptingGivesPlus = false
+            $0.hasPlus = true
+            $0.billing["appStore"] = ["status": "active", "autoRenew": false]
+        }
+        appStore.reportAgain(1, for: BillingServer.tokenA)
+        await eventually("it is accepted") { self.appStore.finished == [1] }
+        await eventually("nothing is left to warn of") { app.purchases.deletionWarning == nil }
+    }
+
+    /// Somebody else's subscription, or an old one, isn't billed to this account.
+    func testDeletingTheAccountDoesNotWarnOfOtherRefusals() async {
+        for (token, isCurrent) in [(BillingServer.tokenB, true), (BillingServer.tokenA, false)] {
+            BillingServer.reset()
+            BillingServer.set { $0.transactionStatus = 409 }
+            appStore = FakeAppStore(products: [product])
+            appStore.entitlements = [appStore.makeTransaction(for: token, isCurrent: isCurrent)]
+            let app = await launchWithOffer()
+            await app.purchases.restore()
+            XCTAssertEqual(BillingServer.sent, ["signed-1"])
+            XCTAssertEqual(app.purchases.phase, .failed("Refused."))
+            XCTAssertNil(app.purchases.deletionWarning)
+        }
+    }
+
+    /// Reported twice and refused the second time: the server has it.
+    func testDeletingTheAccountDoesNotWarnOfASecondRefusal() async {
+        let app = await buyReportedEarly(secondStatus: 409)
+        BillingServer.set { $0.billing["appStore"] = ["status": "active", "autoRenew": false] }
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertNil(app.purchases.deletionWarning)
+    }
+
     /// Approved and paid for, but refused by the server: that must be said even
     /// though the note is gone.
     func testARefusalAfterTheApprovalIsStillSaid() async {
