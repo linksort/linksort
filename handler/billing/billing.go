@@ -1,5 +1,5 @@
 // Package billing serves the billing endpoints: checkout, the customer
-// portal and the payment provider's webhook.
+// portal, the payment provider's webhook and App Store purchases.
 package billing
 
 import (
@@ -24,6 +24,9 @@ type Config struct {
 		Checkout(context.Context, *model.User) (string, error)
 		Portal(context.Context, *model.User) (string, error)
 		HandleWebhook(ctx context.Context, payload []byte, signature string) error
+		AppStoreStart(context.Context, *model.User) (productID, token string, err error)
+		AppStoreTransaction(ctx context.Context, u *model.User, signed string) error
+		HandleAppStoreNotification(ctx context.Context, signed string) error
 	}
 	AuthController interface {
 		WithCookie(context.Context, string) (*model.User, error)
@@ -47,6 +50,7 @@ func Handler(c *Config) *mux.Router {
 	// carries no session or CSRF token and is authenticated by its
 	// signature alone.
 	r.HandleFunc("/api/billing/webhook", cc.Webhook).Methods("POST")
+	r.HandleFunc("/api/billing/apple/notifications", cc.AppStoreNotification).Methods("POST")
 
 	if c.FakeHandler != nil {
 		r.PathPrefix("/api/billing/fake/").Handler(c.FakeHandler).Methods("GET")
@@ -56,6 +60,8 @@ func Handler(c *Config) *mux.Router {
 	s.Use(middleware.WithUser(c.AuthController, c.CSRF))
 	s.HandleFunc("/api/billing/checkout", cc.Checkout).Methods("POST")
 	s.HandleFunc("/api/billing/portal", cc.Portal).Methods("POST")
+	s.HandleFunc("/api/billing/apple/start", cc.AppStoreStart).Methods("POST")
+	s.HandleFunc("/api/billing/apple/transactions", cc.AppStoreTransaction).Methods("POST")
 
 	return r
 }

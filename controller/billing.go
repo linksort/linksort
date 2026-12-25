@@ -39,6 +39,8 @@ type Billing struct {
 	// AppURL is the scheme and host that Stripe redirects back to, e.g.
 	// https://linksort.com. Empty means relative URLs (fake provider).
 	AppURL string
+	// AppStore is nil unless App Store purchases are on, which takes a Provider.
+	AppStore *AppStore
 }
 
 func (b *Billing) enabled() bool {
@@ -52,15 +54,17 @@ func errBillingOff(op errors.Op) error {
 
 // Checkout starts a hosted checkout for the paid plan and returns its URL.
 func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
-	op := errors.Opf("controller.Billing.Checkout(%q)", u.ID)
+	op := errors.Op("controller.Billing.Checkout")
 
 	if !b.enabled() {
 		return "", errBillingOff(op)
 	}
 
-	if status, _ := b.Entitlements.Status(u); status == model.BillingStatusGrandfathered {
-		return "", errors.E(op, errors.Str("grandfathered"), http.StatusConflict,
-			errors.M{"message": "Your account already includes " + billing.PlusDisplayName + " at no charge."})
+	if err := b.refuseGrandfathered(u); err != nil {
+		return "", errors.E(op, err)
+	}
+	if err := b.refuseAppStorePlus(ctx, u); err != nil {
+		return "", errors.E(op, err)
 	}
 
 	url, err := b.checkout(ctx, u)
@@ -75,7 +79,32 @@ func (b *Billing) Checkout(ctx context.Context, u *model.User) (string, error) {
 		return "", errors.E(op, err)
 	}
 
+	if b.appStoreEnabled() {
+		// She may have bought in the App Store while we made this page. Either
+		// we see that here, or that request sees the page and expires it.
+		fresh, err := b.Store.GetUserByBillingCustomerID(ctx, u.BillingState.CustomerID)
+		if err != nil {
+			return "", errors.E(op, err)
+		}
+		if b.Entitlements.AppStoreActive(fresh.AppStore) {
+			if err := b.Provider.ExpireCheckouts(ctx, u.BillingState.CustomerID); err != nil {
+				return "", errors.E(op, err)
+			}
+
+			return "", errors.E(op, errAppStorePlus)
+		}
+	}
+
 	return url, nil
+}
+
+func (b *Billing) refuseGrandfathered(u *model.User) error {
+	if status, _ := b.Entitlements.Status(u); status != model.BillingStatusGrandfathered {
+		return nil
+	}
+
+	return errors.E("controller.Billing.refuseGrandfathered", errors.Str("grandfathered"), http.StatusConflict,
+		errors.M{"message": "Your account already includes " + billing.PlusDisplayName + " at no charge."})
 }
 
 func (b *Billing) checkout(ctx context.Context, u *model.User) (string, error) {
@@ -399,6 +428,14 @@ func (b *Billing) SyncCustomer(ctx context.Context, customerID string) error {
 
 	if err := b.Store.UpdateUserBilling(ctx, customerID, state); err != nil {
 		return errors.E(op, err)
+	}
+
+	if b.appStoreEnabled() && billing.IsOngoing(state.Status) {
+		u, err := b.Store.GetUserByBillingCustomerID(ctx, customerID)
+		if err != nil {
+			return errors.E(op, err)
+		}
+		b.warnBothStores(ctx, u)
 	}
 
 	return nil
