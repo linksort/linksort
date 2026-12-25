@@ -42,19 +42,23 @@ struct ChatView: View {
 
             MessageListView()
 
-            if needsConsent {
-                AIConsentPrompt(feature: .assistant, access: chat.access) { isAIConsentOpen = true }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-            } else if chat.isPlusPromptShown {
-                PlusPrompt(feature: .assistant)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
+            // At large text sizes the card can be taller than the space above
+            // the keyboard. The message box gets its height first, and the
+            // card scrolls in what is left.
+            if needsConsent || chat.isPlusPromptShown {
+                ViewThatFits(in: .vertical) {
+                    prompt
+                    ScrollView { prompt }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .layoutPriority(1)
             }
 
             MessageInputView {
                 if needsConsent { isAIConsentOpen = true } else { chat.sendDraft(pageContext: app.currentPageContext()) }
             }
+            .layoutPriority(2)
         }
         .background(Color.white)
         .aiConsentSheet(isPresented: $isAIConsentOpen)
@@ -73,6 +77,14 @@ struct ChatView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat")
+    }
+
+    @ViewBuilder private var prompt: some View {
+        if needsConsent {
+            AIConsentPrompt(feature: .assistant, access: chat.access) { isAIConsentOpen = true }
+        } else {
+            PlusPrompt(feature: .assistant)
+        }
     }
 
     /// `ChatProvider`'s one-shot effect: only runs while the pane is visible.

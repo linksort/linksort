@@ -109,7 +109,7 @@ struct AIConsentPrompt: View {
             text: access == .declined ? feature.declinedDescription : "\(feature.unansweredDescription) First, see what is sent and to whom."
         ) {
             Button(access == .declined ? "Turn on AI" : "Review and choose", action: review)
-                .buttonStyle(.ls(.solid, size: .sm))
+                .buttonStyle(.ls(.solid, size: .sm, wraps: true))
                 .accessibilityIdentifier("ai-consent-review")
         }
         .accessibilityIdentifier("ai-consent-prompt")

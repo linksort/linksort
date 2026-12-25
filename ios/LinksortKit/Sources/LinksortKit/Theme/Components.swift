@@ -64,13 +64,16 @@ public struct LSButtonStyle: ButtonStyle {
     public var isIcon = false
     public var fullWidth = false
     public var cornerRadius: CGFloat = Theme.Radius.lg
+    /// Lets a long label take more lines at large text sizes.
+    public var wraps = false
 
-    public init(variant: LSButtonVariant = .solid, size: LSButtonSize = .md, isIcon: Bool = false, fullWidth: Bool = false, cornerRadius: CGFloat = Theme.Radius.lg) {
+    public init(variant: LSButtonVariant = .solid, size: LSButtonSize = .md, isIcon: Bool = false, fullWidth: Bool = false, cornerRadius: CGFloat = Theme.Radius.lg, wraps: Bool = false) {
         self.variant = variant
         self.size = size
         self.isIcon = isIcon
         self.fullWidth = fullWidth
         self.cornerRadius = cornerRadius
+        self.wraps = wraps
     }
 
     @Environment(\.isEnabled) private var isEnabled
@@ -80,7 +83,8 @@ public struct LSButtonStyle: ButtonStyle {
         configuration.label
             .font(size.font)
             .foregroundStyle(foreground)
-            .frame(height: size.height)
+            .padding(.vertical, wraps ? 4 : 0)
+            .frame(minHeight: size.height, maxHeight: wraps ? nil : size.height)
             .frame(minWidth: isIcon ? size.height : nil, maxWidth: fullWidth ? .infinity : nil)
             .padding(.horizontal, isIcon ? 0 : size.horizontalPadding)
             .background(background(pressed: pressed))
@@ -133,8 +137,8 @@ public struct LSButtonStyle: ButtonStyle {
 }
 
 public extension ButtonStyle where Self == LSButtonStyle {
-    static func ls(_ variant: LSButtonVariant = .solid, size: LSButtonSize = .md, icon: Bool = false, fullWidth: Bool = false, radius: CGFloat = Theme.Radius.lg) -> LSButtonStyle {
-        LSButtonStyle(variant: variant, size: size, isIcon: icon, fullWidth: fullWidth, cornerRadius: radius)
+    static func ls(_ variant: LSButtonVariant = .solid, size: LSButtonSize = .md, icon: Bool = false, fullWidth: Bool = false, radius: CGFloat = Theme.Radius.lg, wraps: Bool = false) -> LSButtonStyle {
+        LSButtonStyle(variant: variant, size: size, isIcon: icon, fullWidth: fullWidth, cornerRadius: radius, wraps: wraps)
     }
 }
 
