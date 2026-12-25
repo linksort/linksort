@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,7 +128,7 @@ func (b *Billing) AppStoreTransaction(ctx context.Context, u *model.User, signed
 
 	// Apple's copy has the current token.
 	t = r.sub.Transaction
-	owner, err := b.appStoreOwner(ctx, t)
+	owner, from, err := b.appStoreBuyer(ctx, r)
 	if err != nil {
 		return errors.E(op, err)
 	}
@@ -141,7 +142,7 @@ func (b *Billing) AppStoreTransaction(ctx context.Context, u *model.User, signed
 	if err != nil {
 		return errors.E(op, err)
 	}
-	if err := b.saveAppStore(ctx, u, r); err != nil {
+	if err := b.saveAppStore(ctx, u, from, r); err != nil {
 		return errors.E(op, err)
 	}
 
@@ -149,8 +150,9 @@ func (b *Billing) AppStoreTransaction(ctx context.Context, u *model.User, signed
 	if err := b.settleStores(ctx, u); err != nil {
 		log.AlarmWithContext(ctx, errors.E(op, err))
 	}
+	// Not once it has ended: someone may be buying it again, with her own token.
 	if client := b.AppStore.Clients[t.Environment]; client != nil && !strings.EqualFold(t.AppAccountToken, token) &&
-		u.AppStore != nil && u.AppStore.OriginalTransactionID == t.OriginalTransactionID {
+		b.Entitlements.AppStoreActive(u.AppStore) && u.AppStore.OriginalTransactionID == t.OriginalTransactionID {
 		if err := client.SetAppAccountToken(ctx, t.OriginalTransactionID, token); err != nil {
 			log.AlarmWithContext(ctx, errors.E(op, err))
 		}
@@ -196,7 +198,7 @@ func (b *Billing) HandleAppStoreNotification(ctx context.Context, signed string)
 		}
 		if owner == nil {
 			logger.Printf("billing: no account for App Store notification %s", n.Type)
-		} else if err := b.syncAppStore(ctx, owner, n.Transaction.Environment, n.Transaction.OriginalTransactionID); isRefusal(err) {
+		} else if err := b.syncAppStore(ctx, n.Transaction.Environment, n.Transaction.OriginalTransactionID); isRefusal(err) {
 			logger.Printf("billing: refused App Store notification %s: %v", n.Type, err)
 		} else if err != nil {
 			return errors.E(op, err)
@@ -230,6 +232,71 @@ func (b *Billing) appStoreOwner(ctx context.Context, t *appstore.Transaction) (*
 	}
 
 	return u, err
+}
+
+// appStoreBuyer returns the user that Apple's reading is for. That is its owner,
+// unless another user bought the subscription again after it had ended: the
+// customer keeps the original transaction ID when she uses the app with another
+// account. Then from is the owner, who must lose it.
+func (b *Billing) appStoreBuyer(ctx context.Context, r *appStoreReading) (buyer, from *model.User, err error) {
+	op := errors.Op("controller.Billing.appStoreBuyer")
+	t := r.sub.Transaction
+
+	owner, err := b.appStoreOwner(ctx, t)
+	if err != nil {
+		return nil, nil, errors.E(op, err)
+	}
+	client := b.AppStore.Clients[t.Environment]
+	if owner == nil || client == nil || owner.AppStore.Environment != string(t.Environment) ||
+		strings.EqualFold(owner.AppStore.AccountToken, t.AppAccountToken) {
+		return owner, nil, nil
+	}
+
+	buyer, err = b.Store.GetUserByAppStoreToken(ctx, t.AppAccountToken)
+	if errors.Is(err, db.ErrNoDocuments) {
+		return owner, nil, nil
+	}
+	if err != nil {
+		return nil, nil, errors.E(op, err)
+	}
+
+	transactions, err := client.Transactions(ctx, t.OriginalTransactionID)
+	if err != nil {
+		return nil, nil, errors.E(op, err)
+	}
+	if !slices.ContainsFunc(transactions, func(old *appstore.Transaction) bool { return old.TransactionID == t.TransactionID }) {
+		return nil, nil, errors.E(op, errors.Str("Apple's transaction history is behind"))
+	}
+	if boughtAfterEnd(transactions, t.AppAccountToken) {
+		return buyer, owner, nil
+	}
+	if r.sub.Status == appstore.StatusActive && t.Environment == appstore.Production {
+		log.AlarmWithContext(ctx, errors.E(op, errors.Str("billing: an App Store subscription was bought for another account than the one that has it")))
+	}
+
+	return owner, nil, nil
+}
+
+// boughtAfterEnd reports whether the latest of a subscription's transactions
+// goes back to a purchase with the given token, made when the subscription had
+// ended. Transactions are sorted from new to old.
+func boughtAfterEnd(transactions []*appstore.Transaction, token string) bool {
+	for i, t := range transactions {
+		if i == len(transactions)-1 || !strings.EqualFold(t.AppAccountToken, token) {
+			return false
+		}
+		before := transactions[i+1]
+		end := before.ExpiresDate
+		if !before.RevocationDate.IsZero() {
+			end = before.RevocationDate
+		}
+		// An upgrade is a purchase too, but the subscription goes on.
+		if t.Reason == "PURCHASE" && !before.IsUpgraded && !end.After(t.PurchaseDate.Time) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // appStoreReading is what Apple said about a subscription.
@@ -282,13 +349,24 @@ func xcodeSubscription(t *appstore.Transaction) appstore.Subscription {
 	return appstore.Subscription{Status: status, Transaction: t, RenewalInfo: new(appstore.RenewalInfo)}
 }
 
-// syncAppStore reads the subscription from Apple and stores it.
-func (b *Billing) syncAppStore(ctx context.Context, u *model.User, env appstore.Environment, originalTransactionID string) error {
+// refreshAppStore reads the subscription from Apple and stores it. It returns
+// the user that has it, or nil if there is none.
+func (b *Billing) refreshAppStore(ctx context.Context, env appstore.Environment, originalTransactionID string) (*model.User, error) {
 	r, err := b.readAppStore(ctx, env, originalTransactionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := b.saveAppStore(ctx, u, r); err != nil {
+	u, from, err := b.appStoreBuyer(ctx, r)
+	if err != nil || u == nil {
+		return nil, err
+	}
+
+	return u, b.saveAppStore(ctx, u, from, r)
+}
+
+func (b *Billing) syncAppStore(ctx context.Context, env appstore.Environment, originalTransactionID string) error {
+	u, err := b.refreshAppStore(ctx, env, originalTransactionID)
+	if err != nil || u == nil {
 		return err
 	}
 
@@ -296,9 +374,10 @@ func (b *Billing) syncAppStore(ctx context.Context, u *model.User, env appstore.
 }
 
 // saveAppStore stores what Apple said as the user's subscription, and updates u
-// from the database. If the user has another subscription, that one stays unless
-// the new one gives her more.
-func (b *Billing) saveAppStore(ctx context.Context, u *model.User, r *appStoreReading) error {
+// from the database. It takes the subscription from the user from, unless that
+// is nil. If u has another subscription, that one stays unless the new one gives
+// her more.
+func (b *Billing) saveAppStore(ctx context.Context, u, from *model.User, r *appStoreReading) error {
 	op := errors.Op("controller.Billing.saveAppStore")
 	t := r.sub.Transaction
 	production := t.Environment == appstore.Production
@@ -316,6 +395,9 @@ func (b *Billing) saveAppStore(ctx context.Context, u *model.User, r *appStoreRe
 	}
 	if production {
 		st.FirstPurchasedAt = t.OriginalPurchaseDate.Time
+		if from != nil {
+			st.FirstPurchasedAt = t.PurchaseDate.Time
+		}
 	}
 
 	replaces := ""
@@ -339,7 +421,13 @@ func (b *Billing) saveAppStore(ctx context.Context, u *model.User, r *appStoreRe
 		}
 	}
 
-	before, err := b.Store.SaveAppStore(ctx, u.Key, replaces, st)
+	var before *model.User
+	var err error
+	if from == nil {
+		before, err = b.Store.SaveAppStore(ctx, u.Key, replaces, st)
+	} else {
+		before, err = b.Store.MoveAppStore(ctx, from.Key, u.Key, replaces, st)
+	}
 	if errors.Is(err, db.ErrAppStoreTaken) {
 		return errAppStoreTaken
 	}
@@ -348,6 +436,10 @@ func (b *Billing) saveAppStore(ctx context.Context, u *model.User, r *appStoreRe
 	}
 
 	stored, err := b.Store.GetUserByAppStoreTransaction(ctx, st.OriginalTransactionID)
+	if from != nil && (errors.Is(err, db.ErrNoDocuments) || err == nil && stored.Key != u.Key) {
+		// Not a refusal: she paid, and must get it when Apple or she tries again.
+		return errors.E(op, errors.Str("an account changed while it got an App Store subscription"))
+	}
 	if errors.Is(err, db.ErrNoDocuments) {
 		// A concurrent request linked another one, or the account was deleted.
 		return errAppStoreSecond
@@ -404,12 +496,14 @@ func (b *Billing) refuseAppStorePlus(ctx context.Context, u *model.User) error {
 	op := errors.Op("controller.Billing.refuseAppStorePlus")
 
 	if st := u.AppStore; b.AppStore != nil && st != nil && b.AppStore.Clients[appstore.Environment(st.Environment)] != nil {
-		r, err := b.readAppStore(ctx, appstore.Environment(st.Environment), st.OriginalTransactionID)
-		if err == nil {
-			err = b.saveAppStore(ctx, u, r)
-		}
-		if err != nil && !b.Entitlements.AppStoreActive(st) {
+		owner, err := b.refreshAppStore(ctx, appstore.Environment(st.Environment), st.OriginalTransactionID)
+		switch {
+		case err != nil && !b.Entitlements.AppStoreActive(st):
 			return errors.E(op, err)
+		case err == nil && owner != nil && owner.Key == u.Key:
+			u.AppStore, u.BillingState = owner.AppStore, owner.BillingState
+		case err == nil:
+			u.AppStore = nil // someone else bought it after it had ended
 		}
 	}
 
@@ -497,7 +591,7 @@ func (b *Billing) ResyncAppStore(ctx context.Context) error {
 		return errors.E(op, err)
 	}
 	for _, u := range users {
-		if !record(b.syncAppStore(ctx, u, appstore.Environment(u.AppStore.Environment), u.AppStore.OriginalTransactionID)) {
+		if !record(b.syncAppStore(ctx, appstore.Environment(u.AppStore.Environment), u.AppStore.OriginalTransactionID)) {
 			return result()
 		}
 	}

@@ -299,8 +299,12 @@ App Store purchases, when on:
   Apple's API answers, and a read never overwrites one that started later
   (`appStore.syncedAt`). So repeated and out-of-order notifications are
   harmless.
-- A subscription belongs to one account. It can be claimed by another only
-  after that account was deleted.
+- A subscription belongs to one account. Another can claim it only after that
+  account was deleted. But when a subscription has ended and the customer buys it
+  again with another account, it moves there: Apple keeps the original
+  transaction ID, and its transaction history shows who bought it and when. A
+  purchase for another account while the subscription is active doesn't move it;
+  it raises an alarm.
 - `billing.sources` lists what gives the plan (`grandfathered`, `stripe`,
   `apple`), and `billing.appStore` describes the App Store subscription. The
   other `billing` fields are about Stripe only.

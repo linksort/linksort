@@ -351,27 +351,45 @@ func TestAppStoreNotificationsOutOfOrder(t *testing.T) {
 	e.expectPlan(t, u, "free")
 }
 
-// slowStore pauses SaveAppStore, once, before it writes.
+// slowStore pauses SaveAppStore or MoveAppStore, once, before it writes.
 type slowStore struct {
 	model.BillingUserStore
 	during atomic.Pointer[func()]
 }
 
-func (s *slowStore) SaveAppStore(ctx context.Context, key primitive.ObjectID, replaces string, st *model.AppStoreState) (*model.User, error) {
+func (s *slowStore) pause() {
 	if during := s.during.Swap(nil); during != nil {
 		(*during)()
 	}
+}
+
+func (s *slowStore) SaveAppStore(ctx context.Context, key primitive.ObjectID, replaces string, st *model.AppStoreState) (*model.User, error) {
+	s.pause()
 
 	return s.BillingUserStore.SaveAppStore(ctx, key, replaces, st)
 }
 
-// Two syncs overlap, and the one that asked Apple first writes last.
-func TestAppStoreOlderReadLoses(t *testing.T) {
+func (s *slowStore) MoveAppStore(ctx context.Context, from, to primitive.ObjectID, replaces string, st *model.AppStoreState) (*model.User, error) {
+	s.pause()
+
+	return s.BillingUserStore.MoveAppStore(ctx, from, to, replaces, st)
+}
+
+func newSlowAppStoreEnv(t *testing.T, accept ...appstore.Environment) (*appStoreEnv, *slowStore) {
+	t.Helper()
+
 	var slow *slowStore
 	e := newAppStoreEnv(t, func(c *handler.BillingConfig) {
 		slow = &slowStore{BillingUserStore: c.UserStore}
 		c.UserStore = slow
-	}, appstore.Production)
+	}, accept...)
+
+	return e, slow
+}
+
+// Two syncs overlap, and the one that asked Apple first writes last.
+func TestAppStoreOlderReadLoses(t *testing.T) {
+	e, slow := newSlowAppStoreEnv(t, appstore.Production)
 	u, _ := testutil.NewUser(t, context.Background())
 	sub := e.buy(t, u, appstore.Production)
 
