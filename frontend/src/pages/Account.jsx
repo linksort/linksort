@@ -21,12 +21,16 @@ import {
   ModalContent,
   HStack,
 } from "@chakra-ui/react";
-import { ArrowForwardIcon } from "@chakra-ui/icons";
+import { ArrowForwardIcon, ExternalLinkIcon } from "@chakra-ui/icons";
 import { csrfStore } from "../utils/apiFetch";
 
 import { suppressMutationErrors } from "../utils/mutations";
 import { useUpdateUser, useDeleteUser, useUser } from "../hooks/auth";
-import { isBillingEnabled } from "../utils/billing";
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  isAppStoreAutoRenewing,
+  isBillingEnabled,
+} from "../utils/billing";
 import PlanSection from "../components/PlanSection";
 
 function Profile() {
@@ -243,12 +247,14 @@ function ImportPocket() {
 }
 
 function Danger() {
+  const user = useUser();
   const { isOpen, onOpen, onClose } = useDisclosure();
   const mutation = useDeleteUser();
   const formik = useFormik({
     initialValues: {},
     onSubmit: suppressMutationErrors(mutation.mutateAsync),
   });
+  const hasAutoRenewingAppStore = isAppStoreAutoRenewing(user);
 
   return (
     <VStack maxWidth="40ch" spacing={4} align="left">
@@ -273,6 +279,36 @@ function Danger() {
               This action cannot be reversed and it will not be possible to
               recover your data.
             </Text>
+            {hasAutoRenewingAppStore && (
+              <Box
+                bg="gray.50"
+                border="1px solid"
+                borderColor="gray.200"
+                borderRadius="md"
+                p={3}
+                data-testid="app-store-delete-warning"
+              >
+                <VStack align="left" spacing={2}>
+                  <Text fontSize="sm" color="gray.800">
+                    Deleting your account does not cancel your App Store
+                    subscription. Apple will continue billing you until you
+                    cancel it in Apple's subscription settings.
+                  </Text>
+                  <Box>
+                    <Button
+                      as="a"
+                      href={APPLE_SUBSCRIPTIONS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      size="sm"
+                      rightIcon={<ExternalLinkIcon />}
+                    >
+                      Manage in the App Store
+                    </Button>
+                  </Box>
+                </VStack>
+              </Box>
+            )}
             <HStack justifyContent={"flex-end"}>
               <Button
                 bgColor={"red.800"}
@@ -281,7 +317,7 @@ function Danger() {
                 onClick={formik.handleSubmit}
                 isLoading={formik.isSubmitting}
               >
-                Yes, Delete
+                {hasAutoRenewingAppStore ? "Delete anyway" : "Yes, Delete"}
               </Button>
               <Button onClick={onClose} autoFocus>
                 No, Cancel

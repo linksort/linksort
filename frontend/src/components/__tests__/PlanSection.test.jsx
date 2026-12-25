@@ -7,7 +7,10 @@ import { QueryClient, QueryClientProvider } from "react-query";
 import PlanSection from "../PlanSection";
 import apiFetch from "../../utils/apiFetch";
 import * as billingHooks from "../../hooks/billing";
-import { PLUS_PLAN_NAME } from "../../utils/billing";
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  PLUS_PLAN_NAME,
+} from "../../utils/billing";
 
 jest.mock("../../utils/apiFetch", () => ({
   __esModule: true,
@@ -561,6 +564,330 @@ describe("PlanSection", () => {
         screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
       ).not.toBeDisabled();
       consoleErrorSpy.mockRestore();
+    });
+
+    it("does not start Stripe checkout when the user has App Store Plus or billing retry", () => {
+      renderPlan(
+        makeUser({
+          plan: "plus",
+          features: { assistant: true, autoTags: true, summaries: true },
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            sources: ["apple"],
+            appStore: {
+              status: "active",
+              autoRenew: true,
+              expiresAt: "2027-02-01T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        }),
+        "/account?billing=start"
+      );
+
+      expect(screen.getByText(PLUS_PLAN_NAME)).toBeInTheDocument();
+      expect(apiFetch).not.toHaveBeenCalled();
+
+      renderPlan(
+        makeUser({
+          plan: "free",
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            sources: [],
+            appStore: {
+              status: "billing_retry",
+              autoRenew: true,
+              expiresAt: "2027-01-10T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        }),
+        "/account?billing=start"
+      );
+
+      expect(apiFetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("App Store subscriptions", () => {
+    it("renders active auto-renewing App Store Plus without Stripe portal or Upgrade button", () => {
+      renderPlan(
+        makeUser({
+          plan: "plus",
+          features: { assistant: true, autoTags: true, summaries: true },
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            sources: ["apple"],
+            appStore: {
+              status: "active",
+              autoRenew: true,
+              expiresAt: "2027-02-15T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText(PLUS_PLAN_NAME)).toBeInTheDocument();
+      expect(screen.getByText("Active")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /Billed through the App Store\. Renews on February 15, 2027\./
+        )
+      ).toBeInTheDocument();
+
+      const manageLink = screen.getByRole("link", {
+        name: "Manage in the App Store",
+      });
+      expect(manageLink).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
+      expect(
+        screen.queryByRole("button", { name: "Manage subscription" })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).not.toBeInTheDocument();
+    });
+
+    it("renders non-renewing App Store Plus with end date and Sandbox badge when sandbox is true", () => {
+      renderPlan(
+        makeUser({
+          plan: "plus",
+          features: { assistant: true, autoTags: true, summaries: true },
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            sources: ["apple"],
+            appStore: {
+              status: "active",
+              autoRenew: false,
+              expiresAt: "2027-03-01T12:00:00Z",
+              sandbox: true,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText("Cancels soon")).toBeInTheDocument();
+      expect(screen.getByText("Sandbox")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /Billed through the App Store\. Ends on March 1, 2027\./
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Manage in the App Store" })
+      ).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
+      expect(
+        screen.queryByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).not.toBeInTheDocument();
+    });
+
+    it("renders App Store grace_period with Plus access continuing while Apple retries", () => {
+      renderPlan(
+        makeUser({
+          plan: "plus",
+          features: { assistant: true, autoTags: true, summaries: true },
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            sources: ["apple"],
+            appStore: {
+              status: "grace_period",
+              autoRenew: true,
+              expiresAt: "2026-02-20T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText("Payment issue")).toBeInTheDocument();
+      expect(
+        screen.getByText(/access continues while Apple retries/)
+      ).toBeInTheDocument();
+      // The server sends the end of the paid period, which has already passed.
+      expect(screen.queryByText(/February 20, 2026/)).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Manage in the App Store" })
+      ).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
+      expect(
+        screen.queryByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).not.toBeInTheDocument();
+    });
+
+    it("renders App Store billing_retry without Stripe upgrade button", () => {
+      renderPlan(
+        makeUser({
+          plan: "free",
+          features: { assistant: false, autoTags: false, summaries: false },
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            sources: [],
+            appStore: {
+              status: "billing_retry",
+              autoRenew: true,
+              expiresAt: "2027-02-10T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText("Payment issue")).toBeInTheDocument();
+      expect(
+        screen.getByText(/AI features are paused while Apple retries/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Manage in the App Store" })
+      ).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
+      expect(
+        screen.queryByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Manage subscription" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("renders expired App Store subscription on Free plan with upgrade available", () => {
+      renderPlan(
+        makeUser({
+          plan: "free",
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            price: { unitAmount: 500, currency: "usd", interval: "month" },
+            sources: [],
+            appStore: {
+              status: "expired",
+              autoRenew: false,
+              expiresAt: "2027-01-15T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText("Free")).toBeInTheDocument();
+      expect(screen.getByText("Expired")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Your App Store subscription ended on January 15, 2027\./)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).toBeInTheDocument();
+    });
+
+    it("renders revoked App Store subscription on Free plan with upgrade available", () => {
+      renderPlan(
+        makeUser({
+          plan: "free",
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "none",
+            price: { unitAmount: 500, currency: "usd", interval: "month" },
+            sources: [],
+            appStore: {
+              status: "revoked",
+              autoRenew: false,
+              expiresAt: "2027-01-15T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText("Free")).toBeInTheDocument();
+      expect(screen.getByText("Refunded")).toBeInTheDocument();
+      expect(
+        screen.getByText(/Your App Store subscription was refunded or canceled\./)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).toBeInTheDocument();
+    });
+
+    it("shows both Stripe and App Store controls when both subscriptions are present", () => {
+      renderPlan(
+        makeUser({
+          plan: "plus",
+          features: { assistant: true, autoTags: true, summaries: true },
+          billing: {
+            enabled: true,
+            canManage: true,
+            status: "active",
+            currentPeriodEnd: "2027-02-01T12:00:00Z",
+            cancelAtPeriodEnd: false,
+            price: { unitAmount: 500, currency: "usd", interval: "month" },
+            sources: ["stripe", "apple"],
+            appStore: {
+              status: "active",
+              autoRenew: true,
+              expiresAt: "2027-02-15T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Manage subscription" })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId("app-store-secondary-section")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/This account also has an App Store subscription\./)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Manage in the App Store" })
+      ).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
+      expect(
+        screen.queryByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows App Store management note alongside grandfathered access", () => {
+      renderPlan(
+        makeUser({
+          plan: "plus",
+          features: { assistant: true, autoTags: true, summaries: true },
+          billing: {
+            enabled: true,
+            canManage: false,
+            status: "grandfathered",
+            sources: ["grandfathered", "apple"],
+            appStore: {
+              status: "active",
+              autoRenew: true,
+              expiresAt: "2027-02-15T12:00:00Z",
+              sandbox: false,
+            },
+          },
+        })
+      );
+
+      expect(screen.getByText("Free for early members")).toBeInTheDocument();
+      expect(
+        screen.getByTestId("app-store-secondary-section")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/You also have an App Store subscription on file\./)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Manage in the App Store" })
+      ).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
     });
   });
 });

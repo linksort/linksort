@@ -15,13 +15,17 @@ import {
   Wrap,
   WrapItem,
 } from "@chakra-ui/react";
+import { ExternalLinkIcon } from "@chakra-ui/icons";
 
 import { useUser } from "../hooks/auth";
 import { useOpenBillingPortal, useStartCheckout } from "../hooks/billing";
 import { PLUS_PURCHASE_EVENT, trackEvent } from "../utils/analytics";
 import {
+  APPLE_SUBSCRIPTIONS_URL,
   formatBillingDate,
   formatPrice,
+  getAppStoreBilling,
+  hasAppStorePlus,
   hasFeature,
   isBillingEnabled,
   PLUS_PLAN_NAME,
@@ -79,11 +83,20 @@ export default function PlanSection({
 
   const billing = user?.billing || {};
   const status = billing.status || "none";
+  const appStore = getAppStoreBilling(user);
+  const appStoreStatus = appStore?.status || null;
+  const hasApplePlus = hasAppStorePlus(user);
+  const isAppStoreGracePeriod = appStoreStatus === "grace_period";
+  const isAppStoreBillingRetry = appStoreStatus === "billing_retry";
+  const isAppStoreExpired = appStoreStatus === "expired";
+  const isAppStoreRevoked = appStoreStatus === "revoked";
+  const hasOngoingAppStore =
+    hasApplePlus || isAppStoreBillingRetry || Boolean(appStore?.autoRenew);
   const isGrandfathered = status === "grandfathered";
   const isActive = status === "active" || status === "trialing";
   const isCanceling = isActive && Boolean(billing.cancelAtPeriodEnd);
   const isPastDue = status === "past_due";
-  const isConfirmedPlus = isGrandfathered || isActive;
+  const isConfirmedPlus = isGrandfathered || isActive || hasApplePlus;
   const hasAiAccess =
     hasFeature(user, "assistant") ||
     hasFeature(user, "autoTags") ||
@@ -117,7 +130,12 @@ export default function PlanSection({
     }
     // Clear it first, so Back from the payment page doesn't start checkout again.
     clearBillingParam();
-    if (isBillingEnabled(user) && !isConfirmedPlus && !canManage) {
+    if (
+      isBillingEnabled(user) &&
+      !isConfirmedPlus &&
+      !canManage &&
+      !isAppStoreBillingRetry
+    ) {
       checkoutMutation.mutate();
     }
     // Only the parameter starts checkout, not later changes to the plan.
@@ -166,6 +184,85 @@ export default function PlanSection({
 
   const priceText = formatPrice(billing.price);
   const periodEndText = formatBillingDate(billing.currentPeriodEnd);
+  const appStoreExpiresText = formatBillingDate(appStore?.expiresAt);
+
+  function getAppStoreBadge() {
+    if (isAppStoreGracePeriod || isAppStoreBillingRetry) {
+      return { label: "Payment issue", isError: true };
+    }
+    if (appStoreStatus === "active" && !appStore?.autoRenew) {
+      return { label: "Cancels soon", isError: false };
+    }
+    return { label: "Active", isError: false };
+  }
+
+  function renderAppStoreManageButton(colorScheme) {
+    return (
+      <Box>
+        <Button
+          as="a"
+          href={APPLE_SUBSCRIPTIONS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          size="sm"
+          colorScheme={colorScheme}
+          rightIcon={<ExternalLinkIcon />}
+        >
+          Manage in the App Store
+        </Button>
+      </Box>
+    );
+  }
+
+  function renderAdditionalAppStoreSection(primaryKind) {
+    const badge = getAppStoreBadge();
+    const dateLine =
+      isAppStoreGracePeriod || isAppStoreBillingRetry
+        ? "Apple couldn't process your last payment."
+        : appStore?.autoRenew
+        ? appStoreExpiresText
+          ? `Renews on ${appStoreExpiresText}.`
+          : "Set to renew automatically."
+        : appStoreExpiresText
+        ? `Ends on ${appStoreExpiresText}.`
+        : "Set to end at the close of the current period.";
+
+    const contextLine =
+      primaryKind === "stripe"
+        ? "This account also has an App Store subscription. Manage or cancel it in Apple's subscription settings so you aren't billed twice."
+        : "You also have an App Store subscription on file. You can cancel it in Apple's subscription settings.";
+
+    return (
+      <Box
+        pt={3}
+        borderTop="1px solid"
+        borderTopColor="gray.200"
+        data-testid="app-store-secondary-section"
+      >
+        <VStack align="left" spacing={2}>
+          <Wrap spacing={2} align="center">
+            <WrapItem>
+              <Text fontSize="sm" fontWeight="semibold" color="gray.900">
+                App Store subscription
+              </Text>
+            </WrapItem>
+            <WrapItem>
+              <StatusBadge isError={badge.isError}>{badge.label}</StatusBadge>
+            </WrapItem>
+            {appStore?.sandbox && (
+              <WrapItem>
+                <StatusBadge>Sandbox</StatusBadge>
+              </WrapItem>
+            )}
+          </Wrap>
+          <Text fontSize="sm" color="gray.700">
+            {dateLine} {contextLine}
+          </Text>
+          {renderAppStoreManageButton()}
+        </VStack>
+      </Box>
+    );
+  }
 
   function handleDismissNotice() {
     setDismissedNotice(true);
@@ -301,6 +398,7 @@ export default function PlanSection({
                 </Button>
               </Box>
             )}
+            {hasOngoingAppStore && renderAdditionalAppStoreSection("grandfathered")}
           </VStack>
         </Box>
       );
@@ -351,6 +449,7 @@ export default function PlanSection({
                 </Button>
               </Box>
             )}
+            {hasOngoingAppStore && renderAdditionalAppStoreSection("stripe")}
           </VStack>
         </Box>
       );
@@ -416,12 +515,80 @@ export default function PlanSection({
                 </Button>
               </Box>
             )}
+            {hasOngoingAppStore && renderAdditionalAppStoreSection("stripe")}
           </VStack>
         </Box>
       );
     }
 
-    // Free plan (status === "none" or "canceled")
+    if (hasApplePlus || isAppStoreBillingRetry) {
+      const badge = getAppStoreBadge();
+      let description;
+
+      if (isAppStoreGracePeriod) {
+        // No date: expiresAt is the end of the last paid period, already past.
+        description = `Billed through the App Store. Apple couldn't process your last payment, and your ${PLUS_PLAN_NAME} access continues while Apple retries. Update your payment method in Apple's subscription settings.`;
+      } else if (isAppStoreBillingRetry) {
+        description = `Billed through the App Store. Apple couldn't process your last payment, so AI features are paused while Apple retries. Update your payment method in Apple's subscription settings to restore ${PLUS_PLAN_NAME}.`;
+      } else if (appStore?.autoRenew) {
+        description = appStoreExpiresText
+          ? `Billed through the App Store. Renews on ${appStoreExpiresText}. Includes the AI assistant, automatic link reviews, auto tags, and AI summaries.`
+          : "Billed through the App Store. Includes the AI assistant, automatic link reviews, auto tags, and AI summaries.";
+      } else {
+        description = appStoreExpiresText
+          ? `Billed through the App Store. Ends on ${appStoreExpiresText}. You'll keep ${PLUS_PLAN_NAME} features until then, and your saved links, notes, and existing tags stay yours.`
+          : `Billed through the App Store. Your subscription won't renew at the end of the current period. Your saved links, notes, and existing tags stay yours.`;
+      }
+
+      return (
+        <Box
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={5}
+          py={4}
+        >
+          <VStack align="left" spacing={3}>
+            <Wrap spacing={2} align="center">
+              <WrapItem>
+                <Text fontWeight="semibold" color="gray.900">
+                  {PLUS_PLAN_NAME}
+                </Text>
+              </WrapItem>
+              <WrapItem>
+                <StatusBadge isError={badge.isError}>{badge.label}</StatusBadge>
+              </WrapItem>
+              {appStore?.sandbox && (
+                <WrapItem>
+                  <StatusBadge>Sandbox</StatusBadge>
+                </WrapItem>
+              )}
+            </Wrap>
+
+            <Text fontSize="sm" color="gray.700">
+              {description}
+            </Text>
+
+            {renderAppStoreManageButton(
+              isAppStoreGracePeriod || isAppStoreBillingRetry
+                ? "brand"
+                : undefined
+            )}
+          </VStack>
+        </Box>
+      );
+    }
+
+    // Free plan (status === "none" or "canceled", including expired/revoked App Store)
+    const freeBadgeLabel = isAppStoreExpired
+      ? "Expired"
+      : isAppStoreRevoked
+      ? "Refunded"
+      : status === "canceled"
+      ? "Canceled"
+      : "Current plan";
+
     return (
       <Box
         bg="gray.50"
@@ -439,11 +606,24 @@ export default function PlanSection({
               </Text>
             </WrapItem>
             <WrapItem>
-              <StatusBadge>
-                {status === "canceled" ? "Canceled" : "Current plan"}
-              </StatusBadge>
+              <StatusBadge>{freeBadgeLabel}</StatusBadge>
             </WrapItem>
           </Wrap>
+
+          {isAppStoreExpired && (
+            <Text fontSize="sm" color="gray.700">
+              {appStoreExpiresText
+                ? `Your App Store subscription ended on ${appStoreExpiresText}. Your saved links, notes, and existing tags stay yours.`
+                : "Your App Store subscription has ended. Your saved links, notes, and existing tags stay yours."}
+            </Text>
+          )}
+
+          {isAppStoreRevoked && (
+            <Text fontSize="sm" color="gray.700">
+              Your App Store subscription was refunded or canceled. Your saved
+              links, notes, and existing tags stay yours.
+            </Text>
+          )}
 
           <Text fontSize="sm" color="gray.700">
             Basic link saving, folders, favorites, search, notes, highlights,

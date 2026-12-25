@@ -6,9 +6,13 @@ import { QueryClient, QueryClientProvider } from "react-query";
 
 import ChatSidepanel from "../ChatSidepanel";
 import SidebarTagTree from "../SidebarTagTree";
+import UpgradePrompt from "../UpgradePrompt";
 import { useChatContext } from "../../hooks/chat";
 import { getAutoTagTourText } from "../../hooks/tour";
-import { PLUS_PLAN_NAME } from "../../utils/billing";
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  PLUS_PLAN_NAME,
+} from "../../utils/billing";
 
 jest.mock("../../utils/apiFetch", () => ({
   __esModule: true,
@@ -246,5 +250,36 @@ describe("Auto tag truthfulness", () => {
     expect(screen.getByText(/AI is turned off/i)).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(PLUS_PLAN_NAME))).not.toBeInTheDocument();
     expect(screen.queryByText("View plan")).not.toBeInTheDocument();
+  });
+
+  it("directs App Store billing_retry users to Apple settings in UpgradePrompt", () => {
+    renderWithProviders(<UpgradePrompt feature="assistant" />, {
+      id: "user-apple-retry",
+      plan: "free",
+      features: { assistant: false, autoTags: false, summaries: false },
+      billing: {
+        enabled: true,
+        canManage: false,
+        status: "none",
+        price: { unitAmount: 500, currency: "usd", interval: "month" },
+        sources: [],
+        appStore: {
+          status: "billing_retry",
+          autoRenew: true,
+          expiresAt: "2027-02-10T12:00:00Z",
+          sandbox: false,
+        },
+      },
+    });
+
+    expect(
+      screen.getByText(/Your Linksort Plus App Store payment couldn't be processed\./)
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "Manage in the App Store" });
+    expect(link).toHaveAttribute("href", APPLE_SUBSCRIPTIONS_URL);
+    expect(
+      screen.queryByRole("button", { name: `Upgrade to ${PLUS_PLAN_NAME}` })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("$5/month")).not.toBeInTheDocument();
   });
 });
