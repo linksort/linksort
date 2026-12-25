@@ -611,7 +611,7 @@ final class LinksortUITests: XCTestCase {
     func testTheConsentScreenNamesWhoReceivesWhat() throws {
         launchUnanswered()
         XCTAssertTrue(allowButton.waitForExistence(timeout: 15))
-        for name in ["AWS Bedrock", "Google Cloud", "Context.dev, String or Diffbot", "Iframely", "Reading pages stays on either way", "applies to the app and the web"] {
+        for name in ["AWS Bedrock", "Google Cloud", "Context.dev, String or Diffbot", "Iframely", "Reading pages stays on either way", "Reading a page isn't an AI feature.", "applies to the app and the web"] {
             XCTAssertTrue(element(containing: name).exists, name)
         }
         XCTAssertTrue(app.buttons["ai-consent-dont-allow"].isHittable)
