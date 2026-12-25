@@ -65,8 +65,10 @@ final class PlusPurchases {
     /// Meanwhile nothing can be bought, since each tap would send another
     /// request, and two that are approved can become two subscriptions.
     private(set) var isRequestSent = false
-    /// A request to buy was sent in this session. If it is approved and then
-    /// refused by the server, the account must hear about it.
+    /// A request to buy was sent in this session, and no purchase has been
+    /// accepted since. Kept when the paywall closes: if it is approved and then
+    /// refused by the server, the account must hear about it, and Apple bills
+    /// for it even if the account has been deleted meanwhile.
     @ObservationIgnored private var mayBeApproved = false
     /// Accepted, but the user hasn't been loaded since.
     private var needsRefresh = false
@@ -108,6 +110,16 @@ final class PlusPurchases {
     /// The server hasn't said yet whether this account has a plan by now.
     var isCheckingPlan: Bool { check == .notAsked || check == .asking }
     var isPlanUnknown: Bool { check == .hasUnknownPlan }
+
+    enum DeletionWarning: Equatable { case billing, openRequest }
+
+    /// What Apple may bill for after the account is gone. A payment the server
+    /// doesn't know about yet counts too. A request from an earlier launch isn't
+    /// known here.
+    var deletionWarning: DeletionWarning? {
+        if isUnconfirmed || store.user?.billing?.appStore?.willBeBilledAgain == true { return .billing }
+        return mayBeApproved ? .openRequest : nil
+    }
 
     private var hasPlus: Bool { store.user?.hasPlus == true }
     private var canBuy: Bool { store.user.flatMap(PlanSummary.init)?.canBuy == true }
@@ -373,10 +385,8 @@ final class PlusPurchases {
         if hasPlus {
             phase = .idle
             isRequestSent = false
-            mayBeApproved = false
         } else if let refusal, wasWaiting {
             isRequestSent = false
-            mayBeApproved = false
             phase = .failed(refusal)
         }
     }
@@ -403,7 +413,12 @@ final class PlusPurchases {
             guard session == self.session else { return .abandoned }
             unconfirmed[transaction.id] = nil
             refused.remove(transaction.id)
-            if transaction.isCurrent { accepted.insert(transaction.id) } else { accepted.remove(transaction.id) }
+            if transaction.isCurrent {
+                accepted.insert(transaction.id)
+                mayBeApproved = false
+            } else {
+                accepted.remove(transaction.id)
+            }
             needsRefresh = true
             acceptedCount += 1
             // Unless it was said while this one was on its way.

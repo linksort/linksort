@@ -164,6 +164,15 @@ final class PlusPurchaseUITests: XCTestCase {
         openThePaywall()
         XCTAssertFalse(app.staticTexts["purchase-requested"].exists, "said once")
         XCTAssertTrue(app.buttons["paywall-subscribe"].isEnabled)
+        app.buttons["paywall-close"].tap()
+        XCTAssertTrue(paywall.waitForNonExistence(timeout: 10))
+
+        tapWhenReady(app.buttons["Delete account"])
+        let alert = app.alerts["Apple may still bill you"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertFalse(alert.buttons["Manage subscription"].exists, "there is none yet")
+        XCTAssertTrue(alert.buttons["Delete anyway"].exists)
+        attach("delete-open-request")
     }
 
     func testAPaymentIsConfirmedOnReturn() throws {

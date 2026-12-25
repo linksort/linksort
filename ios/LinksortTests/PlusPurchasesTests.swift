@@ -213,6 +213,38 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(appStore.finished, [1])
     }
 
+    /// A request that is still open can be approved, and billed, after the
+    /// account is gone. Closing the paywall doesn't withdraw it.
+    func testDeletingTheAccountWarnsOfAnOpenRequest() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        XCTAssertNil(app.purchases.deletionWarning)
+        await app.purchases.buy()
+        XCTAssertEqual(app.purchases.deletionWarning, .openRequest)
+        app.purchases.clearRequest()
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.purchases.deletionWarning, .openRequest)
+
+        // Approved: now it is a subscription, until that is cancelled.
+        appStore.approve()
+        await eventually("the account has Plus") { app.store.user?.hasPlus == true }
+        XCTAssertEqual(app.purchases.deletionWarning, .billing)
+        BillingServer.set { $0.billing["appStore"] = ["status": "active", "autoRenew": false] }
+        await app.refreshOnForeground()
+        XCTAssertNil(app.purchases.deletionWarning)
+    }
+
+    /// Plus from elsewhere doesn't withdraw the request either.
+    func testPlusFromElsewhereKeepsTheWarningOfAnOpenRequest() async {
+        appStore.answer = .waits
+        let app = await launchWithOffer()
+        await app.purchases.buy()
+        BillingServer.set { $0.hasPlus = true; $0.billing["status"] = "active" }
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.purchases.deletionWarning, .openRequest)
+    }
+
     /// Approved and paid for, but refused by the server: that must be said even
     /// though the note is gone.
     func testARefusalAfterTheApprovalIsStillSaid() async {
