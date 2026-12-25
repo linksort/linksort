@@ -1,0 +1,441 @@
+import Foundation
+import LinksortKit
+
+/// Buying and restoring Linksort Plus. A purchase goes: ask the server what to
+/// buy, buy it with StoreKit, hand the signed transaction to the server, and
+/// finish it once the server has accepted it. Until then StoreKit keeps it, so
+/// a payment can't get lost.
+///
+/// An Apple Account can be shared by several Linksort accounts. Transactions
+/// that turn up by themselves are only handed over for the account they were
+/// bought for. Moving a subscription takes a tap on "Restore purchases".
+@MainActor
+@Observable
+final class PlusPurchases {
+    enum Phase: Equatable {
+        case idle
+        case buying
+        case restoring
+        /// Trying again to have a payment confirmed, after a tap.
+        case confirming
+        case waitingForApproval
+        case failed(String)
+    }
+
+    /// Whether the server sells through the App Store. Asked once per session,
+    /// and again on return to the app when there was no clear answer.
+    private enum OfferCheck {
+        case notAsked, asking, answered
+        case off
+        case failed
+        /// The account has a plan (409).
+        case hasPlan
+        /// It has, and the user couldn't be loaded again.
+        case hasUnknownPlan
+    }
+
+    private enum Start {
+        case ready(PlusProduct, accountToken: UUID)
+        case off, hasPlan, failed
+    }
+
+    private enum Delivery {
+        case accepted
+        case refused(String)
+        /// No clear answer. Try again later.
+        case unconfirmed
+        /// The session ended meanwhile.
+        case abandoned
+    }
+
+    /// `nil` hides everything about buying.
+    private(set) var offer: PlusProduct?
+    private(set) var phase: Phase = .idle
+    private var check: OfferCheck = .notAsked
+    /// Paid for, and not yet confirmed by the server.
+    private var unconfirmed: Set<UInt64> = []
+    /// Refused by the server. Not sent again by themselves in this session.
+    private var refused: Set<UInt64> = []
+    /// Accepted, but the user hasn't been loaded since.
+    private var needsRefresh = false
+    /// An accepted transaction was sent while the account had no Plus. The
+    /// refresh on return to the app may show Plus before the answer is here.
+    @ObservationIgnored private var announcesPlus = false
+
+    @ObservationIgnored private var deliveries: [UInt64: Task<Delivery, Never>] = [:]
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var listener: Task<Void, Never>?
+    /// Goes up whenever somebody signs in or out.
+    @ObservationIgnored private var session = 0
+    /// Waits before each new attempt to confirm a payment; the last repeats.
+    @ObservationIgnored var retryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(60), .seconds(300)]
+
+    private let api: APIClient
+    private let appStore: AppStoreClient
+    private let store: Store
+    private let toasts: ToastCenter
+    private let accountTokens: AppAccountTokens
+
+    init(api: APIClient, appStore: AppStoreClient, store: Store, toasts: ToastCenter, accountTokens: AppAccountTokens) {
+        self.api = api
+        self.appStore = appStore
+        self.store = store
+        self.toasts = toasts
+        self.accountTokens = accountTokens
+    }
+
+    var isBusy: Bool { phase == .buying || phase == .restoring || phase == .confirming }
+    var isUnconfirmed: Bool { !unconfirmed.isEmpty || needsRefresh }
+    /// The server hasn't said yet whether this account has a plan by now.
+    var isCheckingPlan: Bool { check == .notAsked || check == .asking }
+    var isPlanUnknown: Bool { check == .hasUnknownPlan }
+
+    private var hasPlus: Bool { store.user?.hasPlus == true }
+    private var canBuy: Bool { store.user.flatMap(PlanSummary.init)?.canBuy == true }
+    private var ownToken: UUID? { store.user.flatMap { accountTokens.token(for: $0.id) } }
+
+    // MARK: - Session
+
+    /// Renewals, approvals and purchases left unfinished arrive here. Call at
+    /// launch, once.
+    func startListening() {
+        guard listener == nil else { return }
+        let updates = appStore.updates
+        listener = Task { [weak self] in
+            for await transaction in updates { await self?.received(transaction) }
+        }
+    }
+
+    /// At sign-in and on every return to the app.
+    func resume() async {
+        switch check {
+        case .failed, .hasPlan, .hasUnknownPlan: await askForOffer()
+        case .notAsked, .asking, .answered, .off: break
+        }
+        await deliverUnfinished()
+    }
+
+    /// Nothing of one account may carry over to the next. Its unfinished
+    /// transactions stay with StoreKit.
+    func reset() {
+        session += 1
+        retry?.cancel()
+        retry = nil
+        deliveries = [:]
+        offer = nil
+        phase = .idle
+        check = .notAsked
+        unconfirmed = []
+        refused = []
+        needsRefresh = false
+        announcesPlus = false
+    }
+
+    /// The account is gone, and so is its claim to later transactions.
+    func forgetAccount() {
+        if let id = store.user?.id { accountTokens.remove(for: id) }
+    }
+
+    // MARK: - Offer
+
+    /// Called by the places that offer Plus. Only the first call asks.
+    func loadOffer() {
+        guard check == .notAsked, canBuy else { return }
+        // Not tied to the view: it may go away before the answer.
+        Task { await askForOffer() }
+    }
+
+    /// From "Try again" when the plan couldn't be loaded.
+    func reloadPlan() async { await askForOffer() }
+
+    private func askForOffer() async {
+        guard check != .asking, canBuy else { return }
+        let session = self.session
+        check = .asking
+        let answer = await start()
+        guard session == self.session else { return }
+        if case let .ready(product, _) = answer { offer = product }
+        // The payment of an earlier installation may be waiting for the token.
+        await deliverUnfinished()
+    }
+
+    /// Asks the server what to buy and the App Store for its price.
+    private func start() async -> Start {
+        guard let id = store.user?.id else { return .failed }
+        let session = self.session
+        do {
+            let answer = try await api.startAppStorePurchase()
+            guard session == self.session else { return .failed }
+            accountTokens.save(answer.appAccountToken, for: id)
+            let product = try await appStore.product(id: answer.productId)
+            guard session == self.session else { return .failed }
+            guard let product else {
+                check = .failed
+                return .failed
+            }
+            check = .answered
+            return .ready(product, accountToken: answer.appAccountToken)
+        } catch {
+            guard session == self.session else { return .failed }
+            switch (error as? APIError)?.status {
+            case 404:
+                check = .off
+                offer = nil
+                return .off
+            case 409:
+                offer = nil
+                check = .asking
+                let user = try? await store.refreshUser()
+                guard session == self.session else { return .failed }
+                check = user == nil ? .hasUnknownPlan : .hasPlan
+                return .hasPlan
+            default:
+                check = .failed
+                return .failed
+            }
+        }
+    }
+
+    // MARK: - Buying
+
+    func buy() async {
+        guard let offer, !isBusy, !isUnconfirmed else { return }
+        let session = self.session
+        phase = .buying
+        let result = await purchase(offer)
+        guard session == self.session else { return }
+        phase = result
+        if isUnconfirmed { scheduleRetry() }
+    }
+
+    private func purchase(_ shown: PlusProduct) async -> Phase {
+        let session = self.session
+        let product: PlusProduct
+        let accountToken: UUID
+        switch await start() {
+        case .off: return .failed("Linksort Plus isn't available right now.")
+        case .hasPlan: return hasPlus ? .idle : .failed("This account already has a subscription. See Plan in Account.")
+        case .failed: return .failed("We couldn't start the purchase. You haven't been charged. Please try again.")
+        case let .ready(current, token):
+            product = current
+            accountToken = token
+        }
+        guard session == self.session else { return .idle }
+        guard product == shown else {
+            offer = product
+            return .failed("The price has changed. Please check it and try again.")
+        }
+
+        let outcome: PurchaseOutcome
+        do {
+            outcome = try await appStore.purchase(productID: product.id, accountToken: accountToken)
+        } catch {
+            return .failed("The App Store couldn't complete the purchase. Please try again.")
+        }
+        // Signed out meanwhile: the transaction waits for this account.
+        guard session == self.session else { return .idle }
+        switch outcome {
+        case .cancelled: return .idle
+        case .pending: return .waitingForApproval
+        case .unverified: return .failed(Self.unverifiedMessage)
+        case let .purchased(transaction):
+            let result = await deliver(transaction)
+            return await finishing([result])
+        }
+    }
+
+    /// "Restore purchases". The only way a subscription moves to this account
+    /// from another one, which the server allows when nobody owns it anymore.
+    func restore() async {
+        guard !isBusy else { return }
+        let session = self.session
+        phase = .restoring
+        let result = await restored()
+        guard session == self.session else { return }
+        phase = result
+        if isUnconfirmed { scheduleRetry() }
+    }
+
+    private func restored() async -> Phase {
+        let session = self.session
+        var found = await appStore.currentEntitlements()
+        if found.isEmpty {
+            do {
+                guard try await appStore.sync() else { return .idle }
+            } catch {
+                return .failed("We couldn't reach the App Store. Please try again.")
+            }
+            found = await appStore.currentEntitlements()
+        }
+        guard !found.isEmpty else { return .failed("We didn't find a Linksort Plus subscription on this Apple Account.") }
+        var results: [Delivery] = []
+        for transaction in found {
+            guard session == self.session else { return .idle }
+            results.append(await deliver(transaction))
+        }
+        let phase = await finishing(results)
+        guard phase == .idle, !hasPlus, !needsRefresh, session == self.session else { return phase }
+        // Only a transaction that StoreKit still holds for this account is
+        // tried again by itself.
+        for transaction in found { unconfirmed.remove(transaction.id) }
+        await deliverUnfinished()
+        guard session == self.session, !isUnconfirmed, !hasPlus else { return .idle }
+        return .failed("We couldn't reach Linksort. Please try again.")
+    }
+
+    /// What to show once the server has answered.
+    private func finishing(_ results: [Delivery]) async -> Phase {
+        let session = self.session
+        if needsRefresh { await refreshUser() }
+        guard session == self.session, !hasPlus else { return .idle }
+        for case let .refused(message) in results { return .failed(message) }
+        for case .accepted in results where !needsRefresh {
+            return .failed("We have your purchase, but Linksort Plus isn't on yet. Please contact us.")
+        }
+        return .idle
+    }
+
+    // MARK: - Handing transactions to the server
+
+    /// From "Try again" on an unconfirmed payment.
+    func confirm() async {
+        guard !isBusy else { return }
+        let session = self.session
+        phase = .confirming
+        await deliverUnfinished()
+        guard session == self.session else { return }
+        if phase == .confirming { phase = .idle }
+    }
+
+    private func received(_ transaction: StoreTransaction) async {
+        guard let ownToken, transaction.accountToken == ownToken else { return }
+        await handle([transaction])
+    }
+
+    private func deliverUnfinished() async {
+        guard let ownToken else { return }
+        let session = self.session
+        let known = unconfirmed
+        let own = await appStore.unfinishedTransactions().filter { $0.accountToken == ownToken }
+        guard session == self.session else { return }
+        unconfirmed.subtract(known.subtracting(own.map(\.id)))
+        await handle(own)
+    }
+
+    private func handle(_ transactions: [StoreTransaction]) async {
+        let session = self.session
+        let wasWaiting = isUnconfirmed || phase == .waitingForApproval
+        var refusal: String?
+        for transaction in transactions where !refused.contains(transaction.id) {
+            let result = await deliver(transaction)
+            guard session == self.session else { return }
+            if case let .refused(message) = result { refusal = message }
+        }
+        if needsRefresh {
+            await refreshUser()
+            guard session == self.session else { return }
+        }
+        if isUnconfirmed { scheduleRetry() }
+        guard phase != .buying, phase != .restoring else { return }
+        if hasPlus {
+            phase = .idle
+        } else if let refusal, wasWaiting {
+            phase = .failed(refusal)
+        }
+    }
+
+    /// StoreKit can report one transaction in several ways at once. It is sent
+    /// once.
+    private func deliver(_ transaction: StoreTransaction) async -> Delivery {
+        if let running = deliveries[transaction.id] { return await running.value }
+        let session = self.session
+        let task = Task { await self.send(transaction, in: session) }
+        deliveries[transaction.id] = task
+        let result = await task.value
+        if session == self.session { deliveries[transaction.id] = nil }
+        return result
+    }
+
+    private func send(_ transaction: StoreTransaction, in session: Int) async -> Delivery {
+        guard session == self.session else { return .abandoned }
+        let hadPlus = hasPlus
+        do {
+            try await api.sendAppStoreTransaction(transaction.signed)
+            await transaction.finish()
+            guard session == self.session else { return .abandoned }
+            unconfirmed.remove(transaction.id)
+            refused.remove(transaction.id)
+            needsRefresh = true
+            if !hadPlus { announcesPlus = true }
+            return .accepted
+        } catch {
+            guard session == self.session else { return .abandoned }
+            let error = error as? APIError
+            switch error?.status {
+            case 400, 409:
+                unconfirmed.remove(transaction.id)
+                refused.insert(transaction.id)
+                return .refused(error?.status == 409 ? error?.message ?? Self.unverifiedMessage : Self.unverifiedMessage)
+            case 401:
+                return .abandoned
+            default:
+                unconfirmed.insert(transaction.id)
+                return .unconfirmed
+            }
+        }
+    }
+
+    private func refreshUser() async {
+        let session = self.session
+        guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh else { return }
+        needsRefresh = false
+        if announcesPlus, hasPlus { toasts.success("You have Linksort Plus") }
+        announcesPlus = false
+    }
+
+    private func scheduleRetry() {
+        guard retry == nil, !retryDelays.isEmpty else { return }
+        retry = Task { [weak self, retryDelays] in
+            var attempt = 0
+            while true {
+                try? await Task.sleep(for: retryDelays[min(attempt, retryDelays.count - 1)])
+                guard !Task.isCancelled, let self else { return }
+                await self.deliverUnfinished()
+                guard !Task.isCancelled else { return }
+                if !self.isUnconfirmed {
+                    self.retry = nil
+                    return
+                }
+                attempt += 1
+            }
+        }
+    }
+
+    private static let unverifiedMessage = "We couldn't verify this purchase. Please contact us and we'll sort it out."
+}
+
+/// The token each Linksort account buys with, by user ID. The server only
+/// gives it out while the account can buy, and it is needed later to tell
+/// which transactions belong to the account.
+struct AppAccountTokens {
+    var defaults: UserDefaults = .standard
+    private static let key = "appStoreAccountTokens"
+
+    private var tokens: [String: String] {
+        defaults.dictionary(forKey: Self.key) as? [String: String] ?? [:]
+    }
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    func token(for userID: String) -> UUID? {
+        tokens[userID].flatMap(UUID.init(uuidString:))
+    }
+
+    func save(_ token: UUID, for userID: String) {
+        defaults.set(tokens.merging([userID: token.uuidString]) { $1 }, forKey: Self.key)
+    }
+
+    func remove(for userID: String) {
+        defaults.set(tokens.filter { $0.key != userID }, forKey: Self.key)
+    }
+}

@@ -14,6 +14,9 @@ import LinksortKit
 /// `mock-free-token`. A free account has one old chat, is refused the AI
 /// endpoints, and finds that `l2` could have a summary. See `-MockFreePlan`,
 /// `-MockLosesPlus`, `-MockRegainsPlus` and `-MockUpgradeRequired` below.
+///
+/// App Store purchases are off, as they are in production, unless
+/// `-MockAppStore` is passed (see also `FakeAppStore`).
 final class MockServer: URLProtocol {
     nonisolated(unsafe) private static var signedIn = false
     /// `-MockFreePlan`: the stored session's account is on the free plan
@@ -59,6 +62,24 @@ final class MockServer: URLProtocol {
     /// `-MockUpgradeRequired`: the AI endpoints (conversations, converse,
     /// review, summarize) answer `402 upgrade_required`.
     nonisolated(unsafe) private static var refusesAI = ProcessInfo.processInfo.arguments.contains("-MockUpgradeRequired")
+    /// `-MockAppStore`: purchases can be started, and a transaction sent to
+    /// the server gives the account Plus.
+    static let sellsPlus = ProcessInfo.processInfo.arguments.contains("-MockAppStore")
+    /// `-MockConfirmFails`: the server answers a transaction with 500 until
+    /// the app has been in the background. `-MockConfirmRefused`: with 409.
+    nonisolated(unsafe) private static var confirmFails = ProcessInfo.processInfo.arguments.contains("-MockConfirmFails")
+    private static let confirmRefused = ProcessInfo.processInfo.arguments.contains("-MockConfirmRefused")
+    /// `-MockPlanElsewhere`: the free account got Plus on another device after
+    /// launch, so starting a purchase is answered with 409.
+    private static let hasPlanElsewhere = ProcessInfo.processInfo.arguments.contains("-MockPlanElsewhere")
+    nonisolated(unsafe) private static var hasBoughtPlus = false
+    /// `-MockBilling '<json>'`: replaces `user.billing`.
+    private static let billing: [String: Any]? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-MockBilling"), i + 1 < args.count else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(args[i + 1].utf8)) as? [String: Any]
+    }()
+    static let productID = "com.linksort.plus.yearly"
     static let freeEmail = "free@example.com"
     static let freeToken = "mock-free-token"
     /// `-MockLinkReview`: `POST /api/conversations/review` returns 201 once and
@@ -74,6 +95,7 @@ final class MockServer: URLProtocol {
                 lock.lock(); defer { lock.unlock() }
                 hasLostPlus = losesPlus && !regainsPlus
                 if regainsPlus { refusesAI = false }
+                confirmFails = false
                 if savesInBackground {
                     links.insert(initialLinks[1].merging(["id": "l3", "url": "https://example.com/shared", "title": "Mock Shared Link", "folderId": "root", "tagPaths": [String](), "tagDetails": [String]()]) { $1 }, at: 0)
                 }
@@ -136,7 +158,7 @@ final class MockServer: URLProtocol {
         let method = request.httpMethod ?? "GET"
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let bearer = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "")
-        let free = isFreePlan || hasLostPlus || bearer == freeToken
+        let free = (isFreePlan || hasLostPlus || bearer == freeToken) && !hasBoughtPlus
         let user = user(free: free)
         if refusesAI || free, isAIRoute(method: method, path: path) {
             if losesPlus { hasLostPlus = true }
@@ -173,6 +195,9 @@ final class MockServer: URLProtocol {
         case ("DELETE", "/api/users/sessions"):
             signedIn = false
             return (204, Data())
+        case ("DELETE", "/api/users"):
+            signedIn = false
+            return (204, Data())
         case ("GET", "/api/users"):
             return (200, json(["user": user]))
         case ("PATCH", "/api/users"):
@@ -182,6 +207,15 @@ final class MockServer: URLProtocol {
             guard let allowed = body?["allowed"] as? Bool else { return (400, json(["message": "Invalid."])) }
             answerAI(allowed)
             return (200, json(["user": self.user(free: free)]))
+        case ("POST", "/api/billing/apple/start") where sellsPlus:
+            if hasPlanElsewhere { hasBoughtPlus = true }
+            guard free, !hasPlanElsewhere else { return (409, json(["message": "You already have a subscription. You subscribed in the App Store."])) }
+            return (200, json(["productId": productID, "appAccountToken": "6f1f7c1e-6f0f-4d0e-9a55-0d6f3f1f2a10"]))
+        case ("POST", "/api/billing/apple/transactions") where sellsPlus:
+            if confirmFails { return (500, json(["message": "Something went wrong."])) }
+            if confirmRefused { return (409, json(["message": "This subscription belongs to another Linksort account. Sign in to that account to use it."])) }
+            hasBoughtPlus = true
+            return (204, Data())
         case ("GET", "/api/links"):
             let q = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
             var result = links.map(listProjection)
@@ -330,17 +364,27 @@ final class MockServer: URLProtocol {
     /// The mock user as the real server decorates it (`billing.Entitlements.Decorate`):
     /// `plan`, `features` and `billing`.
     private static func user(free: Bool) -> [String: Any] {
-        [
-            "id": free ? "u2" : "u1", "email": free ? freeEmail : "test@example.com", "firstName": "Test", "lastName": "User",
-            "createdAt": now, "updatedAt": now, "token": free ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": !isNewAccount,
+        // An account that buys Plus stays the same account.
+        let isFreeAccount = free || hasBoughtPlus
+        return [
+            "id": isFreeAccount ? "u2" : "u1", "email": isFreeAccount ? freeEmail : "test@example.com", "firstName": "Test", "lastName": "User",
+            "createdAt": now, "updatedAt": now, "token": isFreeAccount ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": !isNewAccount,
             "folderTree": ["id": "root", "name": "root", "children": [["id": "6b0f2b1e-1b0a-4b0e-9c0a-0a0a0a0a0a0a", "name": "Long Reads", "children": []]]],
             "tagTree": ["name": "root", "path": "root", "count": 0, "children": hasNoAutoTags ? [] : autoTags],
             "userTags": ["to-read": 1],
             "plan": free ? "free" : "plus",
             "features": ["assistant": !free, "autoTags": !free, "summaries": !free],
-            "billing": ["enabled": true, "status": free ? "none" : "active", "canManage": !free],
+            "billing": currentBilling(free: free),
             "aiConsent": aiConsent,
         ]
+    }
+
+    private static func currentBilling(free: Bool) -> [String: Any] {
+        if hasBoughtPlus {
+            let end = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: 365 * 24 * 3600))
+            return ["enabled": true, "status": "none", "canManage": false, "sources": ["apple"], "appStore": ["status": "active", "autoRenew": true, "expiresAt": end, "sandbox": false] as [String: Any]]
+        }
+        return billing ?? ["enabled": true, "status": free ? "none" : "active", "canManage": !free]
     }
 
     private static var aiConsent: Any {

@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import LinksortKit
 
-/// `Account.jsx`: Profile · AI features (iOS only) · API Access · Import from Pocket · Download Your Data · Danger.
+/// `Account.jsx`: Profile · Plan · AI features (iOS only) · API Access · Import from Pocket · Download Your Data · Danger.
 struct AccountView: View {
     @Environment(AppState.self) private var app
     @Environment(Store.self) private var store
@@ -12,6 +12,10 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 32) {
                 ProfileSection()
                 LSDivider()
+                if let plan = store.user.flatMap(PlanSummary.init) {
+                    PlanSection(plan: plan)
+                    LSDivider()
+                }
                 if let user = store.user, user.needsAIConsent || user.aiConsent != nil {
                     AIFeaturesSection(consent: user.aiConsent)
                     LSDivider()
@@ -279,7 +283,12 @@ private struct DownloadDataSection: View {
 private struct DangerSection: View {
     @Environment(AppState.self) private var app
     @Environment(Store.self) private var store
+    @Environment(PlusPurchases.self) private var purchases
     @State private var confirming = false
+    /// Apple goes on billing after the account is gone, and only the
+    /// subscriber can stop it.
+    @State private var warning = false
+    @State private var isManaging = false
     @State private var isDeleting = false
 
     var body: some View {
@@ -287,7 +296,7 @@ private struct DangerSection: View {
             SectionHeading(text: "Danger")
             Text("This will instantly delete your account and all of your data. Please be careful.").font(.lsBody).foregroundStyle(Theme.Colors.gray800)
             Button {
-                confirming = true
+                confirm()
             } label: {
                 if isDeleting { ProgressView().tint(.white) } else { Text("Delete account") }
             }
@@ -297,15 +306,43 @@ private struct DangerSection: View {
         .frame(maxWidth: 400, alignment: .leading)
         .alert("Are you sure you want to delete your account?", isPresented: $confirming) {
             Button("Yes, Delete", role: .destructive) {
-                isDeleting = true
-                Task {
-                    do { try await app.deleteAccount() } catch { store.toasts.error(error) }
-                    isDeleting = false
-                }
+                delete()
             }
             Button("No, Cancel", role: .cancel) {}
         } message: {
             Text("This action cannot be reversed and it will not be possible to recover your data.")
+        }
+        .alert("Apple will keep billing you", isPresented: $warning) {
+            Button("Manage subscription") { isManaging = true }
+            Button("Delete anyway", role: .destructive) { delete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Deleting your account doesn't cancel your App Store subscription. Cancel it first if you don't want to be charged again. Deleting can't be reversed, and your data can't be recovered.")
+        }
+        .refreshingManageSubscriptions(isPresented: $isManaging)
+    }
+
+    /// The subscription may have changed elsewhere, so ask before choosing the
+    /// question. A payment the server doesn't know about yet counts too.
+    private func confirm() {
+        isDeleting = true
+        Task {
+            _ = try? await store.refreshUser()
+            isDeleting = false
+            guard app.isSignedIn else { return }
+            if purchases.isUnconfirmed || store.user?.billing?.appStore?.willBeBilledAgain == true {
+                warning = true
+            } else {
+                confirming = true
+            }
+        }
+    }
+
+    private func delete() {
+        isDeleting = true
+        Task {
+            do { try await app.deleteAccount() } catch { store.toasts.error(error) }
+            isDeleting = false
         }
     }
 }

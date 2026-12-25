@@ -8,7 +8,11 @@ struct LinksortApp: App {
 
     init() {
         Theme.registerFonts()
-        _appState = State(initialValue: AppState())
+        let appState = AppState()
+        // Before anything else: StoreKit reports at launch what happened to
+        // purchases while the app wasn't running.
+        appState.purchases.startListening()
+        _appState = State(initialValue: appState)
     }
 
     var body: some Scene {
@@ -20,6 +24,7 @@ struct LinksortApp: App {
                 .environment(appState.router)
                 .environment(appState.toasts)
                 .environment(appState.chat)
+                .environment(appState.purchases)
                 .preferredColorScheme(.light)
                 .tint(Theme.Colors.brand500)
                 .task { await appState.bootstrap() }
