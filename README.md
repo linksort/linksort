@@ -223,6 +223,32 @@ not RFC 3339).
 No database migration is needed: user documents without billing data read
 as "no subscription", and the indexes are created at startup.
 
+### Enabling App Store Purchases
+
+The iOS app sells the same plan through Apple. This is **off**, and its
+endpoints answer 404, until all of these are set. It also needs a
+`BILLING_PROVIDER`. The server refuses to start if only some are set.
+
+| Variable | Meaning |
+| --- | --- |
+| `APPLE_BUNDLE_ID` | The app's bundle ID. |
+| `APPLE_APP_ID` | The app's number in App Store Connect ("Apple ID" under App Information). |
+| `APPLE_PRODUCT_IDS` | Every subscription product ever sold, separated by commas. The first is on sale. **Never remove one**: its subscribers would no longer be recognized. |
+| `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_KEY_ID`, `APPLE_IAP_PRIVATE_KEY` | An In-App Purchase key from App Store Connect (Users and Access > Integrations). The private key is the content of the `.p8` file; line breaks may be written as `\n`. |
+| `APPLE_ACCEPT_SANDBOX` | `true` or `false`. TestFlight and App Review buy in Apple's sandbox, where nobody pays, so production needs `true` for them to get the plan. Those purchases are marked and not counted as sales. `false` refuses them, and ends the plan of those accepted before. |
+
+Then set both notification URLs in App Store Connect (App Information > App
+Store Server Notifications, **Version 2**) to
+`https://linksort.com/api/billing/apple/notifications`. Set the billing grace
+period there too, and leave Family Sharing off: shared subscriptions are
+refused. The price is Apple's; the server never knows it.
+
+Two settings are for tests, and refused when `PRODUCTION=1`:
+`APPLE_TEST_CERTIFICATE_FILE` accepts what that certificate signs (Xcode's
+local store: Editor > Save Public Certificate), and `APPLE_TEST_API_URL` calls
+another server than Apple's. Apple doesn't know purchases made in Xcode, so
+those are taken at their word and not resynced.
+
 ### How It Works
 
 - `GET /api/users` (and every other response with a user) has `plan`,
@@ -258,6 +284,33 @@ as "no subscription", and the indexes are created at startup.
 - Deleting an account deletes its Stripe customer first, which cancels
   its subscription immediately. If Stripe cannot be reached, the account
   is kept and the user can try again.
+- We can't cancel an App Store subscription. While
+  `billing.appStore.autoRenew` is true, clients must warn that Apple will go on
+  charging before they delete the account.
+
+App Store purchases, when on:
+
+- `POST /api/billing/apple/start` returns the product to buy and an account
+  token to buy it with, or 409 if the user has the plan already.
+  `POST /api/billing/apple/transactions` takes the signed transaction, for
+  purchases, restores and updates. `POST /api/billing/apple/notifications` is
+  called by Apple.
+- Signed data only says which subscription to look up. What counts is what
+  Apple's API answers, and a read never overwrites one that started later
+  (`appStore.syncedAt`). So repeated and out-of-order notifications are
+  harmless.
+- A subscription belongs to one account. It can be claimed by another only
+  after that account was deleted.
+- `billing.sources` lists what gives the plan (`grandfathered`, `stripe`,
+  `apple`), and `billing.appStore` describes the App Store subscription. The
+  other `billing` fields are about Stripe only.
+- Each store refuses a user who has the plan from the other, and a purchase in
+  the App Store expires open Stripe checkout pages. If someone still pays in
+  both, she keeps the plan and an alarm asks us to cancel and refund the Stripe
+  subscription by hand; the customer ID is in the server log.
+- Every day, the server reads all current subscriptions from Apple again, and
+  handles notifications that failed to arrive in the past week.
+- The first purchase of an account logs `billing: first App Store purchase`.
 
 ### Testing Locally with the Fake Provider
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/linksort/linksort/agent"
 	"github.com/linksort/linksort/analyze"
+	"github.com/linksort/linksort/appstore"
 	"github.com/linksort/linksort/db"
 	"github.com/linksort/linksort/email"
 	"github.com/linksort/linksort/errors"
@@ -116,6 +117,16 @@ func main() {
 	} else {
 		log.Printf("Billing is on; accounts created before %s are grandfathered",
 			billingCfg.GrandfatherBefore.UTC().Format(time.RFC3339))
+	}
+
+	jobs, stopJobs := context.WithCancel(ctx)
+	defer stopJobs()
+
+	if billingCfg.AppStore != nil {
+		_, sandbox := billingCfg.AppStore.Clients[appstore.Sandbox]
+		log.Printf("App Store purchases are on (sandbox accepted: %t)", sandbox)
+
+		go handler.NewBilling(billingCfg).RunAppStoreResync(jobs)
 	}
 
 	srv := http.Server{

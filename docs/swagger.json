@@ -27,6 +27,144 @@
     "host": "linksort.com",
     "basePath": "/api",
     "paths": {
+        "/billing/apple/notifications": {
+            "post": {
+                "description": "Called by Apple, version 2 only. Authenticated by the signature on its payload; 400 if it does not verify.",
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Receive an App Store Server Notification",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/apple/start": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns what to buy with StoreKit. 409 if the user has Linksort Plus already; 404 if App Store purchases are off.",
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Prepare an App Store purchase of Linksort Plus",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/billing.AppStoreStartResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/billing/apple/transactions": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "For a new purchase, a restored one or an update. After a 204, finish the transaction and reload the user: an expired subscription is accepted too. 400 if the purchase can't be verified; 409 if it can't be used on this account; 404 if App Store purchases are off.",
+                "tags": [
+                    "billing"
+                ],
+                "summary": "Link an App Store purchase to the account",
+                "parameters": [
+                    {
+                        "description": "The signed transaction",
+                        "name": "AppStoreTransactionRequest",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/billing.AppStoreTransactionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/payload.Error"
+                        }
+                    }
+                }
+            }
+        },
         "/billing/checkout": {
             "post": {
                 "security": [
@@ -1305,6 +1443,27 @@
                 "ToolUseTypeResponse"
             ]
         },
+        "billing.AppStoreStartResponse": {
+            "type": "object",
+            "properties": {
+                "appAccountToken": {
+                    "description": "AppAccountToken ties the purchase to the account. Pass it to StoreKit.",
+                    "type": "string"
+                },
+                "productId": {
+                    "type": "string"
+                }
+            }
+        },
+        "billing.AppStoreTransactionRequest": {
+            "type": "object",
+            "properties": {
+                "signedTransaction": {
+                    "description": "SignedTransaction is StoreKit's jwsRepresentation of the transaction.",
+                    "type": "string"
+                }
+            }
+        },
         "billing.URLResponse": {
             "type": "object",
             "properties": {
@@ -1647,6 +1806,26 @@
                 }
             }
         },
+        "model.AppStoreView": {
+            "type": "object",
+            "properties": {
+                "autoRenew": {
+                    "description": "AutoRenew means that Apple will charge the user again. We can't stop\nthat, so clients must warn her before she deletes her account.",
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "sandbox": {
+                    "description": "Sandbox marks a test purchase, for which nobody paid.",
+                    "type": "boolean"
+                },
+                "status": {
+                    "description": "Status is active, grace_period, billing_retry, expired or revoked.",
+                    "type": "string"
+                }
+            }
+        },
         "model.BillingStatus": {
             "type": "string",
             "enum": [
@@ -1669,6 +1848,9 @@
         "model.BillingView": {
             "type": "object",
             "properties": {
+                "appStore": {
+                    "$ref": "#/definitions/model.AppStoreView"
+                },
                 "canManage": {
                     "type": "boolean"
                 },
@@ -1683,6 +1865,13 @@
                 },
                 "price": {
                     "$ref": "#/definitions/model.Price"
+                },
+                "sources": {
+                    "description": "Sources lists what gives the user the paid plan. It and AppStore are left\nout unless App Store purchases are configured.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.PlanSource"
+                    }
                 },
                 "status": {
                     "$ref": "#/definitions/model.BillingStatus"
@@ -1913,6 +2102,19 @@
             "x-enum-varnames": [
                 "PlanFree",
                 "PlanPlus"
+            ]
+        },
+        "model.PlanSource": {
+            "type": "string",
+            "enum": [
+                "grandfathered",
+                "stripe",
+                "apple"
+            ],
+            "x-enum-varnames": [
+                "PlanSourceGrandfathered",
+                "PlanSourceStripe",
+                "PlanSourceAppStore"
             ]
         },
         "model.Price": {
