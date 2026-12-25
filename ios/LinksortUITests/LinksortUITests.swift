@@ -218,7 +218,8 @@ final class LinksortUITests: XCTestCase {
     }
 
     /// Tool runs render as one activity card with plain-language copy; raw
-    /// tool names never show. The header has "New chat" instead of "Clear Chat".
+    /// tool names never show. "Clear Chat" after the last message goes
+    /// back to the empty chat.
     func testChatRendersToolActivityCard() throws {
         app.launchArguments += ["-MockSignedIn", "-MockRoute", "chat?send=hello"]
         app.launch()
@@ -227,8 +228,15 @@ final class LinksortUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Done'")).firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'get_links'")).firstMatch.exists)
         XCTAssertTrue(app.buttons["new-chat"].exists)
-        XCTAssertFalse(app.buttons["clear-chat"].exists)
+        let clear = app.buttons["clear-chat"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 10))
         attach("chat-activity")
+
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(reply.exists)
+        XCTAssertFalse(app.buttons["new-chat"].isEnabled)
+        attach("chat-cleared")
     }
 
     func testOpenLinkDetailFromList() throws {

@@ -139,7 +139,8 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Streaming: optimistic user bubble, growing assistant block, activity rows update, final `convertToMessages`, cancel | `ChatModel.send/abort`, `StreamingResponse` — tested | ✅ |
 | A reply that ends in `{"error":true}` failed: an error, and the message goes back to the composer | Same, unless the server kept the message — tested | ✅ |
 | Composer: 2xl pill on gray.50 with a gray.200 border → white with a brand.300 border on focus; borderless growing field "Ask about your links…"; round brand send button at 35% when empty, round gray stop button while streaming; Return sends, Shift+Return newline | `MessageInputView` | ✅ |
-| Header: "Chat" centred, ghost "New chat" (pencil) on the right, disabled when the thread is empty or streaming; no "Clear Chat" in the list | `ChatView` — UI-tested | ✅ |
+| Header: "Chat" centred, ghost "New chat" (pencil) on the right, disabled when the thread is empty or streaming | `ChatView` — UI-tested | ✅ |
+| "Clear Chat": ghost `sm` button centred after the last message; starts a new chat; hidden when the thread is empty, while streaming, and when the assistant is unavailable | `MessageListView` — UI-tested | ✅ |
 | `pageContext` (route + filters / linkId) | `AppState.currentPageContext` | ✅ |
 | Refetch user / links after write tools succeed | `ChatModel.onToolSuccess` → `Store` | ✅ |
 | Automatic link review: `POST /api/conversations/review` once per page load while the pane is visible; 201 → new `link_review` conversation becomes active, `PUT /converse {trigger:"link_review"}` streams the review; 204 → nothing; hidden `link_review_trigger` message; refresh user (`lastLinkReviewAt`) | `ChatModel.startLinkReviewIfDue` from `ChatView` on appear + foreground (once per foreground session; `Message.isHidden` filtered in `groupMessages`) — tested | ✅ |
