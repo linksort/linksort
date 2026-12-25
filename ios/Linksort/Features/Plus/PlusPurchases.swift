@@ -369,8 +369,8 @@ final class PlusPurchases {
         let hadPlus = hasPlus
         let announcements = self.announcements
         do {
-            try await api.sendAppStoreTransaction(transaction.signed)
             await transaction.finish()
+            try await api.sendAppStoreTransaction(transaction.signed)
             guard session == self.session else { return .abandoned }
             unconfirmed.remove(transaction.id)
             refused.remove(transaction.id)
