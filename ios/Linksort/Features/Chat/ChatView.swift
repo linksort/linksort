@@ -144,6 +144,15 @@ struct MessageListView: View {
                             MessageBubbleView(bubble: ChatBubble(id: "streaming", role: .assistant, content: chat.streamingResponse.content, isStreaming: true))
                                 .id("streaming")
                         }
+                        if chat.canAsk, !chat.isStreaming {
+                            HStack {
+                                Spacer()
+                                Button("Clear Chat") { Task { await chat.createConversation() } }
+                                    .buttonStyle(.ls(.ghost, size: .sm))
+                                    .accessibilityIdentifier("clear-chat")
+                                Spacer()
+                            }
+                        }
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }

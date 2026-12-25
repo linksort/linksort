@@ -107,7 +107,7 @@ final class ChatModel {
         }
     }
 
-    /// `handleCreateConversation` ("Clear Chat").
+    /// `handleCreateConversation` ("New chat" and "Clear Chat").
     @discardableResult
     func createConversation(toastOnError: String = "Failed to create conversation") async -> Conversation? {
         guard canAsk else {
