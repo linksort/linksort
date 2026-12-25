@@ -265,6 +265,21 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(store.toasts.toasts.isEmpty)
     }
 
+    /// The 403 has no date. It still beats the answer it contradicts, and
+    /// gives way to a real one.
+    func testARefusalHoldsUntilANewerAnswer() {
+        let store = makeStore()
+        let answered = Date(timeIntervalSince1970: 1_700_000_000)
+        store.user = account(AIConsent(allowed: true, answeredAt: answered))
+        store.noteAIDeclined()
+        store.user = account(AIConsent(allowed: true, answeredAt: answered))
+        XCTAssertEqual(store.access(to: .assistant), .declined, "a late response")
+        store.user = account(AIConsent(allowed: true, answeredAt: answered.addingTimeInterval(1)))
+        XCTAssertEqual(store.access(to: .assistant), .allowed, "turned on again elsewhere")
+        store.clear()
+        XCTAssertNil(store.user)
+    }
+
     /// Auto tags are made on the server at save, so the save itself has to say no.
     func testASaveAsksForNoAIUntilItIsAllowed() async throws {
         let store = makeStore()

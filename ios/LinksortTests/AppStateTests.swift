@@ -79,14 +79,14 @@ final class AppStateTests: XCTestCase {
 
     /// A user as the server sends it, with every feature or none depending on
     /// the plan. `plan: nil` leaves both fields out.
-    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true) -> Data {
+    nonisolated private func user(_ id: String = "u1", plan: String? = "plus", token: String = "token-plus", aiAllowed: Bool? = true, answeredAt: String = "2026-01-02T03:04:05Z") -> Data {
         var u: [String: Any] = ["id": id, "email": "\(id)@example.com", "firstName": "Sam", "token": token, "hasSeenWelcomeTour": true]
         if let plan {
             let has = plan != "free"
             u["plan"] = plan
             u["features"] = ["assistant": has, "autoTags": has, "summaries": has]
         }
-        if let aiAllowed { u["aiConsent"] = ["allowed": aiAllowed, "answeredAt": "2026-01-02T03:04:05Z"] as [String: Any] }
+        if let aiAllowed { u["aiConsent"] = ["allowed": aiAllowed, "answeredAt": answeredAt] as [String: Any] }
         return json(["user": u])
     }
 
@@ -588,6 +588,30 @@ final class AppStateTests: XCTestCase {
         }
         app.signOut()
         XCTAssertFalse(record.allowsAI(token: "token-plus"))
+    }
+
+    /// A refresh that was already on its way when the answer was saved arrives
+    /// after it, with what the server knew before.
+    func testALateRefreshDoesNotUndoTheAnswer() async throws {
+        for (before, answer) in [(nil, true), (nil, false), (true, false), (false, true)] as [(Bool?, Bool)] {
+            let what = "\(String(describing: before)) to \(answer)"
+            let record = AIConsentRecord()
+            let app = await openedApp(aiAllowed: before)
+            FakeProtocol.reset()
+            FakeProtocol.handler = { [self] req in
+                route(req) == "GET /api/users"
+                    ? (200, user(aiAllowed: before))
+                    : (200, user(aiAllowed: answer, answeredAt: "2026-01-02T03:05:00Z"))
+            }
+            FakeProtocol.delay = { [self] req in route(req) == "GET /api/users" ? 0.6 : 0 }
+            let late = Task { @MainActor in try await app.store.refreshUser() }
+            await waitUntil("the refresh is sent") { FakeProtocol.count("GET", "/api/users") == 1 }
+            try await app.store.setAIConsent(allowed: answer)
+            let stale = try await late.value
+            XCTAssertEqual(stale.aiConsent?.allowed, before, "the refresh was late: \(what)")
+            XCTAssertEqual(app.store.user?.aiConsent?.allowed, answer, what)
+            XCTAssertEqual(record.allowsAI(token: "token-plus"), answer, what)
+        }
     }
 
     /// AI was turned off on another client: the message comes back, and the

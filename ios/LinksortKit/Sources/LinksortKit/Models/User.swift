@@ -178,6 +178,18 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         return aiConsent.allowed ? .allowed : .declined
     }
 
+    /// This user with whichever answer about AI is newer, its own or the one
+    /// in `known`. Responses can arrive out of order, so one read before the
+    /// answer was saved must not undo it. An answer is never withdrawn, only
+    /// changed, so a missing one is always older.
+    public func keepingNewestAIConsent(from known: User?) -> User {
+        guard let known, known.id == id, let answer = known.aiConsent else { return self }
+        if let aiConsent, aiConsent.answeredAt ?? .distantPast >= answer.answeredAt ?? .distantPast { return self }
+        var user = self
+        user.aiConsent = answer
+        return user
+    }
+
     /// The account includes an AI feature and hasn't answered yet.
     public var needsAIConsent: Bool {
         aiConsent == nil && UserFeature.allCases.contains(where: has)

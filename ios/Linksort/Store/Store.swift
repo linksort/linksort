@@ -26,8 +26,13 @@ final class Store {
     /// Every user the server sends ends up here: the refreshes, and each
     /// mutation that returns the user.
     var user: User? {
-        didSet { consentRecord.update(for: user) }
+        get { storedUser }
+        set {
+            storedUser = newValue?.keepingNewestAIConsent(from: storedUser)
+            consentRecord.update(for: storedUser)
+        }
     }
+    private var storedUser: User?
     private let consentRecord: AIConsentRecord
     private(set) var linkLists: [LinkQuery: [Link]] = [:]
     private(set) var listStatus: [LinkQuery: LoadStatus] = [:]
@@ -98,9 +103,11 @@ final class Store {
     }
 
     /// The server refused an AI request with `403 ai_consent_declined`: AI was
-    /// turned off on another client.
+    /// turned off on another client. The refusal doesn't say when, so this
+    /// counts as just after the last known answer: a late response can't undo
+    /// it, and any real answer since then replaces it.
     func noteAIDeclined() {
-        user?.aiConsent = AIConsent(allowed: false)
+        user?.aiConsent = AIConsent(allowed: false, answeredAt: user?.aiConsent?.answeredAt?.addingTimeInterval(0.001))
     }
 
     /// Link reads need the stored token. Signing out removes it while the old

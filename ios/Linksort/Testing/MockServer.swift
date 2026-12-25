@@ -48,6 +48,12 @@ final class MockServer: URLProtocol {
         if args.contains("-MockAIUnanswered") { return nil }
         return !args.contains("-MockAIDeclined")
     }()
+    /// Every answer is later than the one before, as on the server.
+    nonisolated(unsafe) private static var aiAnsweredAt = Date(timeIntervalSince1970: 1_725_474_067)
+    private static func answerAI(_ allowed: Bool) {
+        aiAllowed = allowed
+        aiAnsweredAt += 60
+    }
     nonisolated(unsafe) private static var declinesElsewhere = ProcessInfo.processInfo.arguments.contains("-MockAIDeclinedElsewhere")
     nonisolated(unsafe) private static var backgroundObserver: NSObjectProtocol?
     /// `-MockUpgradeRequired`: the AI endpoints (conversations, converse,
@@ -125,7 +131,10 @@ final class MockServer: URLProtocol {
             return (402, json(["code": "upgrade_required", "feature": path.hasSuffix("/summarize") ? "summaries" : "assistant", "message": "Upgrade to Linksort Plus to use the AI assistant."]))
         }
         if isAIRoute(method: method, path: path) {
-            if declinesElsewhere { (aiAllowed, declinesElsewhere) = (false, false) }
+            if declinesElsewhere {
+                declinesElsewhere = false
+                answerAI(false)
+            }
             if aiAllowed == false { return (403, json(["code": "ai_consent_declined", "message": "AI is turned off for this account."])) }
             if aiAllowed == nil { return (500, json(["message": "AI request before consent"])) }
         }
@@ -159,7 +168,7 @@ final class MockServer: URLProtocol {
             return (200, json(["user": self.user(free: free)]))
         case ("PUT", "/api/users/ai-consent"):
             guard let allowed = body?["allowed"] as? Bool else { return (400, json(["message": "Invalid."])) }
-            aiAllowed = allowed
+            answerAI(allowed)
             return (200, json(["user": self.user(free: free)]))
         case ("GET", "/api/links"):
             let q = Dictionary(uniqueKeysWithValues: (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
@@ -324,7 +333,7 @@ final class MockServer: URLProtocol {
 
     private static var aiConsent: Any {
         guard let aiAllowed else { return NSNull() }
-        return ["allowed": aiAllowed, "answeredAt": now] as [String: Any]
+        return ["allowed": aiAllowed, "answeredAt": ISO8601DateFormatter().string(from: aiAnsweredAt)] as [String: Any]
     }
 
     private static let autoTags: [[String: Any]] = [["name": "Technology", "path": "Technology", "count": 2, "children": [String]()]]

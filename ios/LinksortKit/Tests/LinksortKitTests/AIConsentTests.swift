@@ -36,6 +36,35 @@ final class AIConsentTests: XCTestCase {
         XCTAssertEqual(one.access(to: .assistant), .needsPlus)
     }
 
+    /// Responses can arrive out of order: the newest answer wins, and only
+    /// within one account.
+    func testTheNewestAnswerIsKept() throws {
+        let yes = #"{"allowed":true,"answeredAt":"2026-01-02T03:04:05Z"}"#
+        let laterNo = #"{"allowed":false,"answeredAt":"2026-01-02T03:04:05.5Z"}"#
+        let cases: [(known: String, incoming: String, kept: AIAccess)] = [
+            (yes, "null", .allowed),
+            (laterNo, "null", .declined),
+            (laterNo, yes, .declined),
+            (yes, laterNo, .declined),
+            ("null", yes, .allowed),
+            ("null", "null", .unanswered),
+        ]
+        for (known, incoming, kept) in cases {
+            let merged = try user(incoming).keepingNewestAIConsent(from: try user(known))
+            XCTAssertEqual(merged.access(to: .assistant), kept, "\(incoming) after \(known)")
+        }
+
+        // Everything else comes from the incoming user.
+        var renamed = try user("null")
+        renamed.firstName = "New"
+        XCTAssertEqual(renamed.keepingNewestAIConsent(from: try user(yes)).firstName, "New")
+
+        var other = try user(yes)
+        other.id = "u2"
+        XCTAssertNil(try user("null").keepingNewestAIConsent(from: other).aiConsent)
+        XCTAssertNil(try user("null").keepingNewestAIConsent(from: nil).aiConsent)
+    }
+
     private func makeRecord() -> AIConsentRecord {
         let suite = "AIConsentTests"
         let defaults = UserDefaults(suiteName: suite)!
