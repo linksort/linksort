@@ -668,6 +668,26 @@ final class LinksortUITests: XCTestCase {
         XCTAssertTrue(element(containing: "Looked through your links").waitForExistence(timeout: 15))
     }
 
+    func testLargeTextKeepsTheMessageBoxAboveTheKeyboard() throws {
+        let launchArguments = app.launchArguments
+        for size in ["XXXL", "AccessibilityXXXL"] {
+            for (prompt, arguments) in [(consentPrompt, ["-MockAIUnanswered", "-MockRoute", "chat"]), (plusPrompt, ["-MockUpgradeRequired", "-MockLosesPlus", "-MockRoute", "chat?send=hello"])] {
+                app.launchArguments = launchArguments + ["-MockSignedIn", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"] + arguments
+                app.launch()
+                XCTAssertTrue(prompt.waitForExistence(timeout: 15), size)
+                let input = app.textViews["chat-input"]
+                input.tap()
+                input.typeText("more")
+                attach("chat-\(prompt.identifier)-\(size)")
+                let keyboard = app.keyboards.firstMatch
+                let bottom = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+                XCTAssertLessThanOrEqual(input.frame.maxY, bottom, size)
+                XCTAssertLessThanOrEqual(app.buttons["chat-send"].frame.maxY, bottom, size)
+                XCTAssertTrue(prompt.staticTexts["AI assistant"].isHittable, "the card is still on screen at \(size)")
+            }
+        }
+    }
+
     /// The question waits for the tour, then opens. Closing it answers nothing.
     func testTheQuestionWaitsForTheTourAndCanBeClosed() throws {
         launchUnanswered("tour")
