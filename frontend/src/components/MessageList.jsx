@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Box, VStack } from "@chakra-ui/react";
+import { Box, Button, Flex, VStack } from "@chakra-ui/react";
 
 import MessageItem from "./MessageItem";
 
@@ -186,6 +186,14 @@ export default function MessageList({
               isStreaming: true
             }}
           />
+        )}
+
+        {canUseAssistant && !isStreaming && (
+          <Flex>
+            <Button onClick={handleCreateConversation} variant="ghost" margin="auto" size="sm">
+              Clear Chat
+            </Button>
+          </Flex>
         )}
 
       </VStack>
