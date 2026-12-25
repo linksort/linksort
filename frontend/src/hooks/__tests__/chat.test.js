@@ -1,4 +1,7 @@
 import { renderHook, act } from '@testing-library/react-hooks';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ChakraProvider } from '@chakra-ui/react';
+import MessageInput from '../../components/MessageInput';
 import { QueryClient, QueryClientProvider } from 'react-query';
 import {
   useChat,
@@ -321,7 +324,7 @@ describe('useConverse trigger requests', () => {
   });
 });
 
-describe('useChat 402 draft preservation', () => {
+describe('useChat draft preservation', () => {
   let queryClient;
   let wrapper;
 
@@ -350,6 +353,49 @@ describe('useChat 402 draft preservation', () => {
   afterEach(() => {
     jest.clearAllMocks();
     window.__SERVER_DATA__ = {};
+  });
+
+  it.each([
+    ['interrupted reply', ''],
+    ['interrupted reply', 'A newer draft'],
+    ['HTTP 500', ''],
+  ])('handles %s without losing the draft (%s)', async (failure, newer) => {
+    const conversation = { id: 'conv-1', messages: [] };
+    const key = ['conversations', 'detail', conversation.id];
+    queryClient.setQueryData(['conversations', 'list'], [conversation]);
+    queryClient.setQueryData(key, conversation);
+    apiFetch.mockResolvedValue({ conversation });
+    let finish;
+    global.fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+
+    function Composer() {
+      const chat = useChat();
+      return <>
+        <MessageInput onSendMessage={chat.handleSendMessage} isStreaming={chat.isStreaming} />
+        <span>{chat.streamingStatus}</span>
+      </>;
+    }
+    render(<ChakraProvider><Composer /></ChakraProvider>, { wrapper });
+    const errors = () => screen.queryAllByText('Failed to send message').length;
+    const previousErrors = errors();
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'Original question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(input).toHaveValue('');
+    if (newer) fireEvent.change(input, { target: { value: newer } });
+
+    const read = jest.fn()
+      .mockResolvedValueOnce({ value: new TextEncoder().encode('{"textDelta":"Partial"}\n{"er') })
+      .mockResolvedValueOnce({ value: new TextEncoder().encode('ror":true}\n') })
+      .mockResolvedValue({ done: true });
+    finish(failure === 'HTTP 500'
+      ? { ok: false, status: 500, json: async () => ({ message: 'Something has gone wrong' }) }
+      : { ok: true, body: { getReader: () => ({ read }) } });
+
+    await screen.findByText('error');
+    await waitFor(() => expect(errors()).toBe(previousErrors + 1));
+    expect(input).toHaveValue(newer || 'Original question');
+    await waitFor(() => expect(queryClient.getQueryData(key).messages).toEqual([]));
   });
 
   it('saves unsentDraft when creating a conversation returns 402', async () => {

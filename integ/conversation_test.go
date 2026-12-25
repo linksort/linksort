@@ -3,6 +3,7 @@ package integ_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/steinfletcher/apitest"
 	jsonpath "github.com/steinfletcher/apitest-jsonpath"
 
+	"github.com/linksort/linksort/handler"
 	"github.com/linksort/linksort/model"
 	"github.com/linksort/linksort/testutil"
 )
@@ -192,6 +194,69 @@ func TestGetConversations(t *testing.T) {
 				End()
 		})
 	}
+}
+
+func TestConverseInterruptedStream(t *testing.T) {
+	ctx := context.Background()
+	u, _ := testutil.NewUser(t, ctx)
+	failure := errors.New("private model failure")
+	for _, tc := range []struct {
+		name   string
+		turns  []testutil.MockTurn
+		status int
+		body   string
+	}{
+		{"before first event", []testutil.MockTurn{{StreamErr: failure}}, 500, `{"message":"Something has gone wrong"}`},
+		{"after first event", []testutil.MockTurn{{Text: "Partial", StreamErr: failure}}, 200, `{"textDelta":"Partial "}
+{"error":true}`},
+		{"after a tool", []testutil.MockTurn{
+			{ToolCalls: []testutil.MockToolCall{{ID: "t", Name: "get_links", Input: "{}"}}},
+			{StreamErr: failure},
+		}, 200, `{"toolUseDelta":{"id":"t","name":"get_links","type":"request"}}
+{"toolUseDelta":{"id":"t","name":"get_links","type":"response","status":"success"}}
+{"error":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conv, err := testutil.NewConversation(t, ctx, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ai := &testutil.MockBedrockClient{}
+			ai.SetScript(tc.turns...)
+			h := testutil.HandlerWith(func(c *handler.Config) { c.BedrockClient = ai })
+			path := "/api/conversations/" + conv.ID
+			rec := call(t, h, http.MethodPut, path+"/converse", u, `{"message":"Hi"}`)
+			expectStatus(t, rec, tc.status)
+			assertEqual(t, strings.TrimSpace(rec.Body.String()), tc.body)
+			history := call(t, h, http.MethodGet, path, u, "")
+			assertEqual(t, decode(t, history)["conversation"].(obj)["length"], 0)
+		})
+	}
+}
+
+type failingMessageStore struct{ model.ConversationStore }
+
+func (failingMessageStore) PutMessages(context.Context, *model.Conversation, []*model.Message) ([]*model.Message, error) {
+	return nil, errors.New("private storage failure")
+}
+
+func TestConverseSaveFailure(t *testing.T) {
+	ctx := context.Background()
+	u, _ := testutil.NewUser(t, ctx)
+	conv, err := testutil.NewConversation(t, ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ai := &testutil.MockBedrockClient{}
+	ai.SetScript(testutil.MockTurn{Text: "Reply"})
+	h := testutil.HandlerWith(func(c *handler.Config) {
+		c.BedrockClient = ai
+		c.ConversationStore = failingMessageStore{c.ConversationStore}
+	})
+	rec := call(t, h, http.MethodPut, "/api/conversations/"+conv.ID+"/converse", u, `{"message":"Hi"}`)
+	expectStatus(t, rec, http.StatusOK)
+	assertEqual(t, strings.TrimSpace(rec.Body.String()), `{"textDelta":"Reply "}
+{"error":true}`)
 }
 
 func TestConverse(t *testing.T) {

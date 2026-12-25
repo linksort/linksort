@@ -245,6 +245,12 @@ func (a *Agent) Act(ctx context.Context, beforeCall func() error) error {
 			}
 		}
 
+		// The reader can fail after delivering deltas. Don't send a partial
+		// message back to the model or execute an incomplete tool request.
+		if err := respStream.Err(); err != nil {
+			return err
+		}
+
 		a.Messages = append(a.Messages, nextMessage)
 		// Send completed message to the stream
 		a.Stream <- nextMessage

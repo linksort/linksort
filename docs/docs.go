@@ -1916,6 +1916,10 @@ const docTemplate = `{
         "model.ConverseEvent": {
             "type": "object",
             "properties": {
+                "error": {
+                    "description": "Error ends the stream without a completed turn. Details stay on the server.",
+                    "type": "boolean"
+                },
                 "textDelta": {
                     "type": "string"
                 },

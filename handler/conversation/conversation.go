@@ -269,6 +269,12 @@ func (s *config) Converse(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if isFirstEvent {
+				// The controller already reported the failure. Until we flush
+				// the first delta we can still send a regular HTTP error.
+				if event.Error {
+					payload.WriteInternalServerError(w)
+					return
+				}
 				// Set headers for SSE
 				w.Header().Set("Content-Type", "text/event-stream")
 				w.Header().Set("Cache-Control", "no-cache")

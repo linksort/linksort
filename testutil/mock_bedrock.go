@@ -30,6 +30,8 @@ type MockToolCall struct {
 type MockTurn struct {
 	Text      string
 	ToolCalls []MockToolCall
+	// StreamErr fails the call immediately or interrupts it after Text.
+	StreamErr error
 }
 
 // MockBedrockClient implements a mock version of the BedrockClient interface
@@ -74,6 +76,7 @@ type MockEventReader struct {
 	events []types.ConverseStreamOutput
 	index  int
 	ch     chan types.ConverseStreamOutput
+	err    error
 }
 
 func (r *MockEventReader) Next() (types.ConverseStreamOutput, error) {
@@ -90,6 +93,9 @@ func (r *MockEventReader) Close() error {
 }
 
 func (r *MockEventReader) Err() error {
+	if r.index == len(r.events) {
+		return r.err
+	}
 	return nil
 }
 
@@ -131,6 +137,9 @@ func (m *MockBedrockClient) ConverseStream(
 	optFns ...func(*bedrockruntime.Options),
 ) (agent.ConverseStreamOutputStreamGetter, error) {
 	turn := m.nextTurn()
+	if turn.StreamErr != nil && turn.Text == "" {
+		return nil, turn.StreamErr
+	}
 
 	events := []types.ConverseStreamOutput{
 		&types.ConverseStreamOutputMemberMessageStart{
@@ -192,17 +201,19 @@ func (m *MockBedrockClient) ConverseStream(
 		stopReason = types.StopReasonToolUse
 	}
 
-	events = append(events,
-		&types.ConverseStreamOutputMemberMessageStop{
-			Value: types.MessageStopEvent{
-				StopReason: stopReason,
+	if turn.StreamErr == nil {
+		events = append(events,
+			&types.ConverseStreamOutputMemberMessageStop{
+				Value: types.MessageStopEvent{
+					StopReason: stopReason,
+				},
 			},
-		},
-	)
+		)
+	}
 
 	reader := &MockEventReader{
 		events: events,
-		index:  0,
+		err:    turn.StreamErr,
 	}
 
 	return &MockResponseStream{
