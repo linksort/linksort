@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { ChakraProvider } from "@chakra-ui/react";
 import { MemoryRouter, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "react-query";
@@ -217,6 +217,57 @@ describe("LinkView summary gating", () => {
       expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("upgrade-prompt")).not.toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it.each([
+    ["is slow", () => new Promise(() => {})],
+    ["fails", () => Promise.reject(new Error("offline"))],
+  ])("asks for a summary once when the cached answer is a stale yes and the user refresh %s", async (_, refresh) => {
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const staleUser = {
+      ...freeUser,
+      plan: "plus",
+      features: { assistant: true, autoTags: true, summaries: true },
+      aiConsent: { allowed: true, answeredAt: "2026-12-24T12:00:00Z" },
+    };
+
+    apiFetch.mockImplementation((url) => {
+      if (url === "/api/links/link-1/summarize") {
+        return new Promise((resolve, reject) =>
+          setTimeout(
+            () =>
+              reject(
+                new ApiError(
+                  {
+                    message: "AI is turned off for this account.",
+                    code: "ai_consent_declined",
+                  },
+                  403
+                )
+              ),
+            20
+          )
+        );
+      }
+      if (url === "/api/users") return refresh();
+      return Promise.resolve({ link: baseLink });
+    });
+
+    renderLinkView(staleUser, baseLink);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
+    });
+    // Long enough for a repeated request to show up.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+
+    expect(
+      apiFetch.mock.calls.filter(([url]) => url === "/api/links/link-1/summarize")
+    ).toHaveLength(1);
+    expect(screen.getByTestId("ai-disabled-notice")).toBeInTheDocument();
     consoleErrorSpy.mockRestore();
   });
 
