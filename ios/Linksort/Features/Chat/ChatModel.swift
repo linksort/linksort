@@ -129,7 +129,7 @@ final class ChatModel {
         } catch APIError.aiConsentDeclined {
             return nil
         } catch {
-            toasts.error(toastOnError, description: (error as? APIError)?.message ?? error.localizedDescription)
+            toasts.error(toastOnError, because: error)
             return nil
         }
     }
@@ -262,12 +262,15 @@ final class ChatModel {
                     onToolSuccess?(delta.name)
                 }
             }
+            // Signing out ends the stream like this too, after `reset`.
+            guard isStreaming else { return }
             // Append the final content to the local cache (`convertToMessages`).
             var updated = conversationDetails[conversationId] ?? Conversation(id: conversationId)
             updated.messages.append(contentsOf: MessageGrouping.convertToMessages(streamingResponse.content))
             conversationDetails[conversationId] = updated
             streamingStatus = .done
-        } catch let e as APIError {
+        } catch {
+            let e = error as? APIError ?? .unknown(error.localizedDescription)
             if e == .cancelled {
                 // Keep whatever streamed so far.
                 if !streamingResponse.isEmpty {
@@ -283,17 +286,19 @@ final class ChatModel {
             } else if e == .aiConsentDeclined {
                 streamingStatus = .idle
                 await rollBack(request, in: conversationId)
+            } else if request.message == nil {
+                // A link review: the person sent nothing that could have failed.
+                #if DEBUG
+                print("Link review failed: \(e)")
+                #endif
+                streamingStatus = .idle
+                await rollBack(request, in: conversationId)
             } else {
                 streamingError = e.message
                 streamingStatus = .error
                 toasts.error("Failed to send message", description: e.message)
                 await rollBack(request, in: conversationId)
             }
-        } catch {
-            streamingError = error.localizedDescription
-            streamingStatus = .error
-            toasts.error("Failed to send message", description: error.localizedDescription)
-            await rollBack(request, in: conversationId)
         }
         streamingResponse = StreamingResponse()
     }

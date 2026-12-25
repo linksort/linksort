@@ -198,6 +198,17 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
         return user
     }
 
+    /// This user, or `known` if the server saved that one later. Every response
+    /// has the whole user, so one read before a folder, a tag or the profile
+    /// changed must not undo the change when it arrives after it.
+    public func keepingNewest(from known: User?) -> User {
+        guard let known, known.id == id else { return self }
+        // The answer to a change has the full date, and later reads have it cut
+        // to a millisecond. That doesn't make them older.
+        let isOlder = known.updatedAt.timeIntervalSince(updatedAt) > 0.002
+        return isOlder ? known.keepingNewestAIConsent(from: self) : keepingNewestAIConsent(from: known)
+    }
+
     /// The account includes an AI feature and hasn't answered yet.
     public var needsAIConsent: Bool {
         aiConsent == nil && hasPlus

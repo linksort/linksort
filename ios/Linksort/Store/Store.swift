@@ -24,11 +24,11 @@ final class Store {
     // MARK: Cached data
 
     /// Every user the server sends ends up here: the refreshes, and each
-    /// mutation that returns the user.
+    /// mutation that returns the user. They can arrive out of order.
     var user: User? {
         get { storedUser }
         set {
-            storedUser = newValue?.keepingNewestAIConsent(from: storedUser)
+            storedUser = newValue?.keepingNewest(from: storedUser)
             consentRecord.update(for: storedUser)
             api.setKnownAIConsent(storedUser?.aiConsent)
         }
@@ -348,7 +348,7 @@ final class Store {
     func summarize(linkId: String) async {
         guard access(to: .summaries) == .allowed else { return }
         refusedSummaries.remove(linkId)
-        let asker = user
+        let known = user?.aiConsent
         do {
             let link = try await api.summarizeLink(id: linkId)
             linkDetails[linkId] = link
@@ -359,7 +359,7 @@ final class Store {
             refusedSummaries.insert(linkId)
         } catch APIError.aiConsentDeclined {
             // The link page shows the AI prompt.
-            if user?.id == asker?.id { noteAIDeclined(after: asker?.aiConsent) }
+            noteAIDeclined(after: known)
         } catch {
             // Marked as summarized either way, so the page doesn't ask again.
             if var l = linkDetails[linkId] {

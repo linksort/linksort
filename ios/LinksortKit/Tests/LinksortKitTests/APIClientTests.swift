@@ -236,6 +236,43 @@ final class APIClientTests: XCTestCase {
         XCTAssertFalse(unauthorizedCalled.get())
     }
 
+    /// The token changes while a request is on its way: someone signed out
+    /// (`nil`), or someone else signed in.
+    func testAnAnswerAfterTheSessionEndedIsDropped() async throws {
+        let body = try Fixtures.data("user.json")
+        for next in [nil, "other"] as [String?] {
+            for status in [200, 401, 402, 403, 500] {
+                let what = "\(status), then \(next ?? "signed out")"
+                let keychain = InMemoryKeychain(token: "tok")
+                let client = APIClient(baseURL: URL(string: "https://linksort.test")!, session: MockURLProtocol.makeSession(), tokenProvider: keychain)
+                let calls = Locked(0)
+                client.setUnauthorizedHandler { calls.withValue { $0 += 1 } }
+                client.setUpgradeRequiredHandler { calls.withValue { $0 += 1 } }
+                client.setAIConsentDeclinedHandler { _ in calls.withValue { $0 += 1 } }
+                let code = [402: "upgrade_required", 403: "ai_consent_declined"][status] ?? "other"
+                let answer = status == 200 ? body : Data(#"{"code":"\#(code)"}"#.utf8)
+                MockURLProtocol.handler = { _ in
+                    if let next { keychain.saveToken(next) } else { keychain.deleteToken() }
+                    return .init(status: status, body: answer)
+                }
+                do {
+                    _ = try await client.getUser()
+                    XCTFail("expected an error: \(what)")
+                } catch {
+                    XCTAssertEqual(error as? APIError, .cancelled, what)
+                }
+                keychain.saveToken("tok")
+                do {
+                    for try await _ in client.converse(conversationId: "c1", ConverseRequest(message: "hi")) {}
+                    XCTFail("expected an error in the chat: \(what)")
+                } catch {
+                    XCTAssertEqual(error as? APIError, .cancelled, "chat: \(what)")
+                }
+                XCTAssertEqual(calls.get(), 0, what)
+            }
+        }
+    }
+
     func testImportPocketIsMultipart() async throws {
         MockURLProtocol.handler = { _ in .init(status: 200, body: #"{"imported":12}"#.data(using: .utf8)!) }
         let client = makeClient()

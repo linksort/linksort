@@ -143,7 +143,7 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | "Clear Chat": ghost `sm` button centred after the last message; starts a new chat; hidden when the thread is empty, while streaming, and when the assistant is unavailable | `MessageListView` — UI-tested | ✅ |
 | `pageContext` (route + filters / linkId) | `AppState.currentPageContext` | ✅ |
 | Refetch user / links after write tools succeed | `ChatModel.onToolSuccess` → `Store` | ✅ |
-| Automatic link review: `POST /api/conversations/review` once per page load while the pane is visible; 201 → new `link_review` conversation becomes active, `PUT /converse {trigger:"link_review"}` streams the review; 204 → nothing; hidden `link_review_trigger` message; refresh user (`lastLinkReviewAt`) | `ChatModel.startLinkReviewIfDue` from `ChatView` on appear + foreground (once per foreground session; `Message.isHidden` filtered in `groupMessages`) — tested | ✅ |
+| Automatic link review: `POST /api/conversations/review` once per page load while the pane is visible; 201 → new `link_review` conversation becomes active, `PUT /converse {trigger:"link_review"}` streams the review; 204 → nothing; hidden `link_review_trigger` message; refresh user (`lastLinkReviewAt`); failures are only logged | `ChatModel.startLinkReviewIfDue` from `ChatView` on appear + foreground (once per foreground session; `Message.isHidden` filtered in `groupMessages`) — tested | ✅ |
 | Clickable choice prompts: trailing ```` ```choices ```` block stripped (incl. partial block mid-stream) and rendered as brand outline **pill** buttons on white; only the latest assistant message is live; answered prompts inactive with the chosen option solid; tap sends the text verbatim | `Choices.split` (port of `utils/choices.js`, tested), `ChatBubble.displayContent/.choices`, `ChoiceButtons` — UI-tested with `-MockLinkReview` | ✅ |
 
 ## Graph (`Graph.jsx`, `GraphInfoPanel.jsx`)
@@ -205,7 +205,8 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | iPhone + iPad layouts; Dynamic Type; VoiceOver labels | ✅ |
 | Dark theme following the system setting (web only so far; the app is fixed to light in `LinksortApp.swift`) | Not implemented yet |
 | 401 → sign out; connectivity error screen with retry | ✅ |
-| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (88 Kit + 138 app unit tests, 60 UI tests + 2 E2E) |
+| (iOS) An answer that arrives after signing out or switching accounts is dropped (`APIClient`), and a late answer never replaces a newer copy of the user (`Store.saveUser`) | ✅ (tested) |
+| Unit tests (API decoding, NDJSON, errors, filter persistence, groupMessages, tool activity, choices, highlights, gradient hash, tags, Keychain across instances, who may use the app) + UI tests with mocks + opt-in share-sheet end-to-end tests | ✅ (88 Kit + 135 app unit tests, 60 UI tests + 2 E2E) |
 | README, AGENTS.md, docs/APP_STORE.md | ✅ |
 | App Store readiness: alpha-free icon, privacy manifests, `ITSAppUsesNonExemptEncryption`, shared version/build numbers, archive + screenshot scripts | ✅ (`docs/APP_STORE.md`) |
 
