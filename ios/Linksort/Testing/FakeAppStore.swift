@@ -78,30 +78,30 @@ final class FakeAppStore: AppStoreClient {
     }
 
     /// A renewal, or a purchase made on another device.
-    func deliver(for accountToken: UUID?) {
-        sendUpdate.yield(addUnfinished(for: accountToken))
+    func deliver(for accountToken: UUID?, isCurrent: Bool = true) {
+        sendUpdate.yield(addUnfinished(for: accountToken, isCurrent: isCurrent))
     }
 
     /// StoreKit reports a transaction again, newly signed, when it has expired
     /// or was renewed.
-    func reportAgain(_ id: UInt64, for accountToken: UUID?) {
-        sendUpdate.yield(StoreTransaction(id: id, accountToken: accountToken, signed: "signed-\(id)-again") { [weak self] in
+    func reportAgain(_ id: UInt64, for accountToken: UUID?, isCurrent: Bool = true) {
+        sendUpdate.yield(StoreTransaction(id: id, accountToken: accountToken, isCurrent: isCurrent, signed: "signed-\(id)-again") { [weak self] in
             await self?.finish(id)
         })
     }
 
     @discardableResult
-    func addUnfinished(for accountToken: UUID?) -> StoreTransaction {
-        let transaction = makeTransaction(for: accountToken)
+    func addUnfinished(for accountToken: UUID?, isCurrent: Bool = true) -> StoreTransaction {
+        let transaction = makeTransaction(for: accountToken, isCurrent: isCurrent)
         // It may have been reported, and finished, before the purchase returns.
         if !finished.contains(transaction.id) { unfinished.append(transaction) }
         return transaction
     }
 
-    func makeTransaction(for accountToken: UUID?) -> StoreTransaction {
+    func makeTransaction(for accountToken: UUID?, isCurrent: Bool = true) -> StoreTransaction {
         lastID += 1
         let id = lastID
-        return StoreTransaction(id: id, accountToken: accountToken, signed: "signed-\(id)") { [weak self] in
+        return StoreTransaction(id: id, accountToken: accountToken, isCurrent: isCurrent, signed: "signed-\(id)") { [weak self] in
             await self?.finish(id)
         }
     }

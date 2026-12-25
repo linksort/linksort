@@ -16,6 +16,8 @@ struct StoreTransaction: Sendable {
     let id: UInt64
     /// The Linksort account it was bought for.
     let accountToken: UUID?
+    /// Neither expired nor refunded.
+    let isCurrent: Bool
     /// What the server checks.
     let signed: String
     /// Until this is called StoreKit delivers the transaction again.
@@ -119,7 +121,8 @@ final class StoreKitClient: AppStoreClient {
 
     nonisolated private static func transaction(_ result: VerificationResult<StoreKit.Transaction>) -> StoreTransaction? {
         guard case let .verified(transaction) = result else { return nil }
-        return StoreTransaction(id: transaction.id, accountToken: transaction.appAccountToken, signed: result.jwsRepresentation) {
+        let isCurrent = transaction.revocationDate == nil && transaction.expirationDate.map { $0 > Date() } ?? true
+        return StoreTransaction(id: transaction.id, accountToken: transaction.appAccountToken, isCurrent: isCurrent, signed: result.jwsRepresentation) {
             await transaction.finish()
         }
     }
