@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,7 +49,8 @@ type Store struct {
 	apiKey *ecdsa.PrivateKey
 
 	mu            sync.Mutex
-	subscriptions map[string]appstore.Subscription // by original transaction ID
+	subscriptions map[string]appstore.Subscription   // by original transaction ID
+	transactions  map[string][]*appstore.Transaction // likewise, oldest first
 	notifications []string
 	fail          http.HandlerFunc
 }
@@ -61,10 +63,12 @@ func New(t testing.TB) *Store {
 		t:             t,
 		apiKey:        newKey(t, elliptic.P256()),
 		subscriptions: map[string]appstore.Subscription{},
+		transactions:  map[string][]*appstore.Transaction{},
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /inApps/v1/subscriptions/{id}", s.getSubscriptions)
+	mux.HandleFunc("GET /inApps/v2/history/{id}", s.getHistory)
 	mux.HandleFunc("PUT /inApps/v1/transactions/{id}/appAccountToken", s.putAppAccountToken)
 	mux.HandleFunc("POST /inApps/v1/notifications/history", s.postNotificationHistory)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +134,7 @@ func NewSubscription(env appstore.Environment, originalTransactionID string) app
 			ProductID:             ProductID,
 			Environment:           env,
 			OwnershipType:         "PURCHASED",
+			Reason:                "PURCHASE",
 			PurchaseDate:          start,
 			OriginalPurchaseDate:  start,
 			ExpiresDate:           end,
@@ -147,11 +152,21 @@ func NewSubscription(env appstore.Environment, originalTransactionID string) app
 	}
 }
 
-// SetSubscription adds or replaces a subscription.
+// SetSubscription adds or replaces a subscription. If its transaction has a new
+// ID, the ones before stay in the history.
 func (s *Store) SetSubscription(sub appstore.Subscription) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.subscriptions[sub.Transaction.OriginalTransactionID] = sub
+	s.set(sub)
+}
+
+func (s *Store) set(sub appstore.Subscription) {
+	t := sub.Transaction
+	id := t.OriginalTransactionID
+	s.subscriptions[id] = sub
+	s.transactions[id] = append(slices.DeleteFunc(s.transactions[id], func(old *appstore.Transaction) bool {
+		return old.TransactionID == t.TransactionID
+	}), t)
 }
 
 // AppAccountToken returns the token on a subscription.
@@ -253,7 +268,41 @@ func (s *Store) putAppAccountToken(w http.ResponseWriter, r *http.Request) {
 	t := *sub.Transaction
 	t.AppAccountToken = body.AppAccountToken
 	sub.Transaction = &t
-	s.subscriptions[t.OriginalTransactionID] = sub
+	s.set(sub)
+}
+
+func (s *Store) getHistory(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.transactions[r.PathValue("id")]
+	if len(all) == 0 {
+		WriteError(w, 4040010, "Transaction id not found.")
+		return
+	}
+	start := 0
+	if revision := r.URL.Query().Get("revision"); revision != "" {
+		var err error
+		if start, err = strconv.Atoi(revision); err != nil || start < 0 || start > len(all) {
+			WriteError(w, 4000005, "Invalid request revision.")
+			return
+		}
+	}
+	end := min(start+pageSize, len(all))
+	signed := []string{}
+	for _, t := range all[start:end] {
+		signed = append(signed, s.Chain.Sign(t))
+	}
+	res := map[string]any{
+		"bundleId":           all[0].BundleID,
+		"environment":        all[0].Environment,
+		"signedTransactions": signed,
+		"hasMore":            end < len(all),
+		"revision":           strconv.Itoa(end),
+	}
+	if all[0].Environment == appstore.Production {
+		res["appAppleId"] = AppAppleID
+	}
+	_ = json.NewEncoder(w).Encode(res)
 }
 
 // postNotificationHistory ignores the filters in the request, except that the
