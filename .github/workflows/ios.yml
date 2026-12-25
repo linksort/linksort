@@ -24,7 +24,7 @@ jobs:
     # -large or -xlarge labels: those are billed. The tests stalled on the
     # xcode-27 runner in December 2026.
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 65
     defaults:
       run:
         shell: bash # with pipefail
@@ -61,7 +61,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       - name: Test
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           xcodebuild test-without-building -scheme Linksort \
             -destination "id=$UDID" -derivedDataPath build/DerivedData \
