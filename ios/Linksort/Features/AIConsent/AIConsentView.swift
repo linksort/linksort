@@ -26,7 +26,7 @@ struct AIConsentView: View {
                     item("AWS Bedrock (Amazon)", "Runs the assistant, link reviews and summaries. It can receive your first name, chat messages, folders and saved links, with their page text, notes and highlights.")
                     item("Google Cloud", "Picks auto tags for the links you save. It receives the text of the page.")
                     LSDivider()
-                    item("Reading pages stays on either way", "When you save a link, Linksort reads the page. If it can't, Context.dev, String or Diffbot may read it for us, and Iframely looks up its title, description and image. They receive the address of the page. We don't use them for AI features.")
+                    item("Reading pages stays on either way", "When you save a link, Linksort reads the page. If it can't, Context.dev, String or Diffbot may read it for us, and Iframely looks up its title, description and image. They receive the address of the page. Reading a page isn't an AI feature.")
                     LSDivider()
                     paragraph("Your answer applies to the app and the web. You can change it under Account in this app. If you don't allow AI, everything else keeps working.")
                     SwiftUI.Link("Privacy policy", destination: LinksortConfig.privacyURL)
