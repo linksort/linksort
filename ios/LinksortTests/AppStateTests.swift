@@ -318,6 +318,74 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(keychain.getToken())
     }
 
+    // MARK: - Signing out
+
+    /// The old screens are still fading out when the token is gone, and they
+    /// ask for the list and the link again. Nothing may be sent (it would be
+    /// refused and flash "Unauthorized"), and the next sign-in still loads.
+    func testNoLinksAreFetchedAfterSigningOut() async throws {
+        let (app, _) = await signedInApp()
+        FakeProtocol.handler = { [self] req in
+            if route(req) == "POST /api/users/sessions" { return (201, user()) }
+            if route(req) == "DELETE /api/users/sessions" { return (204, Data()) }
+            guard req.value(forHTTPHeaderField: "Authorization") == "Bearer token-plus" else {
+                return (401, json(["message": "Unauthorized"]))
+            }
+            let link: [String: Any] = ["id": "l1", "url": "https://example.com/l1", "title": "One"]
+            return req.url?.path == "/api/links" ? (200, json(["links": [link]])) : (200, json(["link": link]))
+        }
+        let query = LinkQuery()
+
+        app.signOut()
+        await app.store.fetchLinks(query, force: true)
+        await app.store.fetchLink(id: "l1")
+
+        XCTAssertEqual(FakeProtocol.count("GET", "/api/links"), 0)
+        XCTAssertEqual(FakeProtocol.count("GET", "/api/links/l1"), 0)
+        XCTAssertNil(app.store.status(for: query).error, "the list has no error to show")
+        XCTAssertNil(app.store.status(forLink: "l1").error, "the link page has no error to show")
+
+        try await app.signIn(email: "sam@example.com", password: "secret1")
+        await app.store.fetchLinks(query)
+        await app.store.fetchLink(id: "l1")
+        XCTAssertEqual(app.store.links(for: query)?.map(\.id), ["l1"])
+        XCTAssertEqual(app.store.link(id: "l1")?.title, "One")
+    }
+
+    /// A request of the old session can be answered after the next sign-in.
+    func testALate401FromTheOldSessionLeavesTheNewOneAlone() async throws {
+        let (app, keychain) = await signedInApp()
+        FakeProtocol.reset()
+        FakeProtocol.handler = { [self] req in
+            switch route(req) {
+            case "GET /api/users": return (401, json(["message": "Unauthorized"]))
+            case "POST /api/users/sessions": return (201, user("u9", token: "token-other"))
+            default: return (204, Data())
+            }
+        }
+        FakeProtocol.delay = { [self] req in route(req) == "GET /api/users" ? 0.6 : 0 }
+        let late = Task { @MainActor () -> Bool in
+            do {
+                _ = try await app.store.refreshUser()
+                return false
+            } catch {
+                return (error as? APIError) == .unauthorized
+            }
+        }
+        await waitUntil("the old session's request is sent") { FakeProtocol.count("GET", "/api/users") == 1 }
+
+        app.signOut()
+        try await app.signIn(email: "other@example.com", password: "secret1")
+        XCTAssertEqual(keychain.getToken(), "token-other")
+
+        let was401 = await late.value
+        XCTAssertTrue(was401)
+        await settle()
+        XCTAssertEqual(app.session, .signedIn)
+        XCTAssertEqual(keychain.getToken(), "token-other")
+        XCTAssertNil(app.signedOutReason)
+    }
+
     // MARK: - 402 upgrade_required
 
     func testA402RefreshesTheUserOnceAndSignsOutAnAccountThatIsNowFree() async throws {

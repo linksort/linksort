@@ -46,7 +46,12 @@ public final class APIClient: Sendable {
         self.tokenProvider = tokenProvider
     }
 
-    /// Called whenever the server answers `401`.
+    /// Whether a request made now would carry a bearer token.
+    public var hasToken: Bool { tokenProvider.currentToken()?.isEmpty == false }
+
+    /// Called when the server answers `401`, unless a different token has been
+    /// stored since: a late answer to the previous session's request says
+    /// nothing about the new one.
     public func setUnauthorizedHandler(_ handler: (@Sendable () -> Void)?) {
         unauthorizedHandler.set(handler)
     }
@@ -60,11 +65,16 @@ public final class APIClient: Sendable {
     /// Tells the handlers about a failed response.
     private static func report(
         _ error: APIError,
+        for request: URLRequest,
+        tokenProvider: TokenProviding,
         unauthorized: Locked<(@Sendable () -> Void)?>,
         upgradeRequired: Locked<(@Sendable () -> Void)?>
     ) {
         switch error {
-        case .unauthorized: unauthorized.get()?()
+        case .unauthorized:
+            if let token = tokenProvider.currentToken(), !token.isEmpty,
+               request.value(forHTTPHeaderField: "Authorization") != "Bearer \(token)" { return }
+            unauthorized.get()?()
         case .upgradeRequired: upgradeRequired.get()?()
         default: break
         }
@@ -160,7 +170,7 @@ public final class APIClient: Sendable {
         if http.statusCode >= 400 {
             let err = APIError.from(status: http.statusCode, data: data)
             if reportingFailures {
-                APIClient.report(err, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
+                APIClient.report(err, for: request, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
             }
             throw err
         }
@@ -376,6 +386,7 @@ public final class APIClient: Sendable {
             return r
         }()
         let session = self.session
+        let tokenProvider = self.tokenProvider
         let unauthorizedHandler = self.unauthorizedHandler
         let upgradeRequiredHandler = self.upgradeRequiredHandler
 
@@ -388,7 +399,7 @@ public final class APIClient: Sendable {
                         var data = Data()
                         for try await b in bytes { data.append(b) }
                         let err = APIError.from(status: http.statusCode, data: data)
-                        APIClient.report(err, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
+                        APIClient.report(err, for: req, tokenProvider: tokenProvider, unauthorized: unauthorizedHandler, upgradeRequired: upgradeRequiredHandler)
                         throw err
                     }
                     var buffer = NDJSONLineBuffer()
