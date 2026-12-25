@@ -19,11 +19,12 @@ To get started, you might try asking me to:
 
 """
 
-/// The intro for an account without the assistant (`GATED_INTRO`).
+/// The intro while the account hasn't allowed AI.
 public let chatIntroMessageUntilAIIsAllowed = """
 Once you allow AI, the assistant can organize your links into folders, answer questions about saved articles, and review new links for you.
 """
 
+/// The intro for an account without the assistant (`GATED_INTRO`).
 public let chatIntroMessageWithoutAssistant = """
 With Linksort Plus, the assistant can help you manage and explore your saved links:
 
