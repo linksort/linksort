@@ -1,10 +1,15 @@
 import {
+  APPLE_SUBSCRIPTIONS_URL,
   formatBillingDate,
   formatPrice,
+  getAppStoreBilling,
+  getBillingSources,
   getSignedInPath,
+  hasAppStorePlus,
   hasFeature,
   isAIConsentDeclined,
   isAIConsentDeclinedError,
+  isAppStoreAutoRenewing,
   isBillingEnabled,
   isUpgradeRequiredError,
   PLUS_PLAN_NAME,
@@ -178,6 +183,74 @@ describe("billing utils", () => {
       expect(formatBillingDate("2027-01-08T12:00:00Z")).toBe("January 8, 2027");
       expect(formatBillingDate(null)).toBeNull();
       expect(formatBillingDate("not-a-date")).toBeNull();
+    });
+  });
+
+  describe("App Store helpers", () => {
+    it("exposes Apple's subscription management URL", () => {
+      expect(APPLE_SUBSCRIPTIONS_URL).toBe(
+        "https://apps.apple.com/account/subscriptions"
+      );
+    });
+
+    it("handles missing sources and appStore fields safely", () => {
+      const user = { billing: { enabled: true, status: "none" } };
+      expect(getBillingSources(user)).toEqual([]);
+      expect(getAppStoreBilling(user)).toBeNull();
+      expect(hasAppStorePlus(user)).toBe(false);
+      expect(isAppStoreAutoRenewing(user)).toBe(false);
+    });
+
+    it("identifies Apple Plus from sources or active/grace_period status", () => {
+      expect(
+        hasAppStorePlus({
+          billing: {
+            sources: ["apple"],
+            appStore: { status: "active", autoRenew: true },
+          },
+        })
+      ).toBe(true);
+      expect(
+        hasAppStorePlus({
+          billing: {
+            appStore: { status: "grace_period", autoRenew: true },
+          },
+        })
+      ).toBe(true);
+      expect(
+        hasAppStorePlus({
+          billing: {
+            sources: [],
+            appStore: { status: "billing_retry", autoRenew: true },
+          },
+        })
+      ).toBe(false);
+      expect(
+        hasAppStorePlus({
+          billing: {
+            sources: [],
+            appStore: { status: "expired", autoRenew: false },
+          },
+        })
+      ).toBe(false);
+    });
+
+    it("checks autoRenew strictly for deletion warnings", () => {
+      expect(
+        isAppStoreAutoRenewing({
+          billing: { appStore: { status: "active", autoRenew: true } },
+        })
+      ).toBe(true);
+      expect(
+        isAppStoreAutoRenewing({
+          billing: { appStore: { status: "billing_retry", autoRenew: true } },
+        })
+      ).toBe(true);
+      expect(
+        isAppStoreAutoRenewing({
+          billing: { appStore: { status: "active", autoRenew: false } },
+        })
+      ).toBe(false);
     });
   });
 });

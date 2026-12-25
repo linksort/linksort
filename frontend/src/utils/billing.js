@@ -4,6 +4,10 @@ import queryString from "query-string";
 // Single source of truth for the paid plan display name.
 export const PLUS_PLAN_NAME = "Linksort Plus";
 
+// Apple's subscription management page for App Store subscribers.
+export const APPLE_SUBSCRIPTIONS_URL =
+  "https://apps.apple.com/account/subscriptions";
+
 // Stripe, not the browser's currency data, decides how many decimals an amount
 // carries: https://docs.stripe.com/currencies#zero-decimal
 // ISK and UGX have no minor unit, but Stripe still sends them as two-decimal
@@ -48,6 +52,26 @@ export function hasFeature(user, feature) {
 
 export function isBillingEnabled(user) {
   return Boolean(user?.billing?.enabled);
+}
+
+export function getBillingSources(user) {
+  return Array.isArray(user?.billing?.sources) ? user.billing.sources : [];
+}
+
+export function getAppStoreBilling(user) {
+  return user?.billing?.appStore || null;
+}
+
+export function hasAppStorePlus(user) {
+  if (getBillingSources(user).includes("apple")) {
+    return true;
+  }
+  const status = user?.billing?.appStore?.status;
+  return status === "active" || status === "grace_period";
+}
+
+export function isAppStoreAutoRenewing(user) {
+  return Boolean(user?.billing?.appStore?.autoRenew);
 }
 
 /**

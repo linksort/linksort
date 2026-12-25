@@ -1,10 +1,16 @@
 import React from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { Box, Button, Heading, HStack, Text, VStack, Wrap, WrapItem } from "@chakra-ui/react";
+import { ExternalLinkIcon } from "@chakra-ui/icons";
 
 import { useUser } from "../hooks/auth";
 import { useOpenBillingPortal, useStartCheckout } from "../hooks/billing";
-import { formatPrice, PLUS_PLAN_NAME } from "../utils/billing";
+import {
+  APPLE_SUBSCRIPTIONS_URL,
+  formatPrice,
+  getAppStoreBilling,
+  PLUS_PLAN_NAME,
+} from "../utils/billing";
 
 export default function UpgradePrompt({
   title = PLUS_PLAN_NAME,
@@ -18,10 +24,14 @@ export default function UpgradePrompt({
   const portalMutation = useOpenBillingPortal();
 
   const isPastDue = user?.billing?.status === "past_due";
+  const isAppStoreBillingRetry =
+    !isPastDue && getAppStoreBilling(user)?.status === "billing_retry";
   const priceText = formatPrice(user?.billing?.price);
 
   const resolvedDescription = isPastDue
     ? `Your ${PLUS_PLAN_NAME} payment is past due. Update your billing details to restore AI features.`
+    : isAppStoreBillingRetry
+    ? `Your ${PLUS_PLAN_NAME} App Store payment couldn't be processed. Update your payment method in Apple's subscription settings to restore AI features.`
     : description ||
       `${PLUS_PLAN_NAME} includes the AI assistant, automatic link reviews, auto tags, and AI summaries.`;
 
@@ -52,7 +62,7 @@ export default function UpgradePrompt({
           <Heading as="h3" fontSize="sm" fontWeight="semibold" color="gray.800">
             {title}
           </Heading>
-          {!isPastDue && priceText && (
+          {!isPastDue && !isAppStoreBillingRetry && priceText && (
             <Text fontSize="xs" fontWeight="medium" color="gray.600">
               {priceText}
             </Text>
@@ -73,6 +83,18 @@ export default function UpgradePrompt({
                 isLoading={portalMutation.isLoading}
               >
                 Manage subscription
+              </Button>
+            ) : isAppStoreBillingRetry ? (
+              <Button
+                as="a"
+                href={APPLE_SUBSCRIPTIONS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                size="sm"
+                colorScheme="brand"
+                rightIcon={<ExternalLinkIcon />}
+              >
+                Manage in the App Store
               </Button>
             ) : (
               <Button
