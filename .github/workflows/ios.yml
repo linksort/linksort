@@ -1,0 +1,98 @@
+# Builds the iOS app and runs its unit and UI tests in the simulator.
+# Signing is ad hoc: nothing here uses a certificate, archives or uploads the
+# app. CircleCI covers the web.
+name: iOS
+
+on:
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Simulator tests
+    # A standard runner, free for public repositories. Never use the
+    # -large or -xlarge labels: those are billed. The tests stalled on the
+    # xcode-27 runner in December 2026.
+    runs-on: macos-26
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash # with pipefail
+        working-directory: ios
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      IOS_VERSION: "26.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without a signature the Keychain tests fail.
+      - name: Build
+        timeout-minutes: 10
+        run: |
+          xcodebuild build-for-testing -scheme Linksort \
+            -destination "platform=iOS Simulator,name=iPhone 17,OS=$IOS_VERSION" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+
+      # iOS offers to save the password some time after a sign-in, and the
+      # prompt covers whatever the test taps next. Turn password AutoFill off.
+      - name: Boot the simulator
+        timeout-minutes: 12
+        run: |
+          udid=$(xcrun simctl list devices "iOS $IOS_VERSION" | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl shutdown "$udid"
+          plutil -replace restrictedBool.allowPasswordAutoFill -json '{"value":false}' \
+            "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Test
+        timeout-minutes: 25
+        run: |
+          xcodebuild test-without-building -scheme Linksort \
+            -destination "id=$UDID" -derivedDataPath build/DerivedData \
+            -resultBundlePath build/Linksort.xcresult \
+            -parallel-testing-enabled NO 2>&1 | tee build/test.log
+
+      - name: Summarize results and export screenshots
+        if: always()
+        timeout-minutes: 5
+        run: |
+          [ -d build/Linksort.xcresult ] || exit 0
+          xcrun xcresulttool get test-results summary --path build/Linksort.xcresult |
+            jq -r '"\(.result): \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped",
+              (.testFailures[]? | "- \(.testName): \(.failureText)")' | tee -a "$GITHUB_STEP_SUMMARY"
+          xcrun xcresulttool export attachments \
+            --path build/Linksort.xcresult --output-path build/screenshots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: log-and-screenshots-${{ github.run_attempt }}
+          path: |
+            ios/build/test.log
+            ios/build/screenshots
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() || cancelled()
+        with:
+          name: xcresult-${{ github.run_attempt }}
+          path: ios/build/Linksort.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
