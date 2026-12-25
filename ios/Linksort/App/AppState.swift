@@ -129,6 +129,7 @@ final class AppState {
             await screenshotSignInIfNeeded()
             return
         }
+        let token = keychain.getToken()
         do {
             try await store.refreshUser()
             session = .signedIn
@@ -140,7 +141,10 @@ final class AppState {
                 keychain.deleteToken()
                 session = .signedOut
             case .cancelled:
-                break
+                // An extension can remove or replace the token meanwhile. Start
+                // again with what is stored now; otherwise the app would stay
+                // on its loading screen.
+                if keychain.getToken() != token { await bootstrap() }
             default:
                 session = .offline(e)
             }
