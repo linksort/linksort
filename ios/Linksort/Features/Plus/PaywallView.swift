@@ -5,36 +5,25 @@ import LinksortKit
 /// from StoreKit and is the largest text. App Review also looks for the
 /// period, what is included, "Restore purchases", the terms and the privacy
 /// policy.
+///
+/// The buttons stay at the bottom. At accessibility text sizes they and a
+/// message together can be taller than the screen, so there everything
+/// scrolls, with the message at the top.
 struct PaywallView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(Store.self) private var store
     @Environment(PlusPurchases.self) private var purchases
 
+    private var everythingScrolls: Bool { dynamicTypeSize.isAccessibilitySize }
+
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Text(PlanSummary.plusName)
-                        .font(.lsHeadingMd)
-                        .foregroundStyle(Theme.Colors.gray800)
-                        .accessibilityAddTraits(.isHeader)
-                    if let offer = purchases.offer { price(offer) }
-                    VStack(alignment: .leading, spacing: 12) {
-                        included("AI assistant", "Answers questions about your links and organizes them.")
-                        included("Link reviews", "Goes through what you saved and suggests where it belongs.")
-                        included("Auto tags", "Tags new links for you.")
-                        included("AI summaries", "Tells you what a link is about.")
-                    }
+        ScrollViewReader { scroll in
+            content
+                .onChange(of: purchases.notice) { _, notice in
+                    guard everythingScrolls, notice != nil else { return }
+                    withAnimation { scroll.scrollTo("title", anchor: .top) }
                 }
-                .padding(24)
-                .frame(maxWidth: 560, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            footer
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: 560)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.gray100).frame(height: 1) }
         }
         .background(Color.white)
         .overlay(alignment: .topTrailing) {
@@ -54,6 +43,42 @@ struct PaywallView: View {
         .interactiveDismissDisabled(purchases.isBusy)
         .onChange(of: store.user?.hasPlus == true, initial: true) { _, hasPlus in
             if hasPlus { dismiss() }
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text(PlanSummary.plusName)
+                        .font(.lsHeadingMd)
+                        .foregroundStyle(Theme.Colors.gray800)
+                        .accessibilityAddTraits(.isHeader)
+                        .id("title")
+                    if everythingScrolls { PurchaseNotice() }
+                    if let offer = purchases.offer { price(offer) }
+                    VStack(alignment: .leading, spacing: 12) {
+                        included("AI assistant", "Answers questions about your links and organizes them.")
+                        included("Link reviews", "Goes through what you saved and suggests where it belongs.")
+                        included("Auto tags", "Tags new links for you.")
+                        included("AI summaries", "Tells you what a link is about.")
+                    }
+                    if everythingScrolls { VStack(spacing: 12) { actions } }
+                }
+                .padding(24)
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            if !everythingScrolls {
+                VStack(spacing: 12) {
+                    PurchaseNotice()
+                    actions
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .frame(maxWidth: 560)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.gray100).frame(height: 1) }
+            }
         }
     }
 
@@ -80,25 +105,25 @@ struct PaywallView: View {
         }
     }
 
-    private var footer: some View {
-        VStack(spacing: 12) {
-            PurchaseNotice()
-            if purchases.offer != nil, !purchases.isUnconfirmed {
-                Button { Task { await purchases.buy() } } label: {
-                    if purchases.phase == .buying { ProgressView().tint(.white) } else { Text("Subscribe") }
-                }
-                .buttonStyle(.ls(.brand, fullWidth: true, wraps: true))
-                .disabled(purchases.isBusy)
-                .accessibilityIdentifier("paywall-subscribe")
-                RestoreButton(fullWidth: true)
+    @ViewBuilder
+    private var actions: some View {
+        if purchases.offer != nil, !purchases.isUnconfirmed {
+            Button { Task { await purchases.buy() } } label: {
+                if purchases.phase == .buying { ProgressView().tint(.white) } else { Text("Subscribe") }
             }
-            HStack(spacing: 16) {
-                SwiftUI.Link("Terms of service", destination: LinksortConfig.termsURL)
-                SwiftUI.Link("Privacy policy", destination: LinksortConfig.privacyURL)
-            }
-            .font(.lsSm)
-            .foregroundStyle(Theme.Colors.brand500)
+            .buttonStyle(.ls(.brand, fullWidth: true, wraps: true))
+            .disabled(purchases.isBusy)
+            .accessibilityIdentifier("paywall-subscribe")
+            RestoreButton(fullWidth: true)
         }
+        let links = everythingScrolls ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))
+        links {
+            SwiftUI.Link("Terms of service", destination: LinksortConfig.termsURL)
+            SwiftUI.Link("Privacy policy", destination: LinksortConfig.privacyURL)
+        }
+        .font(.lsSm)
+        .foregroundStyle(Theme.Colors.brand500)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -116,12 +141,30 @@ struct RestoreButton: View {
     }
 }
 
+extension PlusPurchases {
+    enum Notice: Equatable {
+        case unconfirmed, waitingForApproval
+        case failed(String)
+    }
+
+    /// What `PurchaseNotice` says.
+    var notice: Notice? {
+        switch phase {
+        case .buying, .restoring: nil
+        case .waitingForApproval: .waitingForApproval
+        case .idle, .confirming: isUnconfirmed ? .unconfirmed : nil
+        case let .failed(message): isUnconfirmed ? .unconfirmed : .failed(message)
+        }
+    }
+}
+
 /// How the purchase stands, on the paywall and in Account.
 struct PurchaseNotice: View {
     @Environment(PlusPurchases.self) private var purchases
 
     var body: some View {
-        if purchases.isUnconfirmed, purchases.phase == .idle || purchases.phase == .confirming || isFailed {
+        switch purchases.notice {
+        case .unconfirmed:
             VStack(alignment: .leading, spacing: 12) {
                 text("Your payment went through. Linksort Plus will appear once we confirm it. We'll keep trying.")
                     .accessibilityIdentifier("purchase-unconfirmed")
@@ -133,18 +176,15 @@ struct PurchaseNotice: View {
                 .accessibilityIdentifier("purchase-confirm")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        } else if purchases.phase == .waitingForApproval {
+        case .waitingForApproval:
             text("Waiting for approval. Linksort Plus will turn on once the purchase is approved.")
                 .accessibilityIdentifier("purchase-waiting")
-        } else if case let .failed(message) = purchases.phase {
+        case let .failed(message):
             text(message, color: Theme.Colors.red800)
                 .accessibilityIdentifier("purchase-error")
+        case nil:
+            EmptyView()
         }
-    }
-
-    private var isFailed: Bool {
-        if case .failed = purchases.phase { return true }
-        return false
     }
 
     private func text(_ message: String, color: Color = Theme.Colors.gray800) -> some View {

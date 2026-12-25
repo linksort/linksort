@@ -185,6 +185,43 @@ final class PlusPurchaseUITests: XCTestCase {
         attach("paywall-refused")
     }
 
+    /// At the largest text size a message must not cost the buttons and links
+    /// their room: they keep the size they had without it. (A label that is cut
+    /// off still reads in full here, so the size is what tells.)
+    func testMessagesFitAtTheLargestTextSize() throws {
+        let states = [(message: "purchase-waiting", arguments: ["-MockPurchase", "waits"]), (message: "purchase-unconfirmed", arguments: ["-MockConfirmFails"])]
+        for state in states {
+            app.launchArguments = ["-UITestMock", "-MockSignedIn", "-MockRoute", "account", "-MockFreePlan", "-MockAppStore", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + state.arguments
+            app.launch()
+            openThePaywall()
+            let sells = state.message == "purchase-waiting"
+            var controls = ["Terms of service", "Privacy policy"].map { paywall.descendants(matching: .any)[$0].firstMatch }
+            if sells { controls = [app.buttons["paywall-subscribe"], paywall.buttons["restore-purchases"]] + controls }
+            let sizes = controls.map(\.frame.size)
+            subscribe()
+
+            let message = paywall.staticTexts[state.message]
+            XCTAssertTrue(message.waitForExistence(timeout: 10), state.message)
+            let inView = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: message)
+            XCTAssertEqual(XCTWaiter().wait(for: [inView], timeout: 5), .completed, "\(state.message) is scrolled into view")
+            attach("largest-text-\(state.message)")
+            if !sells {
+                let tryAgain = paywall.buttons["purchase-confirm"]
+                XCTAssertGreaterThan(tryAgain.frame.height, 44, "Try again")
+                for _ in 1...5 where !tryAgain.isHittable { app.swipeUp() }
+                XCTAssertTrue(tryAgain.isHittable, "Try again")
+            }
+            for (control, size) in zip(controls, sizes) {
+                let what = "\(state.message): \(control.label)"
+                XCTAssertEqual(control.frame.width, size.width, accuracy: 1, what)
+                XCTAssertEqual(control.frame.height, size.height, accuracy: 1, what)
+                for _ in 1...5 where !control.isHittable { app.swipeUp() }
+                XCTAssertTrue(control.isHittable, what)
+            }
+            attach("largest-text-\(state.message)-end")
+        }
+    }
+
     func testRestoring() throws {
         launch("account", "-MockHasEntitlement")
         tapWhenReady(app.buttons["restore-purchases"].firstMatch)
