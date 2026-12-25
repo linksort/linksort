@@ -28,7 +28,7 @@ const GATED_INTRO = `Your Linksort AI assistant can help you manage and explore 
 
 const CONSENT_DECLINED_INTRO = `AI is turned off for this account.
 
-The assistant and automatic link reviews are paused. Saving links, folders, notes, and reading saved pages continue to work as usual.
+The assistant and automatic link reviews are paused. Saving links, folders, notes, and reading saved pages continue to work as usual. [Change this in your account](/account).
 `;
 
 // Helper function to group messages for proper display with ordered content

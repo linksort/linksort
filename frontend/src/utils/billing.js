@@ -113,6 +113,17 @@ export function isAIConsentDeclined(user) {
   return user?.aiConsent?.allowed === false;
 }
 
+/**
+ * Whether the AI setting means anything to this user: the plan includes an AI
+ * feature, or they have already answered.
+ */
+export function hasAISetting(user) {
+  return (
+    Boolean(user?.aiConsent) ||
+    ["assistant", "autoTags", "summaries"].some((f) => hasFeature(user, f))
+  );
+}
+
 export function isAIConsentDeclinedError(error) {
   if (!error) return false;
   return error.code === "ai_consent_declined";

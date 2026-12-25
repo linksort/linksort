@@ -28,9 +28,11 @@ import { suppressMutationErrors } from "../utils/mutations";
 import { useUpdateUser, useDeleteUser, useUser } from "../hooks/auth";
 import {
   APPLE_SUBSCRIPTIONS_URL,
+  hasAISetting,
   isAppStoreAutoRenewing,
   isBillingEnabled,
 } from "../utils/billing";
+import AIFeaturesSection from "../components/AIFeaturesSection";
 import PlanSection from "../components/PlanSection";
 
 function Profile() {
@@ -356,6 +358,7 @@ export default function Account() {
       divider={<StackDivider />}
     >
       {isBillingEnabled(user) && <PlanSection />}
+      {hasAISetting(user) && <AIFeaturesSection />}
       <Profile />
       <APIAccess />
       <ImportPocket />
