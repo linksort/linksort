@@ -1,5 +1,5 @@
-import Foundation
 import LinksortKit
+import UIKit
 
 /// Stands in for StoreKit in the UI tests (`-UITestMock`) and the unit tests.
 /// Like StoreKit, it keeps a transaction until it is finished.
@@ -41,7 +41,8 @@ final class FakeAppStore: AppStoreClient {
 
     /// With `-MockAppStore`, a subscription for $10.00 a year.
     /// `-MockPurchase cancels|fails|waits` changes how buying it goes, and
-    /// `-MockHasEntitlement` leaves one to restore.
+    /// `-MockHasEntitlement` leaves one to restore. With `-MockPurchaseAlert`
+    /// "You're all set" is on screen when the purchase returns, as on a device.
     static func fromLaunchArguments() -> FakeAppStore {
         let args = ProcessInfo.processInfo.arguments
         guard MockServer.sellsPlus else { return FakeAppStore() }
@@ -49,8 +50,19 @@ final class FakeAppStore: AppStoreClient {
             i + 1 < args.count ? Answer(rawValue: args[i + 1]) : nil
         }
         let store = FakeAppStore(products: [PlusProduct(id: MockServer.productID, displayPrice: "$10.00", period: "year")], answer: answer ?? .buys)
+        if args.contains("-MockPurchaseAlert") { store.duringPurchase = showAlert }
         if args.contains("-MockHasEntitlement") { store.entitlements = [store.makeTransaction(for: nil)] }
         return store
+    }
+
+    private static func showAlert() async {
+        guard var top = UIApplication.shared.connectedScenes
+            .compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController })
+            .first else { return }
+        while let next = top.presentedViewController { top = next }
+        let alert = UIAlertController(title: "You're all set", message: "Your purchase was successful.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        await withCheckedContinuation { shown in top.present(alert, animated: true) { shown.resume() } }
     }
 
     func product(id: String) async throws -> PlusProduct? { products.first { $0.id == id } }

@@ -47,6 +47,7 @@ struct LinkDetailView: View {
     @State private var anchorY: CGFloat = 0
     @State private var handledPendingHighlight = false
     @State private var isAIConsentOpen = false
+    @State private var isPaywallOpen = false
 
     private static let notebookPrefKey = "isNotebookVisible"
 
@@ -101,6 +102,7 @@ struct LinkDetailView: View {
         }
         .visitLink($visitURL)
         .aiConsentSheet(isPresented: $isAIConsentOpen)
+        .paywallSheet(isPresented: $isPaywallOpen)
     }
 
     /// Asks for a missing summary once per visit, and never for an account
@@ -205,7 +207,7 @@ struct LinkDetailView: View {
                         if access == .unanswered || access == .declined {
                             AIConsentPrompt(feature: .summaries, access: access) { isAIConsentOpen = true }
                         } else {
-                            PlusPrompt(feature: .summaries)
+                            PlusPrompt(feature: .summaries) { isPaywallOpen = true }
                         }
                     }
 

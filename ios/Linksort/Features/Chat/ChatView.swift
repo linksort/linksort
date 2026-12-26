@@ -12,6 +12,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAIConsentOpen = false
+    @State private var isPaywallOpen = false
 
     private var needsConsent: Bool { chat.access == .unanswered || chat.access == .declined }
 
@@ -62,6 +63,7 @@ struct ChatView: View {
         }
         .background(Color.white)
         .aiConsentSheet(isPresented: $isAIConsentOpen)
+        .paywallSheet(isPresented: $isPaywallOpen)
         .task {
             await chat.load()
             await startLinkReviewIfDue()
@@ -83,7 +85,7 @@ struct ChatView: View {
         if needsConsent {
             AIConsentPrompt(feature: .assistant, access: chat.access) { isAIConsentOpen = true }
         } else {
-            PlusPrompt(feature: .assistant)
+            PlusPrompt(feature: .assistant) { isPaywallOpen = true }
         }
     }
 

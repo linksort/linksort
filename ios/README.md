@@ -151,6 +151,7 @@ signing files, account details, archives and screenshots out of Git.
 | `-MockCoverImages` | With `-UITestMock`: replaces the mock links with six (`c1`–`c6`) whose covers overflow their frame, two with a very tall image and two with a very wide one, generated locally and loaded from `file://` URLs. Used by `TileHitAreaUITests`. |
 | `-MockAppStore` | With `-UITestMock`: the server sells through the App Store, for $10.00 a year. Without it `start` answers 404, as production does while purchases are off. The next five need it. |
 | `-MockPurchase cancels\|fails\|waits` | How buying goes; `waits` is Ask to Buy. |
+| `-MockPurchaseAlert` | Shows an alert like Apple's "You're all set" when buying. |
 | `-MockConfirmFails`, `-MockConfirmRefused` | The server answers a paid transaction with 500 until the app has been in the background, or with 409. |
 | `-MockHasEntitlement` | There is a subscription to restore. |
 | `-MockPlanElsewhere` | The account got Plus on another device after launch: `start` answers 409. |
@@ -248,6 +249,11 @@ from StoreKit; the app has neither of its own.
 4. Only when the server has accepted it is the transaction finished, and the user
    is loaded again.
 
+- **After buying** the paywall says so and stays until it is closed. Plus turns
+  on under Apple's "You're all set". When the paywall closed itself at that
+  moment it got stuck on a real iPhone, though never in the simulator. For the
+  same reason `paywallSheet` belongs on a view that stays when the account gets
+  Plus.
 - **Paid but not confirmed.** Until step 4 StoreKit keeps the transaction. The
   app says that the payment went through and tries again after 5, 15 and 60
   seconds, then every five minutes, on every return to the app and at the next
