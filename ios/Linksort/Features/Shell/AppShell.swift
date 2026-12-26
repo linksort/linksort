@@ -105,6 +105,7 @@ private struct MainColumn: View {
             NavigationStack(path: $router.path) {
                 HomeView()
                     .toolbar(.hidden, for: .navigationBar)
+                    .swipeBackWithHiddenBar()
                     .navigationDestination(for: Route.self) { route in
                         destination(for: route)
                             .toolbar(.hidden, for: .navigationBar)

@@ -45,6 +45,30 @@ final class LinksortUITests: XCTestCase {
         XCTAssertTrue(indicator.exists)
     }
 
+    /// The navigation bar is hidden, which turns the system's gesture off.
+    func testSwipingFromTheLeftEdgeGoesBack() throws {
+        app.launch()
+        signIn()
+        let link = app.staticTexts["Mock First Link"]
+        let title = app.staticTexts["header-title"]
+        func swipeFromEdge(to x: CGFloat = 0.9) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.6)))
+        }
+
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        // Nothing to go back to. This must not leave the app stuck.
+        swipeFromEdge()
+        for _ in 1...2 {
+            link.tap()
+            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 10))
+            swipeFromEdge()
+            XCTAssertTrue(app.buttons["Back"].waitForNonExistence(timeout: 10))
+            XCTAssertEqual(title.label, "All")
+            XCTAssertTrue(link.isHittable)
+        }
+    }
+
     func testSignInShowsServerErrorInline() throws {
         app.launch()
 
