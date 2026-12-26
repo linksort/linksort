@@ -63,7 +63,7 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Drag link → sidebar folder; drag folder → folder to nest | `.draggable`/`.dropDestination` (`DragPayload`) + "Move to…" context menu | ✅ |
 | Toast copy after every mutation | `Store` + `ToastCenter` (exact strings) | ✅ |
 | Cache updates: create prepends, update replaces, delete removes, `user` replaced | `Store` — tested | ✅ |
-| Null screens (search / page>0 / favorites / folder / tag / notes ("Nothing written yet.") / welcome) with SVG illustrations | `NullScreen` + asset catalog SVGs; welcome CTA explains Share/Safari extensions | ✅ |
+| Null screens (search / page>0 / favorites / folder / tag / notes ("Nothing written yet.") / welcome) with SVG illustrations | `NullScreen` + asset catalog SVGs; the welcome text explains the Share Sheet | ✅ |
 | Loading skeletons & error screen | `LoadingScreen`, `ErrorScreen` (+ Retry) | ✅ |
 | Welcome tour once, then `PATCH hasSeenWelcomeTour` | `WelcomeTourView` (4 steps sheet) | 🟡 |
 | Fade-in staggered by index*0.03s | `LinkItemView` | ✅ |

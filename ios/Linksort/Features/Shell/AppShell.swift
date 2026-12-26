@@ -142,9 +142,14 @@ private struct SidebarDrawer: View {
                     .transition(.opacity)
                 SidebarView(isDrawer: true)
                     .frame(width: width)
-                    .background(Theme.Colors.gray50.ignoresSafeArea())
+                    // On the drawer itself, the shadow would be drawn around
+                    // everything in it too: the search field, rows and text.
+                    .background(
+                        Theme.Colors.gray50
+                            .shadow(color: .black.opacity(0.2), radius: 12, x: 4, y: 0)
+                            .ignoresSafeArea()
+                    )
                     .offset(x: min(0, dragOffset))
-                    .shadow(color: .black.opacity(0.2), radius: 12, x: 4, y: 0)
                     .gesture(
                         DragGesture()
                             .onChanged { v in dragOffset = v.translation.width }

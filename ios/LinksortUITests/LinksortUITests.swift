@@ -91,6 +91,7 @@ final class LinksortUITests: XCTestCase {
         XCTAssertTrue(element(containing: "Add personal tags to your links").waitForExistence(timeout: 5))
         app.buttons["Skip"].tap()
         XCTAssertTrue(app.staticTexts["header-title"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(containing: "To save a link in any app, tap the Share button").waitForExistence(timeout: 10))
         attach("sign-up-first-list")
     }
 
