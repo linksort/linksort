@@ -634,6 +634,7 @@ final class PlusPurchasesTests: XCTestCase {
             BillingServer.set { $0.transactionStatus = 0 }
             appStore.deliver(for: BillingServer.tokenA, isCurrent: isCurrent)
             await eventually("it is sent") { BillingServer.sent.count == 1 }
+            if isCurrent { await eventually("it is unconfirmed") { app.purchases.isUnconfirmed } }
             await settle()
             XCTAssertEqual(app.purchases.isUnconfirmed, isCurrent)
             XCTAssertEqual(appStore.finished, [])
