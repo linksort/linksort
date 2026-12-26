@@ -2,6 +2,7 @@ package integ_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -150,5 +151,24 @@ func TestAppStoreTransactionBelongsToOneUser(t *testing.T) {
 		bson.M{"_id": b.Key}, bson.M{"$set": bson.M{"appStore.originalTransactionId": a.ID}})
 	if !mongo.IsDuplicateKeyError(err) {
 		t.Errorf("want a duplicate key error, got %v", err)
+	}
+}
+
+func TestAppStoreTokenLookupUsesItsIndex(t *testing.T) {
+	// The read in UserStore.GetUserByAppStoreToken.
+	var plan bson.M
+	err := testutil.Mongo().Database("test").RunCommand(context.Background(), bson.D{
+		primitive.E{Key: "explain", Value: bson.D{
+			primitive.E{Key: "find", Value: "users"},
+			primitive.E{Key: "filter", Value: bson.M{"appStore.accountToken": "a"}},
+		}},
+	}).Decode(&plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	winner := fmt.Sprint(plan["queryPlanner"].(bson.M)["winningPlan"])
+	if !strings.Contains(winner, "appStore_accountToken") {
+		t.Errorf("plan does not use the index: %s", winner)
 	}
 }

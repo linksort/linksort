@@ -115,6 +115,16 @@ func SetupIndexes(ctx context.Context, client *mongo.Client) error {
 					"appStore.originalTransactionId": bson.M{"$exists": true},
 				}),
 		},
+		{
+			// Apple's notifications name the user by this token until the
+			// purchase is linked to her.
+			Keys: bson.D{primitive.E{Key: "appStore.accountToken", Value: 1}},
+			Options: options.Index().
+				SetName("appStore_accountToken").
+				SetPartialFilterExpression(bson.M{
+					"appStore.accountToken": bson.M{"$exists": true},
+				}),
+		},
 	})
 	if err != nil {
 		return errors.Wrap(op, err)
