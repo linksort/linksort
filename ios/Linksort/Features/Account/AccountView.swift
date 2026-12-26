@@ -35,6 +35,8 @@ struct AccountView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.white)
+        // The plan, the profile or the AI choice may have changed elsewhere.
+        .task { _ = try? await store.refreshUser() }
         .accessibilityIdentifier("account")
     }
 }
@@ -46,12 +48,39 @@ private struct SectionHeading: View {
     }
 }
 
+struct ProfileFields: Equatable {
+    var firstName = ""
+    var lastName = ""
+    var email = ""
+
+    init() {}
+    init(_ user: User) {
+        firstName = user.firstName
+        lastName = user.lastName
+        email = user.email
+    }
+
+    /// Takes over what is `new`, except in fields that were edited since `old`.
+    mutating func update(from old: ProfileFields, to new: ProfileFields) {
+        for field in [\ProfileFields.firstName, \.lastName, \.email] where self[keyPath: field] == old[keyPath: field] {
+            self[keyPath: field] = new[keyPath: field]
+        }
+    }
+
+    var trimmed: ProfileFields {
+        var fields = self
+        for field in [\ProfileFields.firstName, \.lastName, \.email] {
+            fields[keyPath: field] = self[keyPath: field].trimmingCharacters(in: .whitespaces)
+        }
+        return fields
+    }
+}
+
 private struct ProfileSection: View {
     @Environment(Store.self) private var store
-    @State private var firstName = ""
-    @State private var lastName = ""
-    @State private var email = ""
-    @State private var loaded = false
+    @State private var fields = ProfileFields()
+    /// What the account had when `fields` was last updated.
+    @State private var saved = ProfileFields()
     @State private var isSubmitting = false
     @State private var error: APIError?
 
@@ -59,13 +88,13 @@ private struct ProfileSection: View {
         VStack(alignment: .leading, spacing: 16) {
             SectionHeading(text: "Profile")
             FormField(label: "First name", error: error?.field("firstName")) {
-                LSTextField(placeholder: "", text: $firstName, isInvalid: error?.field("firstName") != nil, contentType: .givenName, autocapitalization: .words)
+                LSTextField(placeholder: "", text: $fields.firstName, isInvalid: error?.field("firstName") != nil, contentType: .givenName, autocapitalization: .words)
             }
             FormField(label: "Last name", error: error?.field("lastName")) {
-                LSTextField(placeholder: "", text: $lastName, isInvalid: error?.field("lastName") != nil, contentType: .familyName, autocapitalization: .words)
+                LSTextField(placeholder: "", text: $fields.lastName, isInvalid: error?.field("lastName") != nil, contentType: .familyName, autocapitalization: .words)
             }
             FormField(label: "Email address", error: error.flatMap { e in e.field("email") ?? (e.fieldErrors.isEmpty ? e.message : nil) }, helper: "We'll never sell your email.") {
-                LSTextField(placeholder: "", text: $email, isInvalid: error?.field("email") != nil, keyboard: .emailAddress, contentType: .emailAddress, autocapitalization: .never)
+                LSTextField(placeholder: "", text: $fields.email, isInvalid: error?.field("email") != nil, keyboard: .emailAddress, contentType: .emailAddress, autocapitalization: .never)
             }
             Button {
                 submit()
@@ -76,21 +105,23 @@ private struct ProfileSection: View {
             .disabled(isSubmitting)
         }
         .frame(maxWidth: 400, alignment: .leading)
-        .onAppear {
-            guard !loaded, let u = store.user else { return }
-            firstName = u.firstName
-            lastName = u.lastName
-            email = u.email
-            loaded = true
+        .onChange(of: store.user.map(ProfileFields.init), initial: true) { _, new in
+            guard let new else { return }
+            fields.update(from: saved, to: new)
+            saved = new
         }
     }
 
     private func submit() {
         isSubmitting = true
         error = nil
+        let sent = fields
         Task {
             do {
-                try await store.updateUser(UpdateUserRequest(email: email.trimmingCharacters(in: .whitespaces), firstName: firstName.trimmingCharacters(in: .whitespaces), lastName: lastName.trimmingCharacters(in: .whitespaces)))
+                let request = sent.trimmed
+                try await store.updateUser(UpdateUserRequest(email: request.email, firstName: request.firstName, lastName: request.lastName))
+                // Saved, so no longer edited, unless somebody typed meanwhile.
+                if let user = store.user { fields.update(from: sent, to: ProfileFields(user)) }
             } catch APIError.cancelled {
             } catch let e as APIError {
                 error = e

@@ -36,9 +36,11 @@ struct HomeView: View {
             }
         }
         .background(Color.white)
+        // Every time the list is shown: links are also saved outside the app.
+        // What is here stays up until the answer arrives.
         .task(id: query) {
             store.activeQuery = query
-            await store.fetchLinks(query, force: store.isStale(query))
+            await store.fetchLinks(query, force: true)
         }
         .task(id: retryToken) {
             if retryToken > 0 { await store.fetchLinks(query, force: true) }

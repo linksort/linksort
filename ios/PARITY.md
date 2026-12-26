@@ -67,7 +67,7 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Loading skeletons & error screen | `LoadingScreen`, `ErrorScreen` (+ Retry) | ✅ |
 | Welcome tour once, then `PATCH hasSeenWelcomeTour` | `WelcomeTourView` (4 steps sheet) | 🟡 |
 | Fade-in staggered by index*0.03s | `LinkItemView` | ✅ |
-| Pull-to-refresh; refetch user and links on foreground | `HomeView.refreshable`, `AppState.refreshOnForeground` | ✅ |
+| Refetch the links whenever Home is shown and on foreground (again a few seconds later, for saves still under way), the user on Account and on foreground; pull-to-refresh | `HomeView`, `AccountView`, `AppState.refreshOnForeground` | ✅ |
 
 ## Sidebar (`Sidebar.jsx`, `SidebarFolderTree.jsx`, `SidebarTagTree.jsx`, `SidebarTagCluster.jsx`, `SidebarCollapsableSection.jsx`)
 

@@ -149,7 +149,7 @@ territories (or your choice).
   > • Summaries that tell you what a link is about.
   > • Automatic tags for new links.
   >
-  > Linksort asks before it uses AI, and you can change your answer at any time.
+  > The app asks before it uses AI, and you can change your answer at any time.
   >
   > Linksort Plus renews every year until you cancel. You can cancel in your App Store settings.
   >

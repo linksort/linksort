@@ -31,6 +31,9 @@ final class AppState {
     private var isRefreshingFeatures = false
     /// `AIConsentView` opens by itself once per launch and account.
     private var hasOfferedAIConsent = false
+    /// Waits before each further time the links are fetched after a return.
+    @ObservationIgnored var lateSaveDelays: [Duration] = [.seconds(2), .seconds(4), .seconds(8)]
+    @ObservationIgnored private var lateSaves: Task<Void, Never>?
 
     static let isUITestMock = ProcessInfo.processInfo.arguments.contains("-UITestMock")
     /// With `-UITestMock`, start already signed in (skips the sign-in screen).
@@ -157,6 +160,7 @@ final class AppState {
     /// links may have been saved from the share sheet or Safari. A failed
     /// refresh changes nothing: only a 401 can end the session.
     func refreshOnForeground() async {
+        fetchLateSaves()
         guard session == .signedIn else {
             if case .offline = session { await bootstrap() }
             return
@@ -165,6 +169,20 @@ final class AppState {
         async let resumed: Void = purchases.resume()
         await store.refreshLists()
         await resumed
+    }
+
+    /// Somebody who saves a link in Safari and comes straight here is faster
+    /// than the server, which reads the page first.
+    private func fetchLateSaves() {
+        lateSaves?.cancel()
+        lateSaves = Task { [weak self, lateSaveDelays] in
+            for delay in lateSaveDelays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                guard session == .signedIn, store.linkLists[store.activeQuery] != nil else { continue }
+                await store.fetchLinks(store.activeQuery, force: true)
+            }
+        }
     }
 
     // MARK: - Plan
