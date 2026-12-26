@@ -88,7 +88,6 @@ struct NullScreen: View {
 
     @Environment(FilterState.self) private var filters
     @Environment(Store.self) private var store
-    @Environment(Router.self) private var router
 
     var body: some View {
         let folderName = store.folderName(filters.folderId)
@@ -112,12 +111,7 @@ struct NullScreen: View {
             } else if filters.annotated {
                 helper(image: "beach", heading: "Nothing written yet.", detail: "Open a link and jot a note in its Notebook, or select some text in an article to highlight it. Everything you write shows up here.") { EmptyView() }
             } else {
-                helper(image: "waving-hand", heading: "Welcome!", detail: "To get started, tap the blue + button in the upper right to save your first link. You can also save links from any app with the Share Sheet, or from Safari with the Linksort extension.") {
-                    VStack(spacing: 8) {
-                        Button("Save a link") { router.isNewLinkOpen = true }.buttonStyle(.ls(.brand))
-                        Button("Set up the Share & Safari extensions") { router.push(.extensions) }.buttonStyle(.ls(.solid))
-                    }
-                }
+                helper(image: "waving-hand", heading: "Welcome!", detail: "To save a link in any app, tap the Share button and choose Linksort (tap \"More\" the first time to add it to your favorites). Or click the blue + button in the upper right to paste a URL.") { EmptyView() }
             }
         }
         .accessibilityElement(children: .contain)

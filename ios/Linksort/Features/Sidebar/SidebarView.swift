@@ -122,7 +122,7 @@ struct SidebarSearchField: View {
                 .frame(width: 14)
                 .padding(.leading, 8)
                 .padding(.trailing, 10)
-            TextField("Search", text: $value)
+            TextField("Search", text: $value, prompt: Text("Search").font(.lsSidebarDetail).foregroundStyle(Theme.Colors.gray600))
                 .font(.lsSidebar)
                 .foregroundStyle(Theme.Colors.gray800)
                 .textInputAutocapitalization(.never)
