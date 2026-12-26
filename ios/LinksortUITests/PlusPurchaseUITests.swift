@@ -51,6 +51,15 @@ final class PlusPurchaseUITests: XCTestCase {
         XCTAssertFalse(app.buttons["open-paywall"].exists, file: file, line: line)
     }
 
+    /// The paywall says so and is closed by hand.
+    private func closeAfterBuying(file: StaticString = #filePath, line: UInt = #line) {
+        let done = app.buttons["paywall-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 15), "the paywall says that it's bought", file: file, line: line)
+        XCTAssertFalse(app.buttons["paywall-subscribe"].exists, "can't be bought twice", file: file, line: line)
+        done.tap()
+        XCTAssertTrue(paywall.waitForNonExistence(timeout: 15), "the paywall closes", file: file, line: line)
+    }
+
     private func leaveAndReturn() {
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
@@ -92,6 +101,7 @@ final class PlusPurchaseUITests: XCTestCase {
         XCTAssertFalse(paywall.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "linksort.com")).firstMatch.exists)
         attach("paywall")
         subscribe()
+        closeAfterBuying()
         expectPlus()
         XCTAssertTrue(app.buttons["manage-subscription"].exists)
         attach("account-plus")
@@ -102,7 +112,7 @@ final class PlusPurchaseUITests: XCTestCase {
         openThePaywall()
         attach("paywall-over-link")
         subscribe()
-        XCTAssertTrue(paywall.waitForNonExistence(timeout: 15))
+        closeAfterBuying()
         XCTAssertTrue(app.descendants(matching: .any)["plus-prompt"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["summary-card"].waitForExistence(timeout: 15))
     }
@@ -111,7 +121,7 @@ final class PlusPurchaseUITests: XCTestCase {
         launch("chat?send=hello")
         openThePaywall()
         subscribe()
-        XCTAssertTrue(paywall.waitForNonExistence(timeout: 15))
+        closeAfterBuying()
         XCTAssertTrue(app.descendants(matching: .any)["plus-prompt"].waitForNonExistence(timeout: 10))
         attach("chat-after-buying")
     }
@@ -121,8 +131,28 @@ final class PlusPurchaseUITests: XCTestCase {
         launch("account", "-MockAIUnanswered")
         openThePaywall()
         subscribe()
+        closeAfterBuying()
         XCTAssertTrue(app.buttons["ai-consent-allow"].waitForExistence(timeout: 20))
         attach("ai-consent-after-buying")
+    }
+
+    /// Apple's "You're all set" covers the paywall when Plus turns on.
+    func testThePaywallClosesAfterApplesAlert() throws {
+        for route in ["account", "detail?id=l2", "chat?send=hello"] {
+            launch(route, "-MockPurchaseAlert")
+            openThePaywall()
+            subscribe()
+            let alert = app.alerts["You're all set"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 15), route)
+            XCTAssertTrue(app.buttons["paywall-done"].waitForExistence(timeout: 15), route)
+            attach("alert-over-paywall-\(route.prefix(6))")
+            alert.buttons["OK"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 10), route)
+            attach("paywall-bought-\(route.prefix(6))")
+            closeAfterBuying()
+            // On a real iPhone it came back.
+            XCTAssertFalse(paywall.waitForExistence(timeout: 3), route)
+        }
     }
 
     func testClosingThePaywall() throws {

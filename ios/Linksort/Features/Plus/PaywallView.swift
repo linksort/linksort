@@ -9,6 +9,10 @@ import LinksortKit
 /// The buttons stay at the bottom. At accessibility text sizes they and a
 /// message together can be taller than the screen, so there everything
 /// scrolls, with the message at the top.
+///
+/// It says when the account has Plus and waits to be closed. Plus turns on
+/// under Apple's "You're all set", and on a real iPhone the paywall got stuck
+/// when it closed itself then.
 struct PaywallView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -16,10 +20,11 @@ struct PaywallView: View {
     @Environment(PlusPurchases.self) private var purchases
 
     private var everythingScrolls: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var hasPlus: Bool { store.user?.hasPlus == true }
 
     var body: some View {
         ScrollViewReader { scroll in
-            content
+            Group { if hasPlus { bought } else { content } }
                 .onChange(of: purchases.notice) { _, notice in
                     guard everythingScrolls, notice != nil else { return }
                     withAnimation { scroll.scrollTo("top", anchor: .top) }
@@ -41,11 +46,24 @@ struct PaywallView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("paywall")
         .interactiveDismissDisabled(purchases.isBusy)
-        .onChange(of: store.user?.hasPlus == true, initial: true) { _, hasPlus in
-            if hasPlus { dismiss() }
-        }
         .onAppear { purchases.clearRequest() }
         .onDisappear { purchases.clearRequest() }
+    }
+
+    private var bought: some View {
+        VStack(spacing: 24) {
+            Text("You have Linksort Plus")
+                .font(.lsHeadingMd)
+                .foregroundStyle(Theme.Colors.gray800)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Button("Done") { dismiss() }
+                .buttonStyle(.ls(.brand, fullWidth: true, wraps: true))
+                .accessibilityIdentifier("paywall-done")
+        }
+        .padding(24)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var content: some View {
@@ -208,6 +226,8 @@ struct PurchaseNotice: View {
 }
 
 extension View {
+    /// Put this on a view that stays when the account gets Plus, so not on
+    /// `PlusPrompt`. A sheet whose view goes away can't be closed properly.
     func paywallSheet(isPresented: Binding<Bool>) -> some View {
         sheet(isPresented: isPresented) {
             PaywallView()
