@@ -2,14 +2,12 @@ import React from "react"
 import { Phone } from "./Devices"
 import CheckGlyph from "./CheckGlyph"
 import { FADE } from "./fade"
-import { PLUS } from "./prices"
 import {
   Box,
   Flex,
   Text,
   Heading,
   Container,
-  Link,
   Stack,
   List,
   ListItem,
@@ -57,7 +55,7 @@ export default function MobileSection({ images }) {
               Linksort for iPhone and iPad.
             </Heading>
             <Text fontSize={{ base: "md", md: "lg" }} color="whiteAlpha.900" mb={6}>
-              A native app for Linksort Plus members. Coming soon to the App Store.
+              A native app that works with any Linksort account. Coming soon to the App Store.
             </Text>
             <Stack as={List} spacing={3} mb={8}>
               {POINTS.map((p) => (
@@ -70,20 +68,7 @@ export default function MobileSection({ images }) {
               ))}
             </Stack>
             <Text fontSize="sm" color="whiteAlpha.900">
-              Requires {PLUS.name}, ${PLUS.price} a year plus any tax.{" "}
-              <Link
-                href="#get-started"
-                whiteSpace="nowrap"
-                color="white"
-                fontWeight="semibold"
-                textDecoration="underline"
-                textUnderlineOffset="3px"
-                textDecorationColor="whiteAlpha.600"
-                _hover={{ textDecorationColor: "white" }}
-              >
-                Get Plus
-              </Link>{" "}
-              on the web, then sign in on your iPhone or iPad. Early members already have it free.
+              The assistant, summaries and auto tags are part of Linksort Plus.
             </Text>
           </Box>
 
