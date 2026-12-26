@@ -60,12 +60,17 @@ jobs:
             "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/UserSettings.plist"
           xcrun simctl bootstatus "$udid" -b
 
+      # StoreKitTest offers no products on iOS 26.5, so StoreKitPurchaseTests
+      # could only skip here, and sometimes StoreKit never answered at all. Any
+      # other test that gets stuck fails after five minutes and is named.
       - name: Test
         timeout-minutes: 35
         run: |
           xcodebuild test-without-building -scheme Linksort \
             -destination "id=$UDID" -derivedDataPath build/DerivedData \
             -resultBundlePath build/Linksort.xcresult \
+            -skip-testing:LinksortTests/StoreKitPurchaseTests \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
             -parallel-testing-enabled NO 2>&1 | tee build/test.log
 
       - name: Summarize results and export screenshots
