@@ -88,11 +88,16 @@ final class PlusPurchases {
 
     @ObservationIgnored private var deliveries: [UInt64: (signed: String, task: Task<Delivery, Never>)] = [:]
     @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var planReload: Task<Void, Never>?
     @ObservationIgnored private var listener: Task<Void, Never>?
     /// Goes up whenever somebody signs in or out.
     @ObservationIgnored private var session = 0
     /// Waits before each new attempt to confirm a payment; the last repeats.
     @ObservationIgnored var retryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(60), .seconds(300)]
+
+    /// Waits before each time the user is loaded after Apple's subscription
+    /// sheet closes.
+    @ObservationIgnored var planReloadDelays: [Duration] = [.zero, .seconds(2), .seconds(5), .seconds(15)]
 
     private let api: APIClient
     private let appStore: AppStoreClient
@@ -160,6 +165,8 @@ final class PlusPurchases {
         session += 1
         retry?.cancel()
         retry = nil
+        planReload?.cancel()
+        planReload = nil
         deliveries = [:]
         offer = nil
         phase = .idle
@@ -178,6 +185,21 @@ final class PlusPurchases {
     /// The account is gone, and so is its claim to later transactions.
     func forgetAccount() {
         if let id = store.user?.id { accountTokens.remove(for: id) }
+    }
+
+    /// Apple's subscription sheet closed. Apple tells the server what changed,
+    /// not the app, and that can take longer than closing the sheet. The user
+    /// is loaded every time, not until something changes: somebody who cancels
+    /// and changes their mind makes two changes, and the first isn't the last.
+    func subscriptionManaged() {
+        planReload?.cancel()
+        planReload = Task { [store, planReloadDelays] in
+            for delay in planReloadDelays {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                _ = try? await store.refreshUser()
+            }
+        }
     }
 
     // MARK: - Offer

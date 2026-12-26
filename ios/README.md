@@ -214,8 +214,9 @@ for early members, trials, late payments and cancelled subscriptions
 - **Auto tags.** Existing ones stay. Without `autoTags` the tag tree, the link
   editor and the welcome tour don't promise new ones.
 - **Losing Plus.** The user is refreshed at launch, on returning to the
-  foreground, on pull-to-refresh and in every mutation response, and the
-  screens follow. Nobody is signed out.
+  foreground, when Account opens, a few times after Apple's subscription sheet
+  closes, on pull-to-refresh and in every mutation response, and the screens
+  follow. Nobody is signed out.
 - **`402 upgrade_required`** means the app's idea of the account was out of
   date. The screen that asked shows the prompt (a refused message goes back to
   the composer) and `AppState.handleUpgradeRequired` refreshes the user once.

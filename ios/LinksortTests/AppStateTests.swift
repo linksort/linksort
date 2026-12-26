@@ -793,6 +793,39 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.session, .signedIn)
     }
 
+    /// The save sheet closes before the server has read the page.
+    func testALinkSavedJustBeforeReturningShowsUpByItself() async throws {
+        let (app, _) = await signedInApp()
+        let ids = Locked(["a"])
+        FakeProtocol.handler = { [self] req in
+            guard route(req) == "GET /api/links" else { return (200, user()) }
+            return (200, json(["links": ids.get().map { ["id": $0, "url": "https://e.com/\($0)", "title": $0] }]))
+        }
+        await app.store.fetchLinks(LinkQuery())
+        app.lateSaveDelays = [.milliseconds(200), .milliseconds(200)]
+        await app.refreshOnForeground()
+        XCTAssertEqual(app.store.links(for: LinkQuery())?.map(\.id), ["a"])
+
+        ids.set(["b", "a"])
+        try await Task.sleep(for: .milliseconds(1000))
+        XCTAssertEqual(app.store.links(for: LinkQuery())?.map(\.id), ["b", "a"])
+        XCTAssertEqual(FakeProtocol.count("GET", "/api/links"), 4)
+    }
+
+    func testNothingIsFetchedLateAfterSigningOut() async throws {
+        let (app, _) = await signedInApp()
+        FakeProtocol.handler = { [self] req in
+            route(req) == "GET /api/links" ? (200, json(["links": [[String: Any]]()])) : (200, user())
+        }
+        await app.store.fetchLinks(LinkQuery())
+        app.lateSaveDelays = [.milliseconds(200)]
+        await app.refreshOnForeground()
+        app.signOut()
+        let before = FakeProtocol.count("GET", "/api/links")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(FakeProtocol.count("GET", "/api/links"), before)
+    }
+
     // MARK: - AI consent
 
     private func openedApp(plan: String = "plus", aiAllowed: Bool?) async -> AppState {

@@ -51,6 +51,9 @@ final class Store {
     /// The link currently shown by the detail screen (refetched on invalidation).
     var activeDetailId: String?
 
+    /// How often links were added, changed, removed or invalidated here. A list that was
+    /// asked for before the last of these may not show it.
+    @ObservationIgnored private var linkChanges = 0
     private var inflightLists: [LinkQuery: Task<Void, Never>] = [:]
     private var inflightDetails: [String: Task<Void, Never>] = [:]
 
@@ -168,7 +171,12 @@ final class Store {
         let task = Task { @MainActor in
             if linkLists[query] == nil { listStatus[query] = .loading }
             do {
-                let links = try await api.getLinks(query)
+                var links: [Link]
+                var known: Int
+                repeat {
+                    known = linkChanges
+                    links = try await api.getLinks(query)
+                } while known != linkChanges
                 linkLists[query] = links
                 listStatus[query] = .loaded
                 staleLists.remove(query)
@@ -198,6 +206,7 @@ final class Store {
     /// react-query `invalidateQueries(["links"])`: marks every cached list/detail
     /// stale and immediately refetches the ones on screen.
     func invalidateAllLinks() {
+        linkChanges += 1
         for key in linkLists.keys { staleLists.insert(key) }
         for key in linkDetails.keys { staleDetails.insert(key) }
         let query = activeQuery
@@ -212,12 +221,14 @@ final class Store {
     func isStale(_ query: LinkQuery) -> Bool { staleLists.contains(query) }
 
     private func replaceInLists(_ link: Link) {
+        linkChanges += 1
         for (key, list) in linkLists where list.contains(where: { $0.id == link.id }) {
             linkLists[key] = list.map { $0.id == link.id ? link : $0 }
         }
     }
 
     private func removeFromLists(_ id: String) {
+        linkChanges += 1
         for (key, list) in linkLists where list.contains(where: { $0.id == id }) {
             linkLists[key] = list.filter { $0.id != id }
         }
@@ -259,6 +270,9 @@ final class Store {
         req.allowsAI = user?.allowsAI == true
         let request = nextUserRequest()
         let env = try await api.createLink(req)
+        linkChanges += 1
+        // A list that was fetched meanwhile may have it already.
+        linkLists[activeQuery, default: []].removeAll { $0.id == env.link.id }
         linkLists[activeQuery, default: []].insert(env.link, at: 0)
         listStatus[activeQuery] = .loaded
         linkDetails[env.link.id] = env.link
@@ -326,6 +340,7 @@ final class Store {
     /// detail cache, is merged into any cached list containing it, and the
     /// other lists are invalidated lazily. Errors are toasted and rethrown.
     private func applyHighlightResult(_ link: Link) {
+        linkChanges += 1
         linkDetails[link.id] = link
         detailStatus[link.id] = .loaded
         for (key, list) in linkLists {

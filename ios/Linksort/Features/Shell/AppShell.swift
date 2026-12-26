@@ -97,8 +97,6 @@ private struct MainColumn: View {
     let isWide: Bool
     let showsChatToggle: Bool
     @Environment(Router.self) private var router
-    @Environment(Store.self) private var store
-    @Environment(FilterState.self) private var filters
 
     var body: some View {
         @Bindable var router = router
@@ -115,10 +113,6 @@ private struct MainColumn: View {
             .background(Color.white)
         }
         .background(Color.white)
-        // Re-fetch stale link lists when the user returns to the list.
-        .onChange(of: router.path.isEmpty) { _, isHome in
-            if isHome { Task { await store.fetchLinks(filters.query, force: store.isStale(filters.query)) } }
-        }
     }
 
     @ViewBuilder

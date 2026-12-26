@@ -5,16 +5,26 @@ import LinksortKit
 /// Exercises the react-query-like cache behaviour of `Store` against a fake server.
 @MainActor
 final class StoreTests: XCTestCase {
-    private final class FakeProtocol: URLProtocol {
+    private final class FakeProtocol: URLProtocol, @unchecked Sendable {
         nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, Data))?
+        /// Seconds before the next list is answered, as it was when asked for.
+        static let listDelay = Locked<TimeInterval>(0)
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
             let (status, body) = FakeProtocol.handler?(request) ?? (500, Data())
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: body)
-            client?.urlProtocolDidFinishLoading(self)
+            let deliver: @Sendable () -> Void = { [self] in
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            let isList = request.httpMethod == "GET" && request.url!.path == "/api/links"
+            let delay = isList ? FakeProtocol.listDelay.withValue { value -> TimeInterval in
+                defer { value = 0 }
+                return value
+            } : 0
+            if delay > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: deliver) } else { deliver() }
         }
         override func stopLoading() {}
     }
@@ -62,6 +72,10 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.user?.folderTree.children.first?.name, "Reads", "user replaced from mutation response")
         XCTAssertTrue(store.isStale(favs), "other lists are invalidated")
         XCTAssertFalse(store.isStale(all))
+
+        // A list fetched before the answer to a save arrived has the link.
+        _ = try await store.createLink(CreateLinkRequest(url: "https://e.com/new"))
+        XCTAssertEqual(store.links(for: all)?.map(\.id), ["new", "a", "b"])
     }
 
     func testUpdateReplacesInListsAndDetail() async throws {
@@ -150,6 +164,49 @@ final class StoreTests: XCTestCase {
         } catch {
             XCTAssertEqual(store.toasts.toasts.last?.title, "Select some text to highlight.")
         }
+    }
+
+    /// Home fetches whenever it is shown, so an answer can be older than what
+    /// was just done here.
+    func testAnOlderListDoesNotBringBackADeletedLink() async throws {
+        let store = makeStore()
+        let q = LinkQuery()
+        let served = Locked(["a", "b"])
+        let lists = Locked(0)
+        FakeProtocol.handler = { [self] req in
+            if req.httpMethod == "DELETE" {
+                served.set(["a"])
+                return (200, json(["user": userJSON]))
+            }
+            lists.withValue { $0 += 1 }
+            return (200, json(["links": served.get().map { linkJSON($0) }]))
+        }
+        await store.fetchLinks(q)
+        XCTAssertEqual(store.links(for: q)?.map(\.id), ["a", "b"])
+
+        FakeProtocol.listDelay.set(0.5)
+        let refresh = Task { @MainActor in await store.fetchLinks(q, force: true) }
+        while lists.get() < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        try await store.deleteLink(id: "b")
+        XCTAssertEqual(store.links(for: q)?.map(\.id), ["a"])
+        await refresh.value
+        XCTAssertEqual(store.links(for: q)?.map(\.id), ["a"])
+        XCTAssertEqual(lists.get(), 3)
+    }
+
+    func testProfileFieldsFollowTheAccountUnlessEdited() {
+        func fields(_ first: String, _ last: String, _ email: String) -> ProfileFields {
+            var f = ProfileFields()
+            (f.firstName, f.lastName, f.email) = (first, last, email)
+            return f
+        }
+        var shown = ProfileFields()
+        let saved = fields("Sam", "Lee", "s@e.com")
+        shown.update(from: ProfileFields(), to: saved)
+        XCTAssertEqual(shown, saved)
+        shown.lastName = "Le"
+        shown.update(from: saved, to: fields("Samuel", "Lea", "new@e.com"))
+        XCTAssertEqual(shown, fields("Samuel", "Le", "new@e.com"))
     }
 
     func testFailedFetchRecordsError() async {

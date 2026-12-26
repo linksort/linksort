@@ -89,7 +89,7 @@ struct PlanSection: View {
 }
 
 extension View {
-    /// Apple's sheet to change or cancel the subscription. The user is loaded
+    /// Apple's sheet to change or cancel the subscription. The plan is loaded
     /// again when it closes.
     func refreshingManageSubscriptions(isPresented: Binding<Bool>) -> some View {
         modifier(ManageSubscriptions(isPresented: isPresented))
@@ -98,14 +98,13 @@ extension View {
 
 private struct ManageSubscriptions: ViewModifier {
     @Binding var isPresented: Bool
-    @Environment(Store.self) private var store
+    @Environment(PlusPurchases.self) private var purchases
 
     func body(content: Content) -> some View {
         content
             .manageSubscriptionsSheet(isPresented: $isPresented)
             .onChange(of: isPresented) { _, isOpen in
-                guard !isOpen else { return }
-                Task { _ = try? await store.refreshUser() }
+                if !isOpen { purchases.subscriptionManaged() }
             }
     }
 }

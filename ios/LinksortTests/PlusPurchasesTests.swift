@@ -37,6 +37,42 @@ final class PlusPurchasesTests: XCTestCase {
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
 
+    // MARK: - Apple's subscription sheet
+
+    /// The server hears from Apple after the sheet has closed. Cancelling and
+    /// taking it back are two changes, so the first one isn't the end.
+    func testThePlanFollowsWhatWasChangedInApplesSheet() async {
+        func set(autoRenew: Bool) {
+            BillingServer.set {
+                $0.hasPlus = true
+                $0.billing["appStore"] = ["status": "active", "autoRenew": autoRenew]
+            }
+        }
+        set(autoRenew: true)
+        let app = await launch()
+        app.purchases.planReloadDelays = [.zero, .milliseconds(300), .milliseconds(300)]
+        let before = BillingServer.count("/api/users")
+
+        app.purchases.subscriptionManaged()
+        await eventually("the plan was loaded at once") { BillingServer.count("/api/users") == before + 1 }
+        set(autoRenew: false)
+        await eventually("the cancellation shows") { app.store.user?.billing?.appStore?.autoRenew == false }
+        set(autoRenew: true)
+        await eventually("taking it back shows") { app.store.user?.billing?.appStore?.autoRenew == true }
+        XCTAssertEqual(BillingServer.count("/api/users"), before + 3)
+        XCTAssertEqual(app.toasts.toasts, [])
+    }
+
+    func testSigningOutEndsTheReloads() async {
+        let app = await launch()
+        app.purchases.planReloadDelays = [.milliseconds(50)]
+        let before = BillingServer.count("/api/users")
+        app.purchases.subscriptionManaged()
+        app.purchases.reset()
+        await settle()
+        XCTAssertEqual(BillingServer.count("/api/users"), before)
+    }
+
     // MARK: - The offer
 
     func testTheOfferIsAskedForOncePerSession() async {
