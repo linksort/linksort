@@ -38,11 +38,13 @@ jobs:
           persist-credentials: false
 
       # Without a signature the Keychain tests fail.
+      # A slow machine can take over a minute to list its simulators.
       - name: Build
         timeout-minutes: 10
         run: |
           xcodebuild build-for-testing -scheme Linksort \
             -destination "platform=iOS Simulator,name=iPhone 17,OS=$IOS_VERSION" \
+            -destination-timeout 300 \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
