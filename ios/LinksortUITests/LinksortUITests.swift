@@ -60,10 +60,11 @@ final class LinksortUITests: XCTestCase {
         // Nothing to go back to. This must not leave the app stuck.
         swipeFromEdge()
         for _ in 1...2 {
-            link.tap()
-            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 10))
+            // The title would open the in-app browser, which has a Back button too.
+            app.buttons["View details"].firstMatch.tap()
+            XCTAssertTrue(app.staticTexts["saved-at"].waitForExistence(timeout: 10))
             swipeFromEdge()
-            XCTAssertTrue(app.buttons["Back"].waitForNonExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["saved-at"].waitForNonExistence(timeout: 10))
             XCTAssertEqual(title.label, "All")
             XCTAssertTrue(link.isHittable)
         }
