@@ -31,6 +31,6 @@ If you signed up before Plus went on sale on December 23, you keep all of it for
 
 ### Coming next
 
-A native iPhone and iPad app is on its way to the App Store. The first version will require Plus. Its code is already on [GitHub](https://github.com/linksort/linksort), next to the rest of Linksort.
+A native iPhone and iPad app is on its way to the App Store. It will work with any Linksort account, free or Plus. Its code is already on [GitHub](https://github.com/linksort/linksort), next to the rest of Linksort.
 
 Thanks for using Linksort. If something is broken or missing, email me at [alex@linksort.com](mailto:alex@linksort.com).
