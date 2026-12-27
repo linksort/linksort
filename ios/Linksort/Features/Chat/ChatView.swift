@@ -158,9 +158,9 @@ struct MessageListView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .contentMargins(.vertical, 16, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.messages.count) { old, _ in
                 if old == 0 { scrollToLastMessage(proxy) } else { scrollToBottom(proxy) }
