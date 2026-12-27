@@ -162,11 +162,20 @@ struct MessageListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: chat.messages.count) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: chat.messages.count) { old, _ in
+                if old == 0 { scrollToLastMessage(proxy) } else { scrollToBottom(proxy) }
+            }
             .onChange(of: chat.streamingResponse) { _, _ in scrollToBottom(proxy, animated: false) }
-            .onChange(of: chat.activeConversationId) { _, _ in scrollToBottom(proxy, animated: false) }
-            .onAppear { scrollToBottom(proxy, animated: false) }
+            .onChange(of: chat.activeConversationId) { _, _ in scrollToLastMessage(proxy) }
+            .onAppear { scrollToLastMessage(proxy) }
         }
+    }
+
+    /// A chat opens at the start of its last message, so that a long answer
+    /// reads from its first line. A short one ends up at the bottom anyway.
+    private func scrollToLastMessage(_ proxy: ScrollViewProxy) {
+        guard !chat.isStreaming, let last = bubbles.last else { return scrollToBottom(proxy, animated: false) }
+        proxy.scrollTo(last.id, anchor: .top)
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
