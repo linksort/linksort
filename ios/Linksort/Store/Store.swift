@@ -41,6 +41,9 @@ final class Store {
     private(set) var listStatus: [LinkQuery: LoadStatus] = [:]
     /// Lists invalidated by a mutation; they refetch next time they're shown.
     private(set) var staleLists: Set<LinkQuery> = []
+    /// Lists the server filled to the page size, so that more links may follow.
+    /// Deleting a link from one doesn't change that.
+    private var fullLists: Set<LinkQuery> = []
     private(set) var linkDetails: [String: Link] = [:]
     private(set) var detailStatus: [String: LoadStatus] = [:]
     private(set) var staleDetails: Set<String> = []
@@ -80,6 +83,7 @@ final class Store {
 
     func links(for query: LinkQuery) -> [Link]? { linkLists[query] }
     func status(for query: LinkQuery) -> LoadStatus { listStatus[query] ?? .idle }
+    func mayHaveNextPage(_ query: LinkQuery) -> Bool { fullLists.contains(query) }
     func link(id: String) -> Link? { linkDetails[id] }
     func status(forLink id: String) -> LoadStatus { detailStatus[id] ?? .idle }
 
@@ -178,6 +182,11 @@ final class Store {
                     links = try await api.getLinks(query)
                 } while known != linkChanges
                 linkLists[query] = links
+                if links.count >= query.size ?? LinkQuery.defaultPageSize {
+                    fullLists.insert(query)
+                } else {
+                    fullLists.remove(query)
+                }
                 listStatus[query] = .loaded
                 staleLists.remove(query)
             } catch let e as APIError {
@@ -455,6 +464,7 @@ final class Store {
         linkLists = [:]
         listStatus = [:]
         staleLists = []
+        fullLists = []
         linkDetails = [:]
         detailStatus = [:]
         staleDetails = []

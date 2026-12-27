@@ -78,6 +78,28 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.links(for: all)?.map(\.id), ["new", "a", "b"])
     }
 
+    func testOnlyAFullPageMayHaveANextOne() async throws {
+        let store = makeStore()
+        var count = LinkQuery.defaultPageSize
+        FakeProtocol.handler = { [self] req in
+            req.httpMethod == "DELETE"
+                ? (200, json(["user": userJSON]))
+                : (200, json(["links": (0..<count).map { linkJSON("l\($0)") }]))
+        }
+        let q = LinkQuery()
+        XCTAssertFalse(store.mayHaveNextPage(q))
+        await store.fetchLinks(q)
+        XCTAssertTrue(store.mayHaveNextPage(q))
+
+        try await store.deleteLink(id: "l0")
+        XCTAssertEqual(store.links(for: q)?.count, count - 1)
+        XCTAssertTrue(store.mayHaveNextPage(q), "the page was full")
+
+        count -= 1
+        await store.fetchLinks(q, force: true)
+        XCTAssertFalse(store.mayHaveNextPage(q))
+    }
+
     func testUpdateReplacesInListsAndDetail() async throws {
         let store = makeStore()
         FakeProtocol.handler = { [self] req in

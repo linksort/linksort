@@ -150,6 +150,7 @@ struct HomeView: View {
                     LSLabel(title: "Next", systemImage: "chevron.right", iconSize: 12, trailing: true)
                 }
                 .buttonStyle(.ls(.solid))
+                .disabled(!store.mayHaveNextPage(query))
                 .accessibilityIdentifier("next-page")
             }
             Spacer()
