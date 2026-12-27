@@ -52,7 +52,11 @@ final class LinksortUITests: XCTestCase {
         let link = app.staticTexts["Mock First Link"]
         let title = app.staticTexts["header-title"]
         func swipeFromEdge(to x: CGFloat = 0.9) {
+            // On iPad the page starts after `AppShell`'s sidebar and its hairline.
+            // The gesture for the page is new in iOS 26.
+            let edge: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 289 + 8 : 0
             app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
+                .withOffset(CGVector(dx: edge, dy: 0))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.6)))
         }
 
