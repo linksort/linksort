@@ -47,13 +47,15 @@ final class LinksortUITests: XCTestCase {
 
     /// The navigation bar is hidden, which turns the system's gesture off.
     func testSwipingFromTheLeftEdgeGoesBack() throws {
+        if #unavailable(iOS 26.0) {
+            try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the gesture for swiping back on iPad is new in iOS 26")
+        }
         app.launch()
         signIn()
         let link = app.staticTexts["Mock First Link"]
         let title = app.staticTexts["header-title"]
         func swipeFromEdge(to x: CGFloat = 0.9) {
             // On iPad the page starts after `AppShell`'s sidebar and its hairline.
-            // The gesture for the page is new in iOS 26.
             let edge: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 289 + 8 : 0
             app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6))
                 .withOffset(CGVector(dx: edge, dy: 0))
