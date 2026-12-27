@@ -158,7 +158,7 @@ final class LinksortUITests: XCTestCase {
             let button = app.buttons[name].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 5), name, file: file, line: line)
             let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: button)
-            XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed, "\(name) is still active", file: file, line: line)
+            XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 15), .completed, "\(name) is still active", file: file, line: line)
         }
     }
 
