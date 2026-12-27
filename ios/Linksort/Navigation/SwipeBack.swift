@@ -45,10 +45,6 @@ private struct SwipeBack: UIViewControllerRepresentable {
         /// would leave the stack stuck.
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let stack = navigationController else { return false }
-            if isContentGesture(gesture), let pan = gesture as? UIPanGestureRecognizer {
-                let velocity = pan.velocity(in: stack.view)
-                guard velocity.x > abs(velocity.y) else { return false }
-            }
             return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
         }
 
