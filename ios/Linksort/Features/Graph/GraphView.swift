@@ -75,6 +75,9 @@ struct GraphCanvas: View {
     @State private var didFit = false
     @State private var tick = 0
     @State private var draggingNode: Int?
+    /// Where the current drag began, to notice a new one: a drag that another
+    /// gesture interrupts doesn't end.
+    @State private var dragStart: CGPoint?
 
     init(graph: Graph, selectedLinkId: Binding<String>) {
         self.graph = graph
@@ -151,13 +154,12 @@ struct GraphCanvas: View {
     private func dragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
-                if draggingNode == nil, value.translation == .zero || abs(value.translation.width) + abs(value.translation.height) < 4 {
-                    // Decide whether we grabbed a node at the start of the drag.
-                    if let idx = simulation.hitTest(toGraph(value.startLocation, size: size), radius: 14 / scale) {
-                        draggingNode = idx
-                        simulation.pin(idx)
-                        simulation.reheat()
-                    }
+                if dragStart != value.startLocation {
+                    dragStart = value.startLocation
+                    baseOffset = offset
+                    draggingNode = simulation.hitTest(toGraph(value.startLocation, size: size), radius: 14 / scale)
+                    simulation.pin(draggingNode)
+                    if draggingNode != nil { simulation.reheat() }
                 }
                 if let idx = draggingNode {
                     simulation.move(idx, to: toGraph(value.location, size: size))
@@ -167,12 +169,9 @@ struct GraphCanvas: View {
                 }
             }
             .onEnded { _ in
-                if draggingNode != nil {
-                    simulation.pin(nil)
-                    draggingNode = nil
-                } else {
-                    baseOffset = offset
-                }
+                simulation.pin(nil)
+                draggingNode = nil
+                dragStart = nil
             }
     }
 
