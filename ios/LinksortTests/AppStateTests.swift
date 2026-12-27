@@ -807,7 +807,8 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.store.links(for: LinkQuery())?.map(\.id), ["a"])
 
         ids.set(["b", "a"])
-        try await Task.sleep(for: .milliseconds(1000))
+        await eventually("both late refreshes ran", seconds: 15) { FakeProtocol.count("GET", "/api/links") >= 4 }
+        await settle()
         XCTAssertEqual(app.store.links(for: LinkQuery())?.map(\.id), ["b", "a"])
         XCTAssertEqual(FakeProtocol.count("GET", "/api/links"), 4)
     }
