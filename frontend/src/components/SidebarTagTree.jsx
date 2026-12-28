@@ -3,7 +3,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { Link, List, ListItem, Stack, Text, VStack } from "@chakra-ui/react";
 
 import { TagIcon } from "./CustomIcons";
-import SidebarButton from "./SidebarButton";
+import SidebarButton, { SIDEBAR_ROW_GAP } from "./SidebarButton";
 import { useUser } from "../hooks/auth";
 import { useFilters } from "../hooks/filters";
 import {
@@ -32,7 +32,11 @@ function SidebarTagItem({ tag }) {
         </Text>
       </SidebarButton>
       {shouldShowChildren && tag.children?.length > 0 && (
-        <List paddingLeft={6} paddingTop={1} spacing={1}>
+        <List
+          paddingLeft={6}
+          paddingTop={SIDEBAR_ROW_GAP}
+          spacing={SIDEBAR_ROW_GAP}
+        >
           {tag.children.map((childTag) => (
             <SidebarTagItem key={childTag.path} tag={childTag} />
           ))}
@@ -95,7 +99,7 @@ export default function SidebarTagTree() {
   }
 
   return (
-    <Stack as={List} spacing={1}>
+    <Stack as={List} spacing={SIDEBAR_ROW_GAP}>
       {tagTree.children?.map((tag) => (
         <SidebarTagItem key={tag.path} tag={tag} />
       ))}

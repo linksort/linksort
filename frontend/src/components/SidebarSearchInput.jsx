@@ -141,11 +141,10 @@ export default function SidebarSearchInput({
           paddingLeft={TEXT_INSET}
           paddingRight={hasValue ? FIELD_HEIGHT : ROW_OUTDENT}
           fontSize="sm"
-          fontWeight="medium"
           color="gray.800"
           backgroundColor="surface"
           borderRadius="md"
-          _placeholder={{ color: "gray.600", fontWeight: "normal" }}
+          _placeholder={{ color: "gray.600" }}
           // Hide the browser's own clear glyph; we draw our own.
           sx={{
             "&::-webkit-search-cancel-button": { WebkitAppearance: "none" },
