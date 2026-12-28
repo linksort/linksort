@@ -18,7 +18,7 @@ import { AddIcon, DeleteIcon, EditIcon, HamburgerIcon } from "@chakra-ui/icons";
 
 import { DotDotDotVert, FolderIcon } from "./CustomIcons";
 import RenameFolderModal from "./RenameFolderModal";
-import SidebarButton from "./SidebarButton";
+import SidebarButton, { SIDEBAR_ROW_GAP } from "./SidebarButton";
 import SidebarPopover from "./SidebarPopover";
 import { useFilters } from "../hooks/filters";
 import { useUser } from "../hooks/auth";
@@ -132,7 +132,11 @@ function SidebarFolderItem({ folder, selectedFolderId, makeFolderLink }) {
         </Flex>
       </SidebarButton>
       {isSelectedFolderChild && folder.children.length > 0 && (
-        <List paddingLeft={6} paddingTop={1} spacing={1}>
+        <List
+          paddingLeft={6}
+          paddingTop={SIDEBAR_ROW_GAP}
+          spacing={SIDEBAR_ROW_GAP}
+        >
           {folder.children.map((child) => (
             <SidebarFolderItem
               key={child.id}
@@ -168,7 +172,7 @@ export default function SidebarFolderTree() {
   );
 
   return (
-    <Stack as={List} spacing={1}>
+    <Stack as={List} spacing={SIDEBAR_ROW_GAP}>
       {[
         <ListItem key="all">
           <SidebarButton

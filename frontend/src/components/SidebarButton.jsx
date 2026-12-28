@@ -1,6 +1,9 @@
 import React from "react";
 import { Button, forwardRef } from "@chakra-ui/react";
 
+// Space between rows, for the lists that hold them.
+export const SIDEBAR_ROW_GAP = 0.5;
+
 const SidebarButton = forwardRef((props, ref) => {
   const { leftIcon, ...rest } = props;
 
@@ -17,7 +20,7 @@ const SidebarButton = forwardRef((props, ref) => {
       paddingLeft="0.5rem"
       marginLeft="-0.5rem"
       color="gray.800"
-      fontWeight="medium"
+      fontWeight="normal"
       fontSize="sm"
       letterSpacing="0"
       iconSpacing={2.5}

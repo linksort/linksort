@@ -218,7 +218,7 @@ The web app follows the system setting (`prefers-color-scheme`); there is no in-
 - **Headline** (700, 1.875rem, 1.2): page titles on auth screens ("Sign in").
 - **Title** (700, 1.25rem, 1.2): the header's current view name ("All", folder name) and the chat panel's "Chat" title; truncates with ellipsis rather than wrapping.
 - **Body** (400, 1rem, 1.5): link titles use this at 600 weight; form labels and most interface text.
-- **Body Small** (400, 0.875rem, 1.5): site names under titles, chat messages, choice buttons, sidebar entries (0.9rem with 0.01rem tracking).
+- **Body Small** (400, 0.875rem, 1.5): site names under titles, chat messages, choice buttons, sidebar entries.
 - **Label** (600, 0.75rem, 0.05em, uppercase): sidebar section headings ("FOLDERS", "PERSONAL TAGS", "AUTO TAGS") in Graphite.
 - **Reading** (400, 1.25rem, 1.5, Georgia): article body in reading view, 65ch-ish max width.
 
@@ -231,7 +231,7 @@ The web app follows the system setting (`prefers-color-scheme`); there is no in-
 
 A three-column application shell on a paper ground.
 
-- **Sidebar** (`{spacing.sidebar}` = 18rem, fixed, Paper background, hairline right edge): logo in a 5rem header band, then stacked ghost buttons at 1.75rem height with 0.25rem gaps, grouped into collapsible sections with 2rem between groups.
+- **Sidebar** (`{spacing.sidebar}` = 18rem, fixed, Paper background, hairline right edge): logo in a 5rem header band, then stacked ghost buttons at 1.75rem height with 0.125rem gaps, grouped into collapsible sections with 2rem between groups.
 - **Header** (`{spacing.header}` = 4rem, white, hairline bottom edge): current view title on the left, "New Link" primary button, feedback, chat toggle, and settings on the right in a 0.5rem-spaced row (joined, with no gaps, below the sidebar breakpoint).
 - **Content**: a responsive CSS grid of link cards with 1.5rem gaps: 1 column below 640px, 2 columns from 640px, 3 columns from 1024px. The comfy and condensed views swap the tile for a horizontal row.
 - **Chat panel** (`{spacing.chat}` = 25rem, white, hairline left edge): visible only at ≥1536px when toggled on; below that, chat lives in a full-height drawer. Messages stack with 0.75rem gaps; the composer sits at the bottom with a hairline top edge.
@@ -265,7 +265,7 @@ Firm rounded rectangles at two sizes. Controls (buttons, inputs, chips, chat bub
 Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hover.
 - **Shape:** 0.5rem radius (`{rounded.lg}`), set globally in the theme.
 - **Primary** (`button-primary`): Linksort Blue fill, white text, 2.5rem tall, 1rem horizontal padding, 600 weight. Hover: Linksort Blue Deep. The "New Link" CTA and form submits.
-- **Ghost** (`button-ghost`): transparent, Ink text, 1.75rem tall in the sidebar (`SidebarButton`: 0.9rem text, 400 weight, 0.75rem icon on the left, full width, left-aligned). Hover: Paper Edge tint. Becomes `solid` (blue) when its view is active (Favorites, Notes, Graph, chat toggle).
+- **Ghost** (`button-ghost`): transparent, Ink text, 1.75rem tall in the sidebar (`SidebarButton`: 0.875rem text, 400 weight, 0.875rem icon on the left, full width, left-aligned). Hover: Paper Edge tint. Becomes `solid` (blue) when its view is active (Favorites, Notes, Graph, chat toggle).
 - **Outline** (`button-outline`): 1px Linksort Blue border, blue text, transparent. Used for chat choice buttons and the header's chat toggle when off. Hover: Blue Tint fill. A chosen choice becomes solid.
 - **Control chip** (`button-control`): Paper Edge fill, Ink text, size `sm` (2rem). The folder/favorite/view/copy/menu row on every link card; `_focus` ring suppressed; folder name truncates.
 - **Focus:** 3px Halo Blue ring on all except control chips and card links.
@@ -304,7 +304,7 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 - vis-network with one pastel per top-level tag from the theme's 500-step ramps (`CLUSTER_COLORS` in `pages/Graph.jsx`), no node strokes, 1px edges at 45% opacity inheriting the source color, Inter labels in Ink Soft, Linksort Blue border only on the selected node.
 
 ### Navigation
-- **Sidebar**: Paper background, Logo in the 4rem band, then `SidebarButton`s (ghost, 1.75rem tall, `md` radius, Body Small at 500 weight, 14px left icon, Paper Edge tint on hover). Active views tint Paper Edge. Section headers are buttons: 0.6875rem semibold uppercase at 0.06em in Graphite with a 16px chevron, `aria-expanded`. Folder tree indents 1rem per level. 1.75rem between groups.
+- **Sidebar**: Paper background, Logo in the 4rem band, then `SidebarButton`s (ghost, 1.75rem tall, `md` radius, Body Small at 400 weight, 14px left icon, 0.125rem apart, Paper Edge tint on hover). Active views tint Paper Edge. Section headers are buttons: 0.6875rem semibold uppercase at 0.06em in Graphite with a 16px chevron, `aria-expanded`. Folder tree indents 1rem per level. 1.75rem between groups.
 - **Header**: white, 4rem (3.5rem below the sidebar breakpoint), hairline bottom edge, Title-style view name on the left (folder/tag/search on the grid, "Graph", "Account", or the link's title once scrolled), actions on the right at `sm` size: one solid blue "New Link", then Paper Edge chips (Feedback, chat toggle that darkens to Pencil when on, settings) — the same control chip as the link cards, never ghost. The title is 1.125rem at -0.01em. Below the sidebar breakpoint the actions are icon-only (New link, menu, chat, settings) and joined into one row: no gaps, only the outer corners rounded, Pencil hairlines between the gray chips.
 - **Mobile**: hamburger opens the sidebar as a drawer; a FloatingPill holds filter controls.
 

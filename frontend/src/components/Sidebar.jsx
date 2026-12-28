@@ -20,7 +20,7 @@ import {
 import Logo from "./Logo";
 import { HEADER_HEIGHT } from "../theme/theme";
 import MouseType from "./MouseType";
-import SidebarButton from "./SidebarButton";
+import SidebarButton, { SIDEBAR_ROW_GAP } from "./SidebarButton";
 import SidebarCollapsableSection from "./SidebarCollapsableSection";
 import SidebarSearchInput from "./SidebarSearchInput";
 import SidebarFolderTree from "./SidebarFolderTree";
@@ -100,7 +100,7 @@ export default function Sidebar({
               <ListItem marginBottom={7}>
                 <Stack
                   as={List}
-                  spacing={1}
+                  spacing={SIDEBAR_ROW_GAP}
                   id={isMobile ? "mobile-filter-controls" : "filter-controls"}
                 >
                   <ListItem>
@@ -122,7 +122,7 @@ export default function Sidebar({
                     >
                       <Text as="span">
                         Sort by{" "}
-                        <Text as="span" color="gray.600" fontWeight="normal">
+                        <Text as="span" color="gray.600">
                           {sortDirection}
                         </Text>
                       </Text>
@@ -135,7 +135,7 @@ export default function Sidebar({
                     >
                       <Text as="span">
                         Group by{" "}
-                        <Text as="span" color="gray.600" fontWeight="normal">
+                        <Text as="span" color="gray.600">
                           {groupName}
                         </Text>
                       </Text>
