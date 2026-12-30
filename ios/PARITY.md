@@ -15,7 +15,7 @@ Status: ✅ implemented · 🟡 implemented with an iOS-appropriate adaptation �
 
 ## Plans (`billing/entitlements.go`, `PlanSection.jsx`, `UpgradePrompt.jsx`, `utils/billing.js`)
 
-Free accounts can use the app; the AI features come with Linksort Plus. The app sells Plus through the App Store while the server has that turned on. When it is off, the app says nothing about buying. It never links to the web checkout or billing portal, or says that Plus is sold there.
+Free accounts can use the app; the AI features come with Linksort Plus. New accounts may get Plus on trial (`billing.trialEndsAt`); they have the features and can still buy it. The app sells Plus through the App Store while the server has that turned on. When it is off, the app says nothing about buying. It never links to the web checkout or billing portal, or says that Plus is sold there.
 
 | Web | iOS | Status |
 |---|---|---|

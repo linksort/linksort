@@ -61,6 +61,7 @@ final class BillingServer: URLProtocol, @unchecked Sendable {
                 if state.acceptingGivesPlus {
                     state.hasPlus = true
                     state.billing["appStore"] = ["status": "active", "autoRenew": true]
+                    state.billing["trialEndsAt"] = nil
                 }
                 return (204, [:], state.transactionDelay)
             case "/api/users", "/api/users/sessions":

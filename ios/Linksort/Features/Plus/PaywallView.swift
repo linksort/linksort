@@ -20,11 +20,11 @@ struct PaywallView: View {
     @Environment(PlusPurchases.self) private var purchases
 
     private var everythingScrolls: Bool { dynamicTypeSize.isAccessibilitySize }
-    private var hasPlus: Bool { store.user?.hasPlus == true }
+    private var ownsPlus: Bool { store.user?.ownsPlus == true }
 
     var body: some View {
         ScrollViewReader { scroll in
-            Group { if hasPlus { bought } else { content } }
+            Group { if ownsPlus { bought } else { content } }
                 .onChange(of: purchases.notice) { _, notice in
                     guard everythingScrolls, notice != nil else { return }
                     withAnimation { scroll.scrollTo("top", anchor: .top) }
@@ -114,6 +114,13 @@ struct PaywallView: View {
                 .foregroundStyle(Theme.Colors.gray600)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("paywall-renewal")
+            if store.user?.billing?.trialEndsAt != nil {
+                Text("Your trial ends and the paid \(offer.period) starts when you subscribe.")
+                    .font(.lsSm)
+                    .foregroundStyle(Theme.Colors.gray600)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("paywall-trial")
+            }
         }
     }
 

@@ -37,6 +37,31 @@ final class PlusPurchasesTests: XCTestCase {
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
 
+    // MARK: - On trial
+
+    /// The features already work, which mustn't look like having bought them.
+    func testBuyingOnTrial() async {
+        BillingServer.set { $0.hasPlus = true; $0.billing["trialEndsAt"] = "2099-01-02T03:04:05Z" }
+        let app = await launchWithOffer()
+        XCTAssertEqual(app.store.user?.hasPlus, true)
+        XCTAssertEqual(app.store.user?.ownsPlus, false)
+
+        await app.purchases.buy()
+        XCTAssertEqual(app.store.user?.ownsPlus, true)
+        XCTAssertEqual(app.purchases.phase, .idle)
+        XCTAssertEqual(app.toasts.toasts.map(\.title), ["You have Linksort Plus"])
+        XCTAssertEqual(app.store.user.flatMap(PlanSummary.init)?.canBuy, false)
+    }
+
+    /// "Restore purchases" must not report success because of the trial.
+    func testRestoringNothingOnTrial() async {
+        BillingServer.set { $0.hasPlus = true; $0.billing["trialEndsAt"] = "2099-01-02T03:04:05Z" }
+        let app = await launchWithOffer()
+        await app.purchases.restore()
+        guard case .failed = app.purchases.phase else { return XCTFail("\(app.purchases.phase)") }
+        XCTAssertEqual(app.store.user?.ownsPlus, false)
+    }
+
     // MARK: - Apple's subscription sheet
 
     /// The server hears from Apple after the sheet has closed. Cancelling and
@@ -880,6 +905,9 @@ final class PlanSummaryTests: XCTestCase {
     func testEveryState() throws {
         let states: [(String, Billing, plus: Bool, Expected)] = [
             ("free", Billing(), false, Expected(name: "Free", badge: nil, says: ["save"], canBuy: true)),
+            ("trial", Billing(trialEndsAt: date), true, Expected(badge: "Trial", says: ["trial ends on \(day)", "existing tags stay"], canBuy: true)),
+            ("trial, web over", Billing(status: .canceled, trialEndsAt: date), true, Expected(badge: "Trial", says: ["trial ends on \(day)"], canBuy: true)),
+            ("trial, apple refunded", Billing(trialEndsAt: date, appStore: apple(.revoked)), true, Expected(badge: "Trial", says: ["trial ends on \(day)"], canBuy: true)),
             ("early", Billing(status: .grandfathered), true, Expected(badge: "Free for early members", says: ["free for you"])),
             ("web", Billing(status: .active, currentPeriodEnd: date), true, Expected(badge: "Active", says: ["Renews on \(day)", "linksort.com"])),
             ("web ending", Billing(status: .active, currentPeriodEnd: date, cancelAtPeriodEnd: true), true, Expected(badge: "Ends soon", says: ["Ends on \(day)"])),

@@ -134,7 +134,7 @@ final class PlusPurchases {
         return mayBeApproved ? .openRequest : nil
     }
 
-    private var hasPlus: Bool { store.user?.hasPlus == true }
+    private var ownsPlus: Bool { store.user?.ownsPlus == true }
     private var canBuy: Bool { store.user.flatMap(PlanSummary.init)?.canBuy == true }
     private var ownToken: UUID? { store.user.flatMap { accountTokens.token(for: $0.id) } }
 
@@ -287,7 +287,7 @@ final class PlusPurchases {
         let accountToken: UUID
         switch await start() {
         case .off: return .failed("Linksort Plus isn't available right now.")
-        case .hasPlan: return hasPlus ? .idle : .failed("This account already has a subscription. See Plan in Account.")
+        case .hasPlan: return ownsPlus ? .idle : .failed("This account already has a subscription. See Plan in Account.")
         case .failed: return .failed("We couldn't start the purchase. You haven't been charged. Please try again.")
         case let .ready(current, token):
             product = current
@@ -350,14 +350,14 @@ final class PlusPurchases {
             results.append(await deliver(transaction))
         }
         let phase = await finishing(results)
-        guard phase == .idle, !hasPlus, session == self.session else { return phase }
+        guard phase == .idle, !ownsPlus, session == self.session else { return phase }
         if !needsRefresh {
             // Only a transaction that StoreKit still holds for this account is
             // tried again by itself.
             for transaction in found { unconfirmed[transaction.id] = nil }
             await deliverUnfinished()
         }
-        guard session == self.session, !isUnconfirmed, !hasPlus else { return .idle }
+        guard session == self.session, !isUnconfirmed, !ownsPlus else { return .idle }
         return .failed("We couldn't reach Linksort. Please try again.")
     }
 
@@ -365,7 +365,7 @@ final class PlusPurchases {
     private func finishing(_ results: [Delivery]) async -> Phase {
         let session = self.session
         if needsRefresh { await refreshUser() }
-        guard session == self.session, !hasPlus else { return .idle }
+        guard session == self.session, !ownsPlus else { return .idle }
         for case let .refused(message) in results { return .failed(message) }
         for case .accepted in results where !needsRefresh {
             return .failed("We have your purchase, but Linksort Plus isn't on yet. Please contact us.")
@@ -420,7 +420,7 @@ final class PlusPurchases {
         }
         if needsRetry { scheduleRetry() }
         guard phase != .buying, phase != .restoring else { return }
-        if hasPlus {
+        if ownsPlus {
             phase = .idle
             isRequestSent = false
         } else if let refusal {
@@ -451,7 +451,7 @@ final class PlusPurchases {
 
     private func send(_ transaction: StoreTransaction, in session: Int) async -> Delivery {
         guard session == self.session else { return .abandoned }
-        let hadPlus = hasPlus
+        let ownedPlus = ownsPlus
         let announcements = self.announcements
         do {
             try await api.sendAppStoreTransaction(transaction.signed)
@@ -470,7 +470,7 @@ final class PlusPurchases {
             needsRefresh = true
             acceptedCount += 1
             // Unless it was said while this one was on its way.
-            if !hadPlus, announcements == self.announcements { announcesPlus = true }
+            if !ownedPlus, announcements == self.announcements { announcesPlus = true }
             return .accepted
         } catch {
             guard session == self.session else { return .abandoned }
@@ -500,7 +500,7 @@ final class PlusPurchases {
         guard (try? await store.refreshUser()) != nil, session == self.session, needsRefresh, count == acceptedCount else { return }
         needsRefresh = false
         accepted = []
-        if announcesPlus, hasPlus {
+        if announcesPlus, ownsPlus {
             announcements += 1
             toasts.success("You have Linksort Plus")
         }
