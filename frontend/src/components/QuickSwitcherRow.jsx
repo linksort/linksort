@@ -39,6 +39,7 @@ export default function QuickSwitcherRow({
   id,
   isSelected,
   isCompact,
+  keys,
   onSelect,
 }) {
   const { label, parents = [], detail, indent = 0, run, openOriginal } = item;
@@ -92,7 +93,9 @@ export default function QuickSwitcherRow({
           {detail}
         </Text>
       )}
-      {isSelected && !isCompact && <KeyHint keys={["↵"]} />}
+      {!isCompact && (isSelected || keys) && (
+        <KeyHint keys={isSelected ? ["↵"] : keys} isSequence />
+      )}
     </Flex>
   );
 }

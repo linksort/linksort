@@ -12,10 +12,13 @@ import {
 import { SettingsIcon } from "@chakra-ui/icons";
 
 import TopRightViewPicker from "./TopRightViewPicker";
+import KeyHint from "./KeyHint";
 import { useSignOut } from "../hooks/auth";
+import { useQuickSwitcher } from "../hooks/quickSwitcher";
 
 export default function TopRightUserMenu({ isMobile }) {
   const signOutMutation = useSignOut();
+  const { openHelp, hasSingleKeys } = useQuickSwitcher();
 
   return (
     <Menu>
@@ -55,6 +58,16 @@ export default function TopRightUserMenu({ isMobile }) {
             Browser extension
           </Text>
         </MenuItem>
+        {!isMobile && (
+          // The menu gives focus back to its button first, so that the help
+          // sheet can do the same when it closes.
+          <MenuItem onClick={() => setTimeout(openHelp, 50)}>
+            <Text as="span" flex="1">
+              Keyboard shortcuts
+            </Text>
+            {hasSingleKeys && <KeyHint keys={["?"]} />}
+          </MenuItem>
+        )}
 
         <MenuDivider />
 

@@ -9,7 +9,7 @@ import {
 import { CloseIcon, Search2Icon } from "@chakra-ui/icons";
 
 import { useFilters } from "../hooks/filters";
-import { isTypingTarget } from "../utils/keyboard";
+import { areShortcutsAllowed } from "../utils/keyboard";
 
 // Geometry shared with SidebarButton so the icon and edges line up with the
 // ghost rows beneath: the row starts 0.5rem left of the sidebar's text column,
@@ -48,7 +48,7 @@ export default function SidebarSearchInput({
         e.ctrlKey ||
         e.altKey ||
         e.defaultPrevented ||
-        isTypingTarget(document.activeElement)
+        !areShortcutsAllowed()
       ) {
         return;
       }

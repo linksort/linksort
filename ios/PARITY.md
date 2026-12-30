@@ -82,6 +82,7 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 | Auto tags tree; selected/ancestor expanded; empty copy | `TagTreeView` | ✅ |
 | Footer mouse type (xs, gray.600) | `MouseTypeView` | ✅ |
 | Quick switcher (`QuickSwitcher`: Command+K or Control+K, or the "Quick switcher" row under Search) | Web only for now; an iPad keyboard version is a possible later step | 🚫 |
+| Single-key shortcuts and the "?" help sheet (`KeyboardShortcuts`, `ShortcutHelp`) | Web only, same as the quick switcher | 🚫 |
 | Fixed 18rem column ≥1024px, left Drawer otherwise; gray.50 bg, gray.100 right border | `AppShell`: fixed column on iPad, drawer on iPhone | ✅ |
 
 ## Header (`Header.jsx`, `TopRightUserMenu.jsx`, `TopRightNewLinkPopover.jsx`, `TopRightViewPicker.jsx`)

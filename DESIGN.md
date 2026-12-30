@@ -320,7 +320,16 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 - **Left out on purpose**: deleting a link or folder, and signing out.
 - **Accessibility**: focus stays in the field, a combobox that names the selected row with `aria-activedescendant`; result counts and loading are announced politely. Closing returns focus to where it was.
 - **Recents** are kept in that browser only, for one account, and cleared at sign-out.
-- **Key hints** (`KeyHint`): small Paper keys with a Pencil border, 1.375rem tall, 0.75rem Inter in Ink Soft, hidden from screen readers.
+- **Key hints** (`KeyHint`): small Paper keys with a Pencil border, 1.375rem tall, 0.75rem Inter in Ink Soft, hidden from screen readers. Keys pressed one after the other have "then" between them.
+
+### Keyboard shortcuts
+- **Single keys**: "/" searches, N adds a link, "?" opens the help sheet; G then A, F, N or G goes to All links, Favorites, Notes & highlights or Graph. On an open link: O original page, F favorite, M move, E edit, B Notebook. They run the quick switcher's own items, so both always do the same thing. The list lives in `utils/shortcuts.js`.
+- **When they wait**: while typing in a field, with a menu or dialog open, or with Command, Control or Option held. Only Command+K or Control+K works everywhere.
+- **Steps opened by a key** (N, M) have nothing before them: no Back button, and Escape closes.
+- **Help sheet** (`ShortcutHelp`): a 2xl modal, one column, with the shortcuts grouped as Anywhere, Go to and On an open link. It scrolls between its title and the off switch when the window is short. Also opened by typing "keyboard" in the switcher, and from the settings menu on wide screens.
+- **Off switch**: at the foot of the help sheet, on by default, remembered in that browser. When off, the sheet says "Off" instead of the keys and the hints in switcher rows go away. Needed for voice control, which types letters as it listens.
+- **Hints**: switcher rows show their keys at the right end on the first step.
+- **No shortcut** for deleting or signing out.
 
 ### Chat (signature)
 - **Assistant messages** sit directly on the panel, no bubble: Body Small markdown (`.prose prose-sans-serif`) in Ink with the first/last margins trimmed. The intro text renders the same way.
