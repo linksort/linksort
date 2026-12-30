@@ -76,6 +76,9 @@ export function QuickSwitcherProvider({ children }) {
     true
   );
   const notebookToggleRef = useRef(null);
+  // Where focus was before the switcher or the help sheet took it. Going from
+  // the sheet to the switcher keeps it, as the sheet is gone by the end.
+  const returnFocusRef = useRef(null);
   const { id: userId } = useUser();
   const linkId = useRouteMatch({ path: "/links/:linkId", exact: true })?.params
     .linkId;
@@ -86,11 +89,15 @@ export function QuickSwitcherProvider({ children }) {
 
   // Opens at `step`, or at the beginning.
   const openSwitcher = useCallback((step = null) => {
+    returnFocusRef.current = document.activeElement;
     setInitialStep(step);
     setIsOpen(true);
   }, []);
   const closeSwitcher = useCallback(() => setIsOpen(false), []);
-  const openHelp = useCallback(() => setIsHelpOpen(true), []);
+  const openHelp = useCallback(() => {
+    returnFocusRef.current = document.activeElement;
+    setIsHelpOpen(true);
+  }, []);
   const closeHelp = useCallback(() => setIsHelpOpen(false), []);
 
   useEffect(() => {
@@ -106,6 +113,9 @@ export function QuickSwitcherProvider({ children }) {
       }
       e.preventDefault();
       if (e.repeat) return;
+      if (!isOpen && !isHelpOpen) {
+        returnFocusRef.current = document.activeElement;
+      }
       setInitialStep(null);
       setIsHelpOpen(false);
       setIsOpen((wasOpen) => !wasOpen);
@@ -113,7 +123,7 @@ export function QuickSwitcherProvider({ children }) {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [isOpen, isHelpOpen]);
 
   const value = useMemo(
     () => ({
@@ -129,6 +139,7 @@ export function QuickSwitcherProvider({ children }) {
       openLink,
       currentPlace,
       notebookToggleRef,
+      returnFocusRef,
     }),
     [
       isOpen,

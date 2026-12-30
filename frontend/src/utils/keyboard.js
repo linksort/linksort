@@ -11,14 +11,14 @@ export function isTypingTarget(el) {
 }
 
 // Whether single-key shortcuts may run: not while typing, and not with a menu
-// or dialog open, which have keys of their own.
-export function areShortcutsAllowed() {
+// or dialog open, which have keys of their own. A dialog can let the one
+// shortcut that closes it through by naming its `id` in `data-shortcut`.
+export function areShortcutsAllowed(id) {
   const active = document.activeElement;
-  return (
-    !isTypingTarget(active) &&
-    !active?.closest("[role=menu], [role=dialog]") &&
-    !document.querySelector("[aria-modal=true]")
-  );
+  if (isTypingTarget(active)) return false;
+  const popup = active?.closest("[role=menu], [role=dialog]");
+  if (popup) return Boolean(id) && popup.dataset.shortcut === id;
+  return !document.querySelector("[aria-modal=true]");
 }
 
 // Command or Control, whichever the platform uses.

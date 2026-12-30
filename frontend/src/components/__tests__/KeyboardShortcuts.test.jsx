@@ -3,9 +3,10 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ChakraProvider } from "@chakra-ui/react";
 import { createMemoryHistory } from "history";
 import { QueryClient, QueryClientProvider } from "react-query";
-import { Router } from "react-router-dom";
+import { Route, Router } from "react-router-dom";
 
 import AppLayout from "../AppLayout";
+import LinkView from "../../pages/LinkView";
 import { GlobalFiltersProvider } from "../../hooks/filters";
 import { ViewSettingProvider } from "../../hooks/views";
 
@@ -33,9 +34,12 @@ const link = {
   title: "A slower sourdough",
   url: "https://slowloaf.example/sourdough",
   folderId: "root",
+  createdAt: "2026-12-01T12:00:00Z",
+  tagDetails: [],
+  userTags: [],
 };
 
-function renderApp(path = "/") {
+function renderApp(path = "/", page = null) {
   const history = createMemoryHistory({ initialEntries: [path] });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -50,6 +54,7 @@ function renderApp(path = "/") {
             <ViewSettingProvider>
               <AppLayout>
                 <input aria-label="Page field" />
+                {page}
               </AppLayout>
             </ViewSettingProvider>
           </GlobalFiltersProvider>
@@ -129,6 +134,43 @@ describe("KeyboardShortcuts", () => {
     expect(screen.getByText("Single-key shortcuts")).toBeInTheDocument();
     press("e");
     expect(place(history)).toBe("/links/l1");
+  });
+
+  it("closes the Notebook drawer with B, but not while writing in it", async () => {
+    renderApp(
+      "/links/l1",
+      <Route path="/links/:linkId">
+        <LinkView />
+      </Route>
+    );
+    press("b");
+    const close = await screen.findByLabelText("Close notebook");
+    screen.getByLabelText("Your note about this link").focus();
+    press("b");
+    close.focus();
+    press("e");
+    press("b", { ctrlKey: true });
+    expect(screen.getByLabelText("Close notebook")).toBeInTheDocument();
+    press("b");
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Close notebook")).toBeNull()
+    );
+  });
+
+  it("gives focus back after the help sheet gave way to the switcher", async () => {
+    renderApp();
+    // jsdom has no wide layout, so the sidebar's button counts as hidden.
+    const start = screen.getByText("Quick switcher").closest("button");
+    start.focus();
+    press("?", { shiftKey: true });
+    await waitFor(() => expect(start).not.toHaveFocus());
+    press("k", { ctrlKey: true });
+    await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.queryByText("Single-key shortcuts")).toBeNull()
+    );
+    press("Escape");
+    await waitFor(() => expect(start).toHaveFocus());
   });
 
   it("can be turned off, slash included, and stays off", async () => {
