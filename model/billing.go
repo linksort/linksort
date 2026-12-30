@@ -113,6 +113,9 @@ type BillingView struct {
 	CurrentPeriodEnd  *time.Time    `json:"currentPeriodEnd"`
 	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`
 	Price             *Price        `json:"price"`
+	// TrialEndsAt is there only while a trial is what gives the user the paid
+	// plan, so buying the plan removes it.
+	TrialEndsAt *time.Time `json:"trialEndsAt,omitempty"`
 	// Sources lists what gives the user the paid plan. It and AppStore are left
 	// out unless App Store purchases are configured.
 	Sources  []PlanSource  `json:"sources,omitempty"`

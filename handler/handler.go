@@ -65,6 +65,7 @@ type BillingConfig struct {
 	PriceID           string
 	WebhookSecret     string
 	GrandfatherBefore time.Time
+	TrialFrom         time.Time
 	// AppURL is the scheme and host the provider redirects back to.
 	AppURL string
 	// Prices caches the price shown to clients. Optional.
@@ -89,6 +90,7 @@ func NewBilling(c BillingConfig) *controller.Billing {
 		b.Entitlements = &billing.Entitlements{
 			Enabled:           true,
 			GrandfatherBefore: c.GrandfatherBefore,
+			TrialFrom:         c.TrialFrom,
 			Prices:            c.Prices,
 			AppStore:          c.AppStore != nil,
 			RefuseSandbox:     c.AppStore != nil && c.AppStore.Clients[appstore.Sandbox] == nil,

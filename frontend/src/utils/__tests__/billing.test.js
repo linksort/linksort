@@ -5,6 +5,7 @@ import {
   getAppStoreBilling,
   getBillingSources,
   getSignedInPath,
+  getTrialEnd,
   hasAppStorePlus,
   hasFeature,
   isAIConsentDeclined,
@@ -31,11 +32,31 @@ describe("billing utils", () => {
       expect(getSignedInPath(user, "?plan=free")).toBe("/");
     });
 
+    it("goes home during a trial, and to checkout after it", () => {
+      const onTrial = (trialEndsAt) => ({
+        billing: { enabled: true, trialEndsAt },
+      });
+      expect(getSignedInPath(onTrial("2999-01-01T00:00:00Z"), "?plan=plus")).toBe(
+        "/"
+      );
+      expect(getSignedInPath(onTrial("2020-01-01T00:00:00Z"), "?plan=plus")).toBe(
+        "/account?billing=start"
+      );
+    });
+
     it("goes home when billing is off", () => {
       expect(
         getSignedInPath({ billing: { enabled: false } }, "?plan=plus")
       ).toBe("/");
     });
+  });
+
+  it("getTrialEnd returns only a trial that is still running", () => {
+    const end = (trialEndsAt) => getTrialEnd({ billing: { trialEndsAt } });
+    expect(end("2999-01-01T00:00:00Z")).toBe("2999-01-01T00:00:00Z");
+    expect(end("2020-01-01T00:00:00Z")).toBeNull();
+    expect(end(undefined)).toBeNull();
+    expect(getTrialEnd(null)).toBeNull();
   });
 
   describe("hasFeature", () => {

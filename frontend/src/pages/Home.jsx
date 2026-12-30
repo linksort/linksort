@@ -7,6 +7,7 @@ import NullScreen from "../components/NullScreen";
 import LoadingScreen from "../components/LoadingScreen";
 import LinkItem from "../components/LinkItem";
 import ScrollToTop from "../components/ScrollToTop";
+import TrialNotice from "../components/TrialNotice";
 import { useLinks } from "../hooks/links";
 import { useFilters, GROUP_BY_OPTION_DAY } from "../hooks/filters";
 import { isoDateToHeading } from "../utils/time";
@@ -122,6 +123,7 @@ export default function Home() {
       overflow="hidden"
     >
       <ScrollToTop />
+      <TrialNotice marginBottom={6} />
       <Box marginBottom={8}>
         {Object.entries(linksBy(groupName, links)).map(([heading, list]) => {
           return (

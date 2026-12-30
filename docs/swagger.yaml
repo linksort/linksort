@@ -350,6 +350,11 @@ definitions:
         type: array
       status:
         $ref: '#/definitions/model.BillingStatus'
+      trialEndsAt:
+        description: |-
+          TrialEndsAt is there only while a trial is what gives the user the paid
+          plan, so buying the plan removes it.
+        type: string
     type: object
   model.Conversation:
     properties:
