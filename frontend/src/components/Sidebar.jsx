@@ -20,7 +20,7 @@ import {
 
 import Logo from "./Logo";
 import { HEADER_HEIGHT } from "../theme/theme";
-import KeyHint, { MOD } from "./KeyHint";
+import KeyHint from "./KeyHint";
 import MouseType from "./MouseType";
 import SidebarButton, { SIDEBAR_ROW_GAP } from "./SidebarButton";
 import SidebarCollapsableSection from "./SidebarCollapsableSection";
@@ -31,7 +31,7 @@ import { useFilters } from "../hooks/filters";
 import { useQuickSwitcher } from "../hooks/quickSwitcher";
 import { GraphIcon, StarBorderIcon } from "./CustomIcons";
 import SidebarTagCluster from "./SidebarTagCluster";
-import { isApplePlatform } from "../utils/keyboard";
+import { isApplePlatform, MOD } from "../utils/keyboard";
 
 export default function Sidebar({
   width = "18rem",
@@ -39,7 +39,7 @@ export default function Sidebar({
   onNavigate,
   onOpenSwitcher,
 }) {
-  const { openSwitcher } = useQuickSwitcher();
+  const { openSwitcher, hasSingleKeys } = useQuickSwitcher();
   const {
     handleToggleSort,
     handleToggleGroup,
@@ -112,7 +112,7 @@ export default function Sidebar({
                   <ListItem>
                     <SidebarSearchInput
                       onNavigate={onNavigate}
-                      enableShortcut={!isMobile}
+                      enableShortcut={!isMobile && hasSingleKeys}
                     />
                   </ListItem>
                   <ListItem>

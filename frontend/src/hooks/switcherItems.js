@@ -10,6 +10,7 @@ import {
   ExternalLinkIcon,
   HamburgerIcon,
   LinkIcon,
+  QuestionOutlineIcon,
   Search2Icon,
   SettingsIcon,
   StarIcon,
@@ -87,7 +88,8 @@ export function useSwitcherItems({ close, pushStep }) {
   const { setting, setSetting } = useViewSetting();
   const { toggleChatVisible, openChatDrawer } = useChatContext();
   const hasChatColumn = useMatchMedia(CHAT_COLUMN_MEDIA_QUERY);
-  const { openLink, currentPlace, notebookToggleRef } = useQuickSwitcher();
+  const { openLink, currentPlace, notebookToggleRef, openHelp } =
+    useQuickSwitcher();
   const { handleToggleIsFavorite, handleCopyLink } =
     useLinkOperations(openLink);
   const isHome = pathname === "/";
@@ -341,6 +343,13 @@ export function useSwitcherItems({ close, pushStep }) {
       label: "Browser extension",
       keywords: "chrome firefox safari",
       run: () => goTo("/extensions"),
+    },
+    {
+      id: "help",
+      icon: <QuestionOutlineIcon />,
+      label: "Keyboard shortcuts",
+      keywords: "keys help",
+      run: () => close(openHelp),
     },
   ];
 

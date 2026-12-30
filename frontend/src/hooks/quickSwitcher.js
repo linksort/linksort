@@ -20,6 +20,7 @@ import { isQuickSwitcherShortcut } from "../utils/keyboard";
 import { useUser } from "./auth";
 import { useFilterParams } from "./filters";
 import { useLink } from "./links";
+import { useLocalStorage } from "./localStorage";
 
 const Context = createContext({});
 
@@ -68,6 +69,12 @@ function useCurrentPlace(openLink) {
 
 export function QuickSwitcherProvider({ children }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [initialStep, setInitialStep] = useState(null);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [hasSingleKeys, setHasSingleKeys] = useLocalStorage(
+    "singleKeyShortcuts",
+    true
+  );
   const notebookToggleRef = useRef(null);
   const { id: userId } = useUser();
   const linkId = useRouteMatch({ path: "/links/:linkId", exact: true })?.params
@@ -77,8 +84,14 @@ export function QuickSwitcherProvider({ children }) {
   const openLink = linkId ? link : undefined;
   const currentPlace = useCurrentPlace(openLink);
 
-  const openSwitcher = useCallback(() => setIsOpen(true), []);
+  // Opens at `step`, or at the beginning.
+  const openSwitcher = useCallback((step = null) => {
+    setInitialStep(step);
+    setIsOpen(true);
+  }, []);
   const closeSwitcher = useCallback(() => setIsOpen(false), []);
+  const openHelp = useCallback(() => setIsHelpOpen(true), []);
+  const closeHelp = useCallback(() => setIsHelpOpen(false), []);
 
   useEffect(() => {
     if (userId && currentPlace) addRecent(userId, currentPlace);
@@ -92,7 +105,10 @@ export function QuickSwitcherProvider({ children }) {
         return;
       }
       e.preventDefault();
-      if (!e.repeat) setIsOpen((wasOpen) => !wasOpen);
+      if (e.repeat) return;
+      setInitialStep(null);
+      setIsHelpOpen(false);
+      setIsOpen((wasOpen) => !wasOpen);
     }
 
     document.addEventListener("keydown", handleKeyDown);
@@ -102,13 +118,31 @@ export function QuickSwitcherProvider({ children }) {
   const value = useMemo(
     () => ({
       isOpen,
+      initialStep,
       openSwitcher,
       closeSwitcher,
+      isHelpOpen,
+      openHelp,
+      closeHelp,
+      hasSingleKeys,
+      setHasSingleKeys,
       openLink,
       currentPlace,
       notebookToggleRef,
     }),
-    [isOpen, openSwitcher, closeSwitcher, openLink, currentPlace]
+    [
+      isOpen,
+      initialStep,
+      openSwitcher,
+      closeSwitcher,
+      isHelpOpen,
+      openHelp,
+      closeHelp,
+      hasSingleKeys,
+      setHasSingleKeys,
+      openLink,
+      currentPlace,
+    ]
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

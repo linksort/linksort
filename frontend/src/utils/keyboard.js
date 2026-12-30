@@ -10,6 +10,20 @@ export function isTypingTarget(el) {
   );
 }
 
+// Whether single-key shortcuts may run: not while typing, and not with a menu
+// or dialog open, which have keys of their own.
+export function areShortcutsAllowed() {
+  const active = document.activeElement;
+  return (
+    !isTypingTarget(active) &&
+    !active?.closest("[role=menu], [role=dialog]") &&
+    !document.querySelector("[aria-modal=true]")
+  );
+}
+
+// Command or Control, whichever the platform uses.
+export const MOD = "mod";
+
 export function isApplePlatform() {
   return /Mac|iPhone|iPad|iPod/.test(window.navigator.platform || "");
 }

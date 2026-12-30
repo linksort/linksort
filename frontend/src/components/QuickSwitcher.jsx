@@ -35,16 +35,21 @@ import {
   useSwitcherItems,
 } from "../hooks/switcherItems";
 import { useDebounce, useMatchMedia } from "../hooks/utils";
-import { hasShortcutModifier, isQuickSwitcherShortcut } from "../utils/keyboard";
+import {
+  hasShortcutModifier,
+  isQuickSwitcherShortcut,
+  MOD,
+} from "../utils/keyboard";
 import {
   flattenTree,
   hasScheme,
   parseAddress,
   rankItems,
 } from "../utils/switcher";
+import { keysFor } from "../utils/shortcuts";
 import { suppressMutationErrors } from "../utils/mutations";
 import { FolderIcon } from "./CustomIcons";
-import KeyHint, { MOD } from "./KeyHint";
+import KeyHint from "./KeyHint";
 import QuickSwitcherRow from "./QuickSwitcherRow";
 
 const COMPACT_MEDIA_QUERY = "(max-width: 639px), (pointer: coarse)";
@@ -124,7 +129,10 @@ export default function QuickSwitcher() {
 // Mounted only while the switcher is open, so it always starts afresh.
 function SwitcherPanel({ close, inputRef, isCompact }) {
   // Each step keeps its own text, so going back finds it as it was.
-  const [steps, setSteps] = useState([{ name: STEP_ROOT, query: "" }]);
+  const { initialStep, hasSingleKeys } = useQuickSwitcher();
+  const [steps, setSteps] = useState([
+    { query: "", ...(initialStep || { name: STEP_ROOT }) },
+  ]);
   const [selectedId, setSelectedId] = useState(null);
   const [error, setError] = useState("");
   const [isBusy, setIsBusy] = useState(false);
@@ -135,6 +143,8 @@ function SwitcherPanel({ close, inputRef, isCompact }) {
   const step = steps[steps.length - 1];
   const query = step.query.trim();
   const isRoot = step.name === STEP_ROOT;
+  // A shortcut can open the switcher at a later step, with nothing before it.
+  const canGoBack = steps.length > 1;
   const { title, placeholder } = STEPS[step.name];
 
   const { mutateAsync: saveLink } = useSaveLink();
@@ -174,7 +184,7 @@ function SwitcherPanel({ close, inputRef, isCompact }) {
   }
 
   function goBack() {
-    if (steps.length === 1) {
+    if (!canGoBack) {
       close();
       return;
     }
@@ -497,7 +507,7 @@ function SwitcherPanel({ close, inputRef, isCompact }) {
     } else if (
       e.key === "Backspace" &&
       step.query === "" &&
-      !isRoot &&
+      canGoBack &&
       !e.repeat
     ) {
       e.preventDefault();
@@ -543,18 +553,20 @@ function SwitcherPanel({ close, inputRef, isCompact }) {
         {isRoot ? (
           <Search2Icon boxSize="4" color="gray.600" aria-hidden="true" />
         ) : (
-          <Flex align="center" marginLeft={-2} columnGap={1}>
-            <IconButton
-              size="sm"
-              variant="ghost"
-              colorScheme="gray"
-              icon={<ArrowBackIcon boxSize="4" />}
-              aria-label="Back"
-              onClick={() => {
-                goBack();
-                inputRef.current?.focus();
-              }}
-            />
+          <Flex align="center" marginLeft={canGoBack ? -2 : 0} columnGap={1}>
+            {canGoBack && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                colorScheme="gray"
+                icon={<ArrowBackIcon boxSize="4" />}
+                aria-label="Back"
+                onClick={() => {
+                  goBack();
+                  inputRef.current?.focus();
+                }}
+              />
+            )}
             <Text fontSize="sm" fontWeight="semibold" whiteSpace="nowrap">
               {step.link ? "Move to" : title}
             </Text>
@@ -681,6 +693,7 @@ function SwitcherPanel({ close, inputRef, isCompact }) {
                   item={item}
                   isSelected={index === selectedIndex}
                   isCompact={isCompact}
+                  keys={isRoot && hasSingleKeys ? keysFor(item.id) : undefined}
                   onSelect={() => setSelectedId(item.id)}
                 />
               );
@@ -690,7 +703,7 @@ function SwitcherPanel({ close, inputRef, isCompact }) {
       </Box>
 
       {!isCompact && (
-        <KeyLegend selected={selected} isRoot={isRoot} isBusy={isBusy} />
+        <KeyLegend selected={selected} canGoBack={canGoBack} isBusy={isBusy} />
       )}
       <VisuallyHidden role="status" aria-live="polite">
         {describeState()}
@@ -718,7 +731,7 @@ function LoadingRows({ isCompact }) {
   );
 }
 
-function KeyLegend({ selected, isRoot, isBusy }) {
+function KeyLegend({ selected, canGoBack, isBusy }) {
   const enterDoes = selected?.openOriginal
     ? "Open in Linksort"
     : selected?.verb || "Select";
@@ -742,7 +755,7 @@ function KeyLegend({ selected, isRoot, isBusy }) {
         <LegendEntry keys={[MOD, "↵"]}>Open original</LegendEntry>
       )}
       <LegendEntry keys={["Esc"]} marginLeft="auto">
-        {isRoot ? "Close" : "Back"}
+        {canGoBack ? "Back" : "Close"}
       </LegendEntry>
     </Flex>
   );

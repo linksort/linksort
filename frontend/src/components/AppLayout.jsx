@@ -4,10 +4,12 @@ import { Grid, GridItem, Container, Box } from "@chakra-ui/react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import ChatSidepanel from "./ChatSidepanel";
+import KeyboardShortcuts from "./KeyboardShortcuts";
 import QuickSwitcher from "./QuickSwitcher";
+import ShortcutHelp from "./ShortcutHelp";
 import { HEADER_HEIGHT, HEADER_HEIGHT_MOBILE } from "../theme/theme";
 import { ChatProvider, useChatContext } from "../hooks/chat";
-import { QuickSwitcherProvider } from "../hooks/quickSwitcher";
+import { QuickSwitcherProvider, useQuickSwitcher } from "../hooks/quickSwitcher";
 
 function AppLayoutInner({ children }) {
   const { isChatVisible, toggleChatVisible } = useChatContext();
@@ -64,12 +66,19 @@ function AppLayoutInner({ children }) {
   );
 }
 
+function SingleKeys() {
+  const { hasSingleKeys } = useQuickSwitcher();
+  return hasSingleKeys ? <KeyboardShortcuts /> : null;
+}
+
 export default function AppLayout({ children }) {
   return (
     <ChatProvider>
       <QuickSwitcherProvider>
         <AppLayoutInner>{children}</AppLayoutInner>
         <QuickSwitcher />
+        <ShortcutHelp />
+        <SingleKeys />
       </QuickSwitcherProvider>
     </ChatProvider>
   );
