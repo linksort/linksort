@@ -164,7 +164,7 @@ struct SidebarSearchField: View {
                 .strokeBorder(focused ? Theme.Colors.accent : Theme.Colors.gray200, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-        .padding(.leading, -8)
+        .padding(.leading, -SidebarButton.outdent)
         .onAppear { value = filters.search }
         // Follow the active filter: "Clear search", the logo, folder changes.
         .onChange(of: filters.search) { _, newValue in
@@ -194,6 +194,8 @@ enum SidebarIcon {
 struct SidebarButton: View {
     /// `SIDEBAR_ROW_GAP`: space between rows, for the stacks that hold them.
     static let rowGap: CGFloat = 2
+    /// How far a row's background starts to the left of its icon's column.
+    static let outdent: CGFloat = 8
 
     let title: String
     var detail: String? = nil
@@ -250,7 +252,7 @@ struct SidebarButton: View {
             .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(SidebarPressStyle())
-        .padding(.leading, -8)
+        .padding(.leading, -SidebarButton.outdent)
         .accessibilityLabel(detail.map { "\(title) \($0)" } ?? title)
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
@@ -307,7 +309,11 @@ struct CollapsibleSection<Content: View>: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        // Clips the rows as they slide, but not the outdented left edge of a
+        // selected row's background.
+        .padding(.leading, SidebarButton.outdent)
         .clipped()
+        .padding(.leading, -SidebarButton.outdent)
     }
 }
 

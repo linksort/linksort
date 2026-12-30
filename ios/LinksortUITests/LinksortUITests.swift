@@ -629,6 +629,31 @@ final class LinksortUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["header-title"].label, "All")
     }
 
+    /// A selected row's grey background starts to the left of its icon; the
+    /// section around it must not cut that part off.
+    func testSelectedSidebarRowKeepsItsLeftEdge() throws {
+        app.launchArguments += ["-MockSignedIn"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Mock First Link"].waitForExistence(timeout: 10))
+        for name in ["folder-Long Reads", "Technology"] {
+            app.buttons["open-sidebar"].tap()
+            let row = app.buttons[name]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            // Choosing a row closes the drawer.
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+            app.buttons["open-sidebar"].tap()
+            let field = app.textFields["sidebar-search"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.isSelected)
+            attach("selected-\(name)")
+            let edge = CGRect(x: row.frame.minX + 2, y: row.frame.midY - 2, width: 4, height: 4)
+            XCTAssertLessThan(darkestPixel(in: edge), 245, "\(name) has its background at its left edge")
+            app.buttons["Close navigation"].tap()
+            XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        }
+    }
+
     // MARK: - AI consent
 
     private var consentPrompt: XCUIElement { app.descendants(matching: .any)["ai-consent-prompt"] }
