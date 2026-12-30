@@ -17,6 +17,7 @@ import {
   Drawer,
   DrawerOverlay,
   DrawerContent,
+  visuallyHiddenStyle,
 } from "@chakra-ui/react";
 import { ArrowBackIcon, EditIcon, ExternalLinkIcon } from "@chakra-ui/icons";
 
@@ -25,6 +26,7 @@ import { useUser } from "../hooks/auth";
 import { useHighlights } from "../hooks/highlights";
 import { useDebounce, useScrollDirection, useMatchMedia } from "../hooks/utils";
 import { useLocalStorage } from "../hooks/localStorage";
+import { useReadingSettings } from "../hooks/reading";
 import LoadingScreen from "../components/LoadingScreen";
 import ErrorScreen from "../components/ErrorScreen";
 import LinkItemFavicon from "../components/LinkItemFavicon";
@@ -32,6 +34,7 @@ import CoverImage from "../components/CoverImage";
 import LinkControlsMenu from "../components/LinkControlsMenu";
 import InlineTagEditor from "../components/InlineTagEditor";
 import NotebookPanel from "../components/NotebookPanel";
+import ReadingSettings from "../components/ReadingSettings";
 import SelectionToolbar from "../components/SelectionToolbar";
 import HighlightPopover from "../components/HighlightPopover";
 import UpgradePrompt from "../components/UpgradePrompt";
@@ -146,6 +149,16 @@ export default function LinkView() {
       ? Boolean(link.isAnnotated)
       : notebookPref
     : isDrawerOpen;
+
+  const reading = useReadingSettings();
+  const [isReadingOpen, setIsReadingOpen] = useState(false);
+  const toolbarRef = useRef(null);
+  // The bars stay put while Reading settings is open, so the article starts
+  // at the toolbar's resting bottom edge even if it is still sliding in.
+  const getArticleTop = useCallback(
+    () => (toolbarRef.current ? toolbarRef.current.offsetTop + toolbarRef.current.offsetHeight : 0),
+    []
+  );
 
   // Highlight UI state.
   const articleRef = useRef(null);
@@ -493,6 +506,7 @@ export default function LinkView() {
     if (isWide) {
       setNotebookPref(true);
     } else {
+      setIsReadingOpen(false);
       setIsDrawerOpen(true);
     }
   }
@@ -501,6 +515,7 @@ export default function LinkView() {
     if (isWide) {
       setNotebookPref(!isNotebookOpen);
     } else {
+      setIsReadingOpen(false);
       setIsDrawerOpen((v) => !v);
     }
   }
@@ -564,6 +579,10 @@ export default function LinkView() {
     return <ErrorScreen error={error} />;
   }
 
+  function handleEdit() {
+    history.replace(`/links/${link.id}/update`);
+  }
+
   const isNotebookColumnOpen = isWide && isNotebookOpen;
 
   const notebook = (
@@ -588,6 +607,7 @@ export default function LinkView() {
   return (
     <Box>
       <Box
+        ref={toolbarRef}
         position="fixed"
         top={headerHeight}
         left={columnLeft}
@@ -597,7 +617,7 @@ export default function LinkView() {
         gridTemplateColumns={TOOLBAR_GRID}
         backgroundColor="surface"
         zIndex={2}
-        translateY={scrollDirection === "DOWN" ? "-8rem" : "0"}
+        translateY={scrollDirection === "DOWN" && !isReadingOpen ? "-8rem" : "0"}
         transform="auto"
         transition="transform ease 0.2s"
       >
@@ -628,14 +648,33 @@ export default function LinkView() {
                 icon={<ArrowBackIcon />}
                 aria-label="Back"
               />
-              <Button
+              {/* Phones have room for the icons only. */}
+              <IconButton
+                display={{ base: "inline-flex", md: "none" }}
                 size="sm"
-                onClick={() => history.replace(`/links/${link.id}/update`)}
+                onClick={handleEdit}
+                icon={<EditIcon boxSize="3.5" />}
+                aria-label="Edit"
+              />
+              <IconButton
+                display={{ base: "inline-flex", md: "none" }}
+                size="sm"
+                as={Link}
+                isExternal={true}
+                href={link.url}
+                icon={<ExternalLinkIcon boxSize="3.5" />}
+                aria-label="Visit"
+              />
+              <Button
+                display={{ base: "none", md: "inline-flex" }}
+                size="sm"
+                onClick={handleEdit}
                 leftIcon={<EditIcon boxSize="3" />}
               >
                 Edit
               </Button>
               <Button
+                display={{ base: "none", md: "inline-flex" }}
                 size="sm"
                 as={Link}
                 isExternal={true}
@@ -649,22 +688,43 @@ export default function LinkView() {
                 buttonSlot={<IconButton size="sm" as={Box} icon={<DotDotDotVert />} aria-label="More actions" />}
               />
             </HStack>
-            <Button
-              size="sm"
-              leftIcon={<HighlighterIcon boxSize="3" />}
-              onClick={toggleNotebook}
-              aria-expanded={isNotebookOpen}
-              aria-controls="notebook-panel"
-              bg={isNotebookOpen ? "gray.200" : "gray.100"}
-              flexShrink={0}
-            >
-              Notebook
-              {notebookCount > 0 && (
-                <Text as="span" fontWeight="normal" color="gray.600" marginLeft={1.5}>
-                  · {notebookCount}
-                </Text>
+            <HStack spacing={2} flexShrink={0}>
+              {hasCorpus && (
+                <ReadingSettings
+                  reading={reading}
+                  articleRef={articleRef}
+                  getTop={getArticleTop}
+                  isPopover={atLg}
+                  isOpen={isReadingOpen}
+                  onOpen={() => setIsReadingOpen(true)}
+                  onClose={() => setIsReadingOpen(false)}
+                />
               )}
-            </Button>
+              <Button
+                size="sm"
+                leftIcon={<HighlighterIcon boxSize="3" />}
+                onClick={toggleNotebook}
+                aria-expanded={isNotebookOpen}
+                aria-controls="notebook-panel"
+                bg={isNotebookOpen ? "gray.200" : "gray.100"}
+                flexShrink={0}
+                // Small phones have room for the word or the icon, not both.
+                sx={{
+                  "@media (min-width: 22em) and (max-width: 23.99em)": {
+                    ".chakra-button__icon": { display: "none" },
+                  },
+                }}
+              >
+                <Box as="span" sx={{ "@media (max-width: 21.99em)": visuallyHiddenStyle }}>
+                  Notebook
+                </Box>
+                {notebookCount > 0 && (
+                  <Text as="span" fontWeight="normal" color="gray.600" marginLeft={1.5}>
+                    · {notebookCount}
+                  </Text>
+                )}
+              </Button>
+            </HStack>
           </HStack>
         </Box>
       </Box>
@@ -831,8 +891,8 @@ export default function LinkView() {
               {hasCorpus ? (
                 <Box
                   ref={articleRef}
-                  className="prose"
-                  maxWidth="65ch"
+                  className="prose prose-reading"
+                  style={reading.style}
                   dangerouslySetInnerHTML={{ __html: articleHtml }}
                 />
               ) : hasDescription ? (

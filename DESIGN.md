@@ -159,7 +159,7 @@ The mood is **tidy, friendly, clean**. Density is comfortable rather than compac
 **Key Characteristics:**
 - White cards with a hairline Paper-Edge border on a Paper (#FAFAFA) ground
 - One accent, Linksort Blue, used only for actions, selection, and the user's own voice in chat
-- Inter at every size; Georgia only inside saved-article reading views
+- Inter at every size; reading faces (Georgia by default) only inside saved-article reading views
 - Flat by default: borders define surfaces, tint changes define hover, shadow is reserved for things that float
 - Comfortable spacing on a 0.25rem scale; 0.5rem radius on controls, 0.75rem on cards
 
@@ -209,10 +209,10 @@ The web app follows the system setting (`prefers-color-scheme`); there is no in-
 ## Typography
 
 **Display/Body Font:** Inter (with system-ui, -apple-system, Segoe UI, Roboto fallback), weights 100–900 self-hosted via `@fontsource/inter`
-**Reading Font:** Georgia (with Source Serif Pro fallback), used only in `.prose` reading views
+**Reading Font:** Georgia (with Source Serif Pro fallback) by default, used only in `.prose` reading views. In a saved article the reader can choose Georgia, Literata or Source Serif (serif), or Inter, Source Sans or Atkinson Hyperlegible Next (sans-serif). Georgia is a system font; the rest are self-hosted via `@fontsource` (SIL Open Font License 1.1) and download only when used
 **Mono Font:** SFMono-Regular / Menlo / Consolas stack, used for code in chat and prose
 
-**Character:** Inter is used everywhere at a neutral weight and never letterspaced except in tiny section labels; it reads like clean handwriting on a card. Georgia appears only when the user is reading a saved article, signalling "this is the content, not the interface."
+**Character:** Inter is used everywhere at a neutral weight and never letterspaced except in tiny section labels; it reads like clean handwriting on a card. The reading font appears only when the user is reading a saved article, signalling "this is the content, not the interface."
 
 ### Hierarchy
 - **Headline** (700, 1.875rem, 1.2): page titles on auth screens ("Sign in").
@@ -220,7 +220,7 @@ The web app follows the system setting (`prefers-color-scheme`); there is no in-
 - **Body** (400, 1rem, 1.5): link titles use this at 600 weight; form labels and most interface text.
 - **Body Small** (400, 0.875rem, 1.5): site names under titles, chat messages, choice buttons, sidebar entries.
 - **Label** (600, 0.75rem, 0.05em, uppercase): sidebar section headings ("FOLDERS", "PERSONAL TAGS", "AUTO TAGS") in Graphite.
-- **Reading** (400, 1.25rem, 1.5, Georgia): article body in reading view, 65ch-ish max width.
+- **Reading** (400, 1.25rem, 1.5, Georgia): article body in reading view, 65ch max width. Those are the defaults; Reading settings change the font, the size (80–160%) and the line spacing (1.35, 1.5 or 1.8). Other fonts use a 40em measure, which is about as wide.
 
 ### Named Rules
 **The One Face Rule.** The interface is Inter only. Do not introduce a second sans or a display face; hierarchy comes from weight and size, not family.
@@ -285,8 +285,10 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 - **Chat composer** (`input-chat`): auto-growing textarea, Paper fill, Pencil border, 0.375rem radius, 0.5rem/0.75rem padding; focus border shifts to Pen Blue. Send button is a small solid blue icon button; disabled while empty.
 
 ### Link view
-- Article-first: a one-line meta row (favicon, site · "Saved {time}") in Body Small Ink Soft, the title as Headline at -0.02em, the cover at 22rem in an `lg` hairline frame, one wrap of tags at a single 2rem height (personal tags as chips, the "+ Add tag" outline button, then auto tags as Paper Edge chips with → separators), an optional Summary card on Paper (shown only when a summary exists or is being written, with a brand spinner and "Writing…"), then "Article" at 65ch in Georgia. Nothing renders an empty "No X" section; a missing article offers "Open the original".
-- Toolbar: `sm` controls (Back, Edit, Visit, More) on the left and a labeled **Notebook** toggle on the right ("Notebook · 3" when there is something in it; `aria-expanded`) in a 3rem fixed white band under the header that hides on scroll-down and returns on scroll-up. It and the Notebook column read `isChatVisible` from the chat context to size themselves to the content column (`calc(100vw − 18rem [− 25rem])`), never a hard-coded width.
+- Article-first: a one-line meta row (favicon, site · "Saved {time}") in Body Small Ink Soft, the title as Headline at -0.02em, the cover at 22rem in an `lg` hairline frame, one wrap of tags at a single 2rem height (personal tags as chips, the "+ Add tag" outline button, then auto tags as Paper Edge chips with → separators), an optional Summary card on Paper (shown only when a summary exists or is being written, with a brand spinner and "Writing…"), then "Article" in the reader's font, size and spacing (see Reading settings). Nothing renders an empty "No X" section; a missing article offers "Open the original".
+- Toolbar: `sm` controls (Back, Edit, Visit, More) on the left; on the right the **Aa** Reading settings button (only when there is article text) and a labeled **Notebook** toggle ("Notebook · 3" when there is something in it; `aria-expanded`) in a 3rem fixed white band under the header that hides on scroll-down and returns on scroll-up, and stays while Reading settings is open. Below `md`, Edit and Visit are icons only; below 24rem Notebook drops its icon, and below 22rem it shows the icon and count without the word. It and the Notebook column read `isChatVisible` from the chat context to size themselves to the content column (`calc(100vw − 18rem [− 25rem])`), never a hard-coded width.
+- Reading settings (`ReadingSettings.jsx`, `hooks/reading.js`): a 20rem popover under the Aa button from 64rem; below that, a bottom sheet with an `xl` top radius, the floating glow, and no overlay, so changes show in the article above it. Fonts are two labeled columns, each name in its own face; text size is a smaller/larger pair around the percentage (80, 90, 100, 110, 120, 140, 160%); line spacing is Compact, Normal or Relaxed; then a ghost "Reset to defaults", dimmed at the defaults. Choices are Paper-Edge buttons (2.25rem tall, 2.75rem in the sheet), Linksort Blue when selected. While the article is off screen a Paper box shows its opening lines in the chosen style. Settings stay on the device (`localStorage` `readingSettings`).
+- Reading settings change only the article (`.prose-reading`), not the summary, Notebook or chat. Headings stay Inter with a serif font and match a sans-serif one; code keeps its mono stack and own line height and scrolls in its box; quotes are the reading font in italic; long addresses wrap. The passage being read stays in place while the text reflows. Font and spacing are radio groups (arrow keys), the size is announced, and Escape closes the panel and returns focus to the button.
 - Highlights in the article: `<mark>` in Highlight with a 2px radius and no padding (so a mark split across a link reads as one stroke); Highlight Deep on hover, focus, and for 600ms after a jump. Marks are tab stops with `role="button"`; Enter/Space opens their popover.
 - Selection pill: a white `3xl` pill with a Pencil border and the 24px floating glow, two `sm` ghost buttons ("Highlight", "Highlight + note"), above the selection with a mouse and below it on touch (the native selection menu takes the top).
 - Highlight popover: a white `xl` card with the glow, anchored under the first mark; the note (or "No note on this highlight."), then `xs` ghost buttons Edit note / Remove / Close. Escape closes it and returns focus to the mark.
@@ -332,7 +334,7 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 ### Don't:
 - **Don't** add shadows to cards, panels, or buttons at rest; only popovers, menus, drawers, and the floating pill get the 24px glow.
 - **Don't** lift, scale, or translate on hover.
-- **Don't** introduce a second typeface in the interface; Georgia belongs only to reading views.
+- **Don't** introduce a second typeface in the interface; Georgia and the other reading fonts belong only to reading views and to their own names in Reading settings.
 - **Don't** use gradients, colored headings, colored borders, or blue icons at rest.
 - **Don't** use Chakra's default `blue`/`teal`/`purple` schemes for interface accents; the theme's `brand` scheme is the only accent.
 - **Don't** let choice buttons or chips overflow their container; wrap text or truncate, respectively.
