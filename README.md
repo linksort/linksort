@@ -418,3 +418,8 @@ can't offer it to others as a hosted or managed service.
 The Inter fonts have their own license, the SIL Open Font License 1.1
 ([web](frontend/public/fonts/LICENSE),
 [iOS](ios/LinksortKit/Sources/LinksortKit/Resources/Fonts/Inter-LICENSE.txt)).
+So do the reading fonts on the web:
+[Literata](frontend/public/fonts/Literata-LICENSE.txt),
+[Source Serif](frontend/public/fonts/SourceSerif4-LICENSE.txt),
+[Source Sans](frontend/public/fonts/SourceSans3-LICENSE.txt) and
+[Atkinson Hyperlegible Next](frontend/public/fonts/AtkinsonHyperlegibleNext-LICENSE.txt).

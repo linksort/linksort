@@ -1934,10 +1934,30 @@
   resolved "https://registry.yarnpkg.com/@eslint/js/-/js-8.57.1.tgz#de633db3ec2ef6a3c89e2f19038063e8a122e2c2"
   integrity sha512-d9zaMRSTIKDLhctzH12MtXvJKSSUhaHcjV+2Z+GK+EEY7XKpP5yR4x+N3TAcHTcu963nIr+TMcCb4DBCYX1z6Q==
 
+"@fontsource/atkinson-hyperlegible-next@^6.0.1":
+  version "6.0.1"
+  resolved "https://registry.yarnpkg.com/@fontsource/atkinson-hyperlegible-next/-/atkinson-hyperlegible-next-6.0.1.tgz#16f2218e7b3d53742ec408f8aa69f4402f16f81e"
+  integrity sha512-d0mRgKE/qoKvXeOx0dDcIh6Le/oOizkNDFQWuqcz3UvhQyTJLJ78YaB6ZmgnvUKAkCGA7iF/2faf0gJrJFowNg==
+
 "@fontsource/inter@^5.0.20":
   version "5.2.8"
   resolved "https://registry.yarnpkg.com/@fontsource/inter/-/inter-5.2.8.tgz#10c95d877d972c7de5bd4592309d42fb6a5e1a5b"
   integrity sha512-P6r5WnJoKiNVV+zvW2xM13gNdFhAEpQ9dQJHt3naLvfg+LkF2ldgSLiF4T41lf1SQCM9QmkqPTn4TH568IRagg==
+
+"@fontsource/literata@^6.0.3":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/literata/-/literata-6.0.3.tgz#e91fd559723f8ce2670b355d52a6e26bd15eba7b"
+  integrity sha512-trRXX7pJz06T9tIkEs0AzRkiMIMciPVbLBA2B84XEZekscSXbwjevau72xVlrtVCR1+UD1FaBBuqKV3jHPtu5A==
+
+"@fontsource/source-sans-3@^6.0.2":
+  version "6.0.2"
+  resolved "https://registry.yarnpkg.com/@fontsource/source-sans-3/-/source-sans-3-6.0.2.tgz#5461c56f1089e1b483d512068a066cd441c2ee96"
+  integrity sha512-M70C/3WVhgNohLki2hMtRuwt+hbnj4luhzoiKrPsQrd3RLtmmt93Tw9DdhD9MXQAGLevJRxIcUkLhBi6EJnXbw==
+
+"@fontsource/source-serif-4@^6.0.3":
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/@fontsource/source-serif-4/-/source-serif-4-6.0.3.tgz#f7bfc2b0bb1a9d0c3aaf2b6bb99d9cc7bddd980e"
+  integrity sha512-5WodmN1AzpDmLp8ILLolaWMinj2cv03WyE7ymLPzueKcj9gzFZxmgDuOuCpnS33wQiaycRRJAUW3phL69mva5Q==
 
 "@humanwhocodes/config-array@^0.13.0":
   version "0.13.0"

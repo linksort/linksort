@@ -1,5 +1,6 @@
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ChakraProvider } from "@chakra-ui/react";
 import { MemoryRouter, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "react-query";
@@ -371,5 +372,96 @@ describe("LinkView summary gating", () => {
     });
     expect(screen.queryByTestId("ai-disabled-notice")).not.toBeInTheDocument();
     consoleErrorSpy.mockRestore();
+  });
+});
+
+describe("LinkView reading settings", () => {
+  const user = { id: "u1", plan: "free", features: {} };
+  const link = {
+    id: "link-1",
+    folderId: "root",
+    title: "How to read a tide table",
+    url: "https://example.com/tides",
+    site: "example.com",
+    corpus: `<h2>Springs</h2><p>${"The tide comes in twice a day. ".repeat(50)}</p>`,
+    createdAt: "2026-12-01T12:00:00Z",
+    isSummarized: true,
+    summary: "",
+    tagPaths: [],
+    tagDetails: [],
+    userTags: [],
+    highlights: [{ id: "h1", exact: "The tide comes in twice a day.", prefix: "", suffix: "", start: 0, end: 30 }],
+  };
+  const article = () => document.querySelector(".prose-reading");
+
+  function setViewport(isDesktop) {
+    window.matchMedia = jest.fn((query) => ({
+      matches: isDesktop && query.includes("min-width"),
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+    }));
+  }
+
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.scrollBy = jest.fn();
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    window.__SERVER_DATA__ = {};
+  });
+
+  it.each([
+    ["popover", true],
+    ["sheet", false],
+  ])("changes and resets the article from the %s, keeping highlights", async (_, isDesktop) => {
+    setViewport(isDesktop);
+    renderLinkView(user, link);
+    await waitFor(() => expect(article().querySelector("mark")).toBeInTheDocument());
+    const button = screen.getByTitle("Reading settings");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+
+    userEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const dialog = within(await screen.findByRole("dialog", { name: "Reading settings" }));
+    expect(dialog.getByLabelText("Georgia")).toBeChecked();
+
+    userEvent.click(dialog.getByLabelText("Atkinson"));
+    userEvent.click(dialog.getByLabelText("Larger text"));
+    userEvent.click(dialog.getByLabelText("Relaxed"));
+    expect(dialog.getByText("110%")).toBeInTheDocument();
+    expect(article().style.getPropertyValue("--reading-font")).toContain("Atkinson");
+    expect(article().style.getPropertyValue("--reading-size")).toBe("1.375rem");
+    expect(article().style.getPropertyValue("--reading-leading")).toBe("1.8");
+    expect(article().querySelector("mark")).toBeInTheDocument();
+
+    userEvent.click(dialog.getByText("Reset to defaults"));
+    expect(dialog.getByLabelText("Georgia")).toBeChecked();
+    expect(article().style.getPropertyValue("--reading-size")).toBe("1.25rem");
+    expect(dialog.getByText("Reset to defaults")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("closes the sheet with Escape and returns focus to the button", () => {
+    setViewport(false);
+    renderLinkView(user, link);
+    const button = screen.getByTitle("Reading settings");
+    userEvent.click(button);
+    expect(screen.getByRole("dialog", { name: "Reading settings" })).toHaveFocus();
+    userEvent.type(screen.getByRole("dialog", { name: "Reading settings" }), "{esc}", { skipClick: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("is hidden when there is no article text", () => {
+    setViewport(true);
+    renderLinkView(user, { ...link, corpus: "", description: "A tide table.", highlights: [] });
+    expect(screen.queryByTitle("Reading settings")).not.toBeInTheDocument();
   });
 });

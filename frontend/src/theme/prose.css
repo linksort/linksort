@@ -27,6 +27,26 @@
   font-size: 1rem;
 }
 
+/* The saved article, with the reader's own font, size and spacing. The
+   properties come from hooks/reading.js. */
+.prose.prose-reading {
+  --font-sans: var(--reading-heading-font);
+  font-family: var(--reading-font);
+  font-size: var(--reading-size);
+  line-height: var(--reading-leading);
+  max-width: var(--reading-measure);
+  overflow-wrap: anywhere;
+}
+
+.prose.prose-reading pre,
+.prose.prose-reading table {
+  overflow-wrap: normal;
+}
+
+.prose.prose-reading ul > li::before {
+  top: calc(var(--reading-leading) * 0.5em - 0.0625em);
+}
+
 .prose .message {
   background-color: var(--color-code-background);
   padding: 1rem;
@@ -45,7 +65,7 @@
 .prose a {
   color: var(--color-text);
   text-decoration: underline;
-  transition: 200ms;
+  transition: color 200ms, text-decoration-color 200ms;
   font-weight: 500;
   -webkit-text-decoration-color: var(--color-accent);
           text-decoration-color: var(--color-accent);
