@@ -100,6 +100,29 @@ export function useFilterParams() {
   return Object.assign(start, { sort, group });
 }
 
+// Paths to one folder, tag or search on its own. The links from useFilters keep
+// the filters that are already on.
+export function folderPath(folderId) {
+  return `/?${queryString.stringify({ [FILTER_KEY_FOLDER]: folderId })}`;
+}
+
+export function tagPath(path) {
+  return `/?${queryString.stringify({
+    [FILTER_KEY_TAG]: encodeURIComponent(path),
+  })}`;
+}
+
+export function userTagPath(tag) {
+  return `/?${queryString.stringify({ [FILTER_KEY_USER_TAG]: tag })}`;
+}
+
+export function searchPath(search, folderId) {
+  return `/?${queryString.stringify({
+    [FILTER_KEY_FOLDER]: folderId,
+    [FILTER_KEY_SEARCH]: search,
+  })}`;
+}
+
 function filterNonDefaultValues(params) {
   Object.entries(DEFAULT_FILTER_PARAMS).forEach(([key, value]) => {
     if (params[key] === value) {

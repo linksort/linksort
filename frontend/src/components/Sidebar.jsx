@@ -11,6 +11,7 @@ import {
 } from "@chakra-ui/react";
 import {
   ArrowDownIcon,
+  ArrowForwardIcon,
   ArrowUpIcon,
   CopyIcon,
   EditIcon,
@@ -19,6 +20,7 @@ import {
 
 import Logo from "./Logo";
 import { HEADER_HEIGHT } from "../theme/theme";
+import KeyHint, { MOD } from "./KeyHint";
 import MouseType from "./MouseType";
 import SidebarButton, { SIDEBAR_ROW_GAP } from "./SidebarButton";
 import SidebarCollapsableSection from "./SidebarCollapsableSection";
@@ -26,14 +28,18 @@ import SidebarSearchInput from "./SidebarSearchInput";
 import SidebarFolderTree from "./SidebarFolderTree";
 import SidebarTagTree from "./SidebarTagTree";
 import { useFilters } from "../hooks/filters";
+import { useQuickSwitcher } from "../hooks/quickSwitcher";
 import { GraphIcon, StarBorderIcon } from "./CustomIcons";
 import SidebarTagCluster from "./SidebarTagCluster";
+import { isApplePlatform } from "../utils/keyboard";
 
 export default function Sidebar({
   width = "18rem",
   isMobile = false,
   onNavigate,
+  onOpenSwitcher,
 }) {
+  const { openSwitcher } = useQuickSwitcher();
   const {
     handleToggleSort,
     handleToggleGroup,
@@ -108,6 +114,21 @@ export default function Sidebar({
                       onNavigate={onNavigate}
                       enableShortcut={!isMobile}
                     />
+                  </ListItem>
+                  <ListItem>
+                    <SidebarButton
+                      leftIcon={<ArrowForwardIcon />}
+                      aria-haspopup="dialog"
+                      aria-keyshortcuts={
+                        isApplePlatform() ? "Meta+K" : "Control+K"
+                      }
+                      onClick={onOpenSwitcher || (() => openSwitcher())}
+                    >
+                      <Text as="span" flex="1" textAlign="left">
+                        Quick switcher
+                      </Text>
+                      {!isMobile && <KeyHint keys={[MOD, "K"]} />}
+                    </SidebarButton>
                   </ListItem>
                   <ListItem>
                     <SidebarButton

@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   Stack,
   Heading,
@@ -14,7 +14,7 @@ import {
   Tooltip,
 } from "@chakra-ui/react";
 import { HamburgerIcon, ChatIcon } from "@chakra-ui/icons";
-import { useParams, useRouteMatch } from "react-router-dom";
+import { useLocation, useParams, useRouteMatch } from "react-router-dom";
 
 import TopRightUserMenu from "./TopRightUserMenu";
 import TopRightNewLinkPopover from "./TopRightNewLinkPopover";
@@ -26,10 +26,35 @@ import ChatSidepanel from "./ChatSidepanel"
 import GiveFeedbackButton from "./GiveFeedbackButton";
 import { useScrollPosition } from "../hooks/utils";
 import { useChatContext } from "../hooks/chat";
+import { useQuickSwitcher } from "../hooks/quickSwitcher";
 
 export default function Header({ isChatVisible, onToggleChat }) {
   const { isOpen, onOpen, onClose } = useDisclosure();
   const buttonRef = useRef();
+  const location = useLocation();
+  const { openSwitcher } = useQuickSwitcher();
+  const shouldOpenSwitcher = useRef(false);
+
+  // The switcher can navigate while the menu is open behind it. The menu's own
+  // rows close it themselves, and clearing its search field keeps it open.
+  useEffect(() => {
+    if (location.state?.isFromSwitcher) onClose();
+  }, [location, onClose]);
+
+  // From the menu, the switcher opens once the drawer is gone, so that the two
+  // don't fight over focus.
+  function handleOpenSwitcher() {
+    shouldOpenSwitcher.current = true;
+    onClose();
+  }
+
+  function handleMenuClosed() {
+    if (shouldOpenSwitcher.current) {
+      shouldOpenSwitcher.current = false;
+      openSwitcher();
+    }
+  }
+
   const {
     isChatDrawerOpen: isChatOpen,
     openChatDrawer: onChatOpen,
@@ -226,12 +251,18 @@ export default function Header({ isChatVisible, onToggleChat }) {
         isOpen={isOpen}
         placement="left"
         onClose={onClose}
+        onCloseComplete={handleMenuClosed}
         finalFocusRef={buttonRef}
         autoFocus={false}
       >
         <DrawerOverlay />
         <DrawerContent>
-          <Sidebar width="100%" isMobile={true} onNavigate={onClose} />
+          <Sidebar
+            width="100%"
+            isMobile={true}
+            onNavigate={onClose}
+            onOpenSwitcher={handleOpenSwitcher}
+          />
         </DrawerContent>
       </Drawer>
 

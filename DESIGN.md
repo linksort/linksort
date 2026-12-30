@@ -310,6 +310,18 @@ Crisp and tactile: solid fills, firm corners, no shadow, an instant tint on hove
 - **Header**: white, 4rem (3.5rem below the sidebar breakpoint), hairline bottom edge, Title-style view name on the left (folder/tag/search on the grid, "Graph", "Account", or the link's title once scrolled), actions on the right at `sm` size: one solid blue "New Link", then Paper Edge chips (Feedback, chat toggle that darkens to Pencil when on, settings) — the same control chip as the link cards, never ghost. The title is 1.125rem at -0.01em. Below the sidebar breakpoint the actions are icon-only (New link, menu, chat, settings) and joined into one row: no gaps, only the outer corners rounded, Pencil hairlines between the gray chips.
 - **Mobile**: hamburger opens the sidebar as a drawer; a FloatingPill holds filter controls.
 
+### Quick switcher
+- **Opening it**: Command+K (Control+K on Windows and Linux) from anywhere in the signed-in app, also while typing in a field; the same keys close it. The sidebar's "Quick switcher" row, under Search, does the same and shows the keys at its right end (not in the mobile drawer).
+- **Dialog**: a modal 40rem wide, `xl` radius, Pencil border, 12vh from the top, no entrance motion. A 3.5rem input row with a hairline under it, a list that scrolls, and a 2.5rem footer that names the keys. Below 640px and on touch screens it fills the screen: Cancel in the input row, 2.75rem rows, no key hints.
+- **Rows**: 2.25rem tall, `md` radius, Body Small, 14px icon or favicon on the left, quiet detail in Graphite on the right. Names of parent folders and tags come first in Graphite ("Recipes / Baking"). The selected row is Paper Edge, and there is always one. Group titles are 0.75rem semibold Graphite in sentence case.
+- **Before typing**: "This link" (only on an open link), "Recent", "Actions". **While typing**: folders, tags, actions, the group with the best match first; then up to five links from the server, with skeleton rows while they load; then "Search all links for …", which is always there. A pasted address offers to save it instead.
+- **Steps**: New link, New folder and choosing a folder happen inside the dialog, with a Back button and the step's name in the input row. Escape goes back a step and closes from the first; Backspace in an empty field also goes back. When choosing a folder, "Create folder" comes last, unless that name is taken. Errors appear in the dialog and leave the text in place.
+- **Links**: Enter opens a link in Linksort; Command+Enter or Control+Enter opens the original in a new tab.
+- **Left out on purpose**: deleting a link or folder, and signing out.
+- **Accessibility**: focus stays in the field, a combobox that names the selected row with `aria-activedescendant`; result counts and loading are announced politely. Closing returns focus to where it was.
+- **Recents** are kept in that browser only, for one account, and cleared at sign-out.
+- **Key hints** (`KeyHint`): small Paper keys with a Pencil border, 1.375rem tall, 0.75rem Inter in Ink Soft, hidden from screen readers.
+
 ### Chat (signature)
 - **Assistant messages** sit directly on the panel, no bubble: Body Small markdown (`.prose prose-sans-serif`) in Ink with the first/last margins trimmed. The intro text renders the same way.
 - **User bubble**: Linksort Blue fill, white text, `2xl` radius with a `md` bottom-right corner, 0.625rem/1rem padding, right-aligned, max 85% width.

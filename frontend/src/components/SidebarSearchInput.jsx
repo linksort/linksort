@@ -9,6 +9,7 @@ import {
 import { CloseIcon, Search2Icon } from "@chakra-ui/icons";
 
 import { useFilters } from "../hooks/filters";
+import { isTypingTarget } from "../utils/keyboard";
 
 // Geometry shared with SidebarButton so the icon and edges line up with the
 // ghost rows beneath: the row starts 0.5rem left of the sidebar's text column,
@@ -17,17 +18,6 @@ const ROW_OUTDENT = "0.5rem";
 const ICON_SIZE = "3.5"; // 14px
 const TEXT_INSET = "2rem"; // 0.5rem + 14px icon + 0.625rem gap
 const FIELD_HEIGHT = "2rem";
-
-function isTypingTarget(el) {
-  if (!el) return false;
-  const tag = el.tagName;
-  return (
-    tag === "INPUT" ||
-    tag === "TEXTAREA" ||
-    tag === "SELECT" ||
-    el.isContentEditable
-  );
-}
 
 /**
  * The always-visible search field at the top of the sidebar's filter group.

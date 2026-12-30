@@ -4,8 +4,10 @@ import { Grid, GridItem, Container, Box } from "@chakra-ui/react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import ChatSidepanel from "./ChatSidepanel";
+import QuickSwitcher from "./QuickSwitcher";
 import { HEADER_HEIGHT, HEADER_HEIGHT_MOBILE } from "../theme/theme";
 import { ChatProvider, useChatContext } from "../hooks/chat";
+import { QuickSwitcherProvider } from "../hooks/quickSwitcher";
 
 function AppLayoutInner({ children }) {
   const { isChatVisible, toggleChatVisible } = useChatContext();
@@ -65,7 +67,10 @@ function AppLayoutInner({ children }) {
 export default function AppLayout({ children }) {
   return (
     <ChatProvider>
-      <AppLayoutInner>{children}</AppLayoutInner>
+      <QuickSwitcherProvider>
+        <AppLayoutInner>{children}</AppLayoutInner>
+        <QuickSwitcher />
+      </QuickSwitcherProvider>
     </ChatProvider>
   );
 }

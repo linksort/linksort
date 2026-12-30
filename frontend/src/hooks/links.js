@@ -5,6 +5,7 @@ import pick from "lodash/pick";
 import queryString from "query-string";
 
 import apiFetch from "../utils/apiFetch";
+import { RECENT_LINK, removeRecent } from "../utils/recents";
 import {
   isAIConsentDeclinedError,
   isUpgradeRequiredError,
@@ -36,6 +37,40 @@ const REFETCH_FILTERS = [
 
 function useForceRefetchFilterParams() {
   return pick(useFilterParams(), REFETCH_FILTERS);
+}
+
+// Saves a link, then files it. The API creates links outside any folder, so a
+// folder takes a second request; if that one fails the link is still saved,
+// and the result says so with `isUnfiled`.
+export function useSaveLink() {
+  const queryClient = useQueryClient();
+
+  return useMutation(
+    async ({ url, folderId }) => {
+      const created = await apiFetch(`/api/links`, {
+        body: { url },
+        method: "POST",
+      });
+      if (!folderId) return created;
+
+      try {
+        return await apiFetch(`/api/links/${created.link.id}`, {
+          body: { folderId },
+          method: "PATCH",
+        });
+      } catch (e) {
+        return { ...created, isUnfiled: true };
+      }
+    },
+    {
+      onSuccess: (data) => {
+        queryClient.setQueryData("user", data.user);
+        // Whether the link belongs in the list on screen depends on the
+        // folder and the filters, so ask again rather than guess.
+        queryClient.invalidateQueries(["links", "list"]);
+      },
+    }
+  );
 }
 
 export function useCreateLink() {
@@ -83,6 +118,18 @@ export function useLinks(
         `/api/links?${queryString.stringify(filterParamsWithOverrides)}`
       ).then((response) => response.links),
     omit(options, ["overrides"])
+  );
+}
+
+// The best matches for the quick switcher, across every folder.
+export function useLinkSuggestions(search, { enabled = true, size = 5 } = {}) {
+  return useQuery(
+    ["links", "suggestions", search],
+    () =>
+      apiFetch(`/api/links?${queryString.stringify({ search, size })}`).then(
+        (response) => response.links
+      ),
+    { enabled, retry: false }
   );
 }
 
@@ -210,6 +257,7 @@ export function useDeleteLink(linkId) {
         });
 
         queryClient.setQueryData("user", data?.user);
+        removeRecent(data?.user?.id, { type: RECENT_LINK, id: linkId });
 
         toast({
           title: "Link deleted",
