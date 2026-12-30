@@ -73,6 +73,11 @@ describe("TrialNotice", () => {
     ["the trial is over", hoursFromNow(-1), {}],
     ["there is no trial", undefined, {}],
     ["AI is declined", hoursFromNow(24), { aiConsent: { allowed: false } }],
+    [
+      "there is a subscription to manage",
+      hoursFromNow(24),
+      { billing: { trialEndsAt: hoursFromNow(24), canManage: true } },
+    ],
   ])("is hidden when %s", (_, trialEndsAt, overrides) => {
     renderNotice(trialEndsAt, overrides);
     expect(screen.queryByTestId("trial-notice")).not.toBeInTheDocument();
