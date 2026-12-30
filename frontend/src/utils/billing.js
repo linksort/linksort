@@ -75,6 +75,15 @@ export function isAppStoreAutoRenewing(user) {
 }
 
 /**
+ * The ISO-8601 end of the user's free trial, or null when a trial isn't what
+ * gives them the paid plan right now.
+ */
+export function getTrialEnd(user) {
+  const end = user?.billing?.trialEndsAt;
+  return end && Date.parse(end) > Date.now() ? end : null;
+}
+
+/**
  * Whether the visitor picked the paid plan before signing up or signing in.
  * The home page links to `/sign-up?plan=plus`.
  */
@@ -92,10 +101,11 @@ export function getPlanSearch(search) {
 
 /**
  * Where to go from the sign-up and sign-in pages once there is a user.
+ * Someone on a free trial already has the paid plan, so they go home.
  * PlanSection starts checkout when it sees `billing=start`.
  */
 export function getSignedInPath(user, search) {
-  return wantsPlus(search) && isBillingEnabled(user)
+  return wantsPlus(search) && isBillingEnabled(user) && !getTrialEnd(user)
     ? "/account?billing=start"
     : "/";
 }

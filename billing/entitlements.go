@@ -24,6 +24,9 @@ var FeaturePlans = map[model.Feature]model.Plan{
 	model.FeatureSummaries: model.PlanPlus, // AI summaries
 }
 
+// TrialLength is how long a new account has the paid plan for free.
+const TrialLength = 7 * 24 * time.Hour
+
 var featureNames = map[model.Feature]string{
 	model.FeatureAssistant: "the AI assistant",
 	model.FeatureAutoTags:  "automatic tagging",
@@ -42,6 +45,9 @@ type Entitlements struct {
 	// GrandfatherBefore: users created before this instant have the paid
 	// plan at no charge. Zero means nobody is grandfathered.
 	GrandfatherBefore time.Time
+	// TrialFrom: users created at or after this instant have the paid plan for
+	// their first TrialLength. Zero means there are no trials.
+	TrialFrom time.Time
 	// Prices supplies the cached price shown to clients. Optional.
 	Prices interface{ Price() *model.Price }
 	// AppStore is set when App Store purchases are configured. Only then are
@@ -67,10 +73,11 @@ func (e *Entitlements) enabled() bool {
 }
 
 // Status returns the user's billing status and whether she has the paid plan.
-// She has it if she is grandfathered or if either Stripe or the App Store
-// grants it. The status only ever describes grandfathering and the Stripe
-// subscription, so it can be "none" or "canceled" for a user whose paid plan
-// comes from the App Store (see AppStoreActive). The rules, in order:
+// She has it if she is grandfathered, if either Stripe or the App Store
+// grants it, or while she is on trial (see trialEnd). The status only ever
+// describes grandfathering and the Stripe subscription, so it can be "none" or
+// "canceled" for a user whose paid plan comes from the App Store (see
+// AppStoreActive) or a trial. The rules, in order:
 //
 //   - Billing off: everyone has the paid plan.
 //   - Created before GrandfatherBefore: "grandfathered", paid plan.
@@ -93,12 +100,14 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 		return model.BillingStatusNone, true
 	}
 
-	createdAt := u.CreatedAt
-	if createdAt.IsZero() && !u.Key.IsZero() {
-		// Very old documents may lack createdAt; the ObjectID has it.
-		createdAt = u.Key.Timestamp()
-	}
+	status, owned := e.owned(u)
 
+	return status, owned || !e.trialEnd(u).IsZero()
+}
+
+// owned is Status without the trial.
+func (e *Entitlements) owned(u *model.User) (model.BillingStatus, bool) {
+	createdAt := createdAt(u)
 	if !e.GrandfatherBefore.IsZero() && !createdAt.IsZero() && createdAt.Before(e.GrandfatherBefore) {
 		return model.BillingStatusGrandfathered, true
 	}
@@ -106,6 +115,31 @@ func (e *Entitlements) Status(u *model.User) (model.BillingStatus, bool) {
 	status, paid := e.subscriptionStatus(u.BillingState)
 
 	return status, paid || e.AppStoreActive(u.AppStore)
+}
+
+// trialEnd returns when the user's trial ends, or zero if she isn't on one.
+// It follows from the account's age, so nothing about it is stored.
+func (e *Entitlements) trialEnd(u *model.User) time.Time {
+	createdAt := createdAt(u)
+	if e.TrialFrom.IsZero() || createdAt.IsZero() || createdAt.Before(e.TrialFrom) {
+		return time.Time{}
+	}
+
+	end := createdAt.Add(TrialLength)
+	if !e.now().Before(end) {
+		return time.Time{}
+	}
+
+	return end
+}
+
+func createdAt(u *model.User) time.Time {
+	if u.CreatedAt.IsZero() && !u.Key.IsZero() {
+		// Very old documents may lack createdAt; the ObjectID has it.
+		return u.Key.Timestamp()
+	}
+
+	return u.CreatedAt
 }
 
 // AppStoreActive reports whether the App Store subscription grants the paid
@@ -290,6 +324,13 @@ func (e *Entitlements) Decorate(u *model.User) {
 		if !st.CurrentPeriodEnd.IsZero() {
 			t := st.CurrentPeriodEnd.UTC()
 			u.Billing.CurrentPeriodEnd = &t
+		}
+	}
+
+	if _, owned := e.owned(u); !owned {
+		if end := e.trialEnd(u); !end.IsZero() {
+			end = end.UTC()
+			u.Billing.TrialEndsAt = &end
 		}
 	}
 

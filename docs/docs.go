@@ -1878,6 +1878,10 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/model.BillingStatus"
+                },
+                "trialEndsAt": {
+                    "description": "TrialEndsAt is there only while a trial is what gives the user the paid\nplan, so buying the plan removes it.",
+                    "type": "string"
                 }
             }
         },

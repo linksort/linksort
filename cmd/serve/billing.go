@@ -21,6 +21,7 @@ import (
 //	STRIPE_PRICE_ID             the recurring Price of Linksort Plus (price_...)
 //	STRIPE_MANAGED_PAYMENTS     true or false: sell through Stripe Managed Payments
 //	BILLING_GRANDFATHER_BEFORE  RFC 3339 instant; accounts created before it keep every feature
+//	BILLING_TRIAL_FROM          RFC 3339 instant; accounts created from then on get a free trial
 //	APP_URL                     where Stripe redirects back to (default https://linksort.com,
 //	                            or http://localhost:$PORT in development)
 //
@@ -95,13 +96,24 @@ func billingConfig(getenv func(string, string) string, isProd bool, port string,
 		return cfg, fmt.Errorf("billing: unknown BILLING_PROVIDER %q (want stripe, fake or nothing)", provider)
 	}
 
-	if s := getenv("BILLING_GRANDFATHER_BEFORE", ""); s != "" {
-		t, err := time.Parse(time.RFC3339, s)
-		if err != nil {
-			return handler.BillingConfig{}, fmt.Errorf("billing: BILLING_GRANDFATHER_BEFORE must be RFC 3339, e.g. 2026-12-01T00:00:00Z: %w", err)
+	for _, v := range []struct {
+		name string
+		to   *time.Time
+	}{
+		{"BILLING_GRANDFATHER_BEFORE", &cfg.GrandfatherBefore},
+		{"BILLING_TRIAL_FROM", &cfg.TrialFrom},
+	} {
+		s := getenv(v.name, "")
+		if s == "" {
+			continue
 		}
 
-		cfg.GrandfatherBefore = t
+		t, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return handler.BillingConfig{}, fmt.Errorf("billing: %s must be RFC 3339, e.g. 2026-12-01T00:00:00Z: %w", v.name, err)
+		}
+
+		*v.to = t
 	}
 
 	appURL := "https://linksort.com"

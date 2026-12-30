@@ -84,6 +84,79 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestTrial(t *testing.T) {
+	from := now.Add(-30 * 24 * time.Hour)
+	fresh := now.Add(-time.Hour)
+	future := now.Add(24 * time.Hour)
+	last := now.Add(-billing.TrialLength)
+
+	tests := []struct {
+		Name       string
+		CreatedAt  time.Time
+		State      *model.BillingState
+		AppStore   *model.AppStoreState
+		WantStatus model.BillingStatus
+		WantPaid   bool
+		WantTrial  bool
+	}{
+		{"new account", fresh, nil, nil, model.BillingStatusNone, true, true},
+		{"last moment", last.Add(time.Millisecond), nil, nil, model.BillingStatusNone, true, true},
+		{"over", last, nil, nil, model.BillingStatusNone, false, false},
+		{"abandoned checkout", fresh, &model.BillingState{CustomerID: "cus_1"}, nil, model.BillingStatusNone, true, true},
+		{"subscribed on Stripe", fresh, &model.BillingState{Status: "active", CurrentPeriodEnd: future}, nil, model.BillingStatusActive, true, false},
+		{"subscribed in the App Store", fresh, nil, &model.AppStoreState{Status: 1, ExpiresAt: future}, model.BillingStatusNone, true, false},
+		{"refunded during the trial", fresh, &model.BillingState{Status: "canceled"}, nil, model.BillingStatusCanceled, true, true},
+		{"grandfathered", cutoff.Add(-time.Hour), nil, nil, model.BillingStatusGrandfathered, true, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.Name, func(t *testing.T) {
+			e := on()
+			e.TrialFrom = from
+			u := &model.User{CreatedAt: tt.CreatedAt, BillingState: tt.State, AppStore: tt.AppStore}
+
+			status, paid := e.Status(u)
+			if status != tt.WantStatus || paid != tt.WantPaid {
+				t.Errorf("got (%s, %v), want (%s, %v)", status, paid, tt.WantStatus, tt.WantPaid)
+			}
+
+			e.Decorate(u)
+			if got := u.Billing.TrialEndsAt; (got != nil) != tt.WantTrial {
+				t.Errorf("TrialEndsAt = %v, want one: %v", got, tt.WantTrial)
+			} else if got != nil && !got.Equal(tt.CreatedAt.Add(billing.TrialLength)) {
+				t.Errorf("TrialEndsAt = %v", got)
+			}
+		})
+	}
+
+	t.Run("only accounts created from TrialFrom on", func(t *testing.T) {
+		e := on()
+		e.TrialFrom = fresh
+
+		if _, paid := e.Status(&model.User{CreatedAt: fresh}); !paid {
+			t.Error("created exactly at TrialFrom: want a trial")
+		}
+
+		if _, paid := e.Status(&model.User{CreatedAt: fresh.Add(-time.Second)}); paid {
+			t.Error("created before TrialFrom: want no trial")
+		}
+
+		if _, paid := e.Status(&model.User{}); paid {
+			t.Error("unknown age: want no trial")
+		}
+	})
+
+	t.Run("no trials", func(t *testing.T) {
+		u := &model.User{CreatedAt: fresh}
+		on().Decorate(u)
+
+		b, _ := json.Marshal(u)
+		if u.Plan != model.PlanFree || strings.Contains(string(b), "trialEndsAt") {
+			t.Errorf("got %s", b)
+		}
+	})
+}
+
 func TestAppStoreStatus(t *testing.T) {
 	future := now.Add(24 * time.Hour)
 	past := now.Add(-time.Minute)

@@ -131,6 +131,66 @@ describe("PlanSection", () => {
     expect(upgradeButton).not.toBeDisabled();
   });
 
+  describe("on a free trial", () => {
+    const makeTrialUser = (billing = {}) =>
+      makeUser({
+        plan: "plus",
+        features: { assistant: true, autoTags: true, summaries: true },
+        billing: {
+          enabled: true,
+          status: "none",
+          canManage: false,
+          trialEndsAt: "2999-01-06T17:00:00Z",
+          price: { unitAmount: 1000, currency: "usd", interval: "year" },
+          ...billing,
+        },
+      });
+
+    it("shows when it ends and starts checkout", async () => {
+      apiFetch.mockResolvedValueOnce({ url: "https://checkout.stripe.test/1" });
+      renderPlan(makeTrialUser());
+
+      expect(screen.getByText("Trial")).toBeInTheDocument();
+      expect(screen.getByText("$10/year")).toBeInTheDocument();
+      expect(
+        screen.getByText(/^Your free trial ends on January 6, 2999\./)
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: `Get ${PLUS_PLAN_NAME}` })
+      );
+      await waitFor(() =>
+        expect(redirectSpy).toHaveBeenCalledWith("https://checkout.stripe.test/1")
+      );
+    });
+
+    it("doesn't take the trial for a confirmed purchase", async () => {
+      const { queryClient } = renderPlan(
+        makeTrialUser(),
+        "/account?billing=success",
+        { pollDelaysMs: [60000] }
+      );
+
+      expect(screen.getByText(/^Confirming your/)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: `Get ${PLUS_PLAN_NAME}` })
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        queryClient.setQueryData(
+          "user",
+          makeTrialUser({
+            status: "active",
+            canManage: true,
+            trialEndsAt: undefined,
+          })
+        );
+      });
+      expect(await screen.findByText(/^You're on/)).toBeInTheDocument();
+      expect(screen.queryByText("Trial")).not.toBeInTheDocument();
+    });
+  });
+
   it("renders Plus active with renewal date and opens portal on Manage subscription", async () => {
     apiFetch.mockResolvedValueOnce({ url: "https://billing.stripe.test/portal_1" });
     const user = makeUser({

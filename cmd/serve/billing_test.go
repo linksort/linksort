@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stripe/stripe-go/v87"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -59,6 +60,7 @@ func TestBillingConfigErrors(t *testing.T) {
 		{"secret key implies stripe", map[string]string{"STRIPE_SECRET_KEY": "sk_x"}, true, "STRIPE_WEBHOOK_SECRET"},
 		{"stripe without managed payments", stripeEnv(""), true, "needs STRIPE_MANAGED_PAYMENTS"},
 		{"bad managed payments", stripeEnv("yes"), true, "must be true or false"},
+		{"bad trial date", map[string]string{"BILLING_PROVIDER": "fake", "BILLING_TRIAL_FROM": "2025-01-01"}, false, "BILLING_TRIAL_FROM must be RFC 3339"},
 		{"bad grandfather date", map[string]string{"BILLING_PROVIDER": "fake", "BILLING_GRANDFATHER_BEFORE": "2025-01-01"}, false, "RFC 3339"},
 	}
 
@@ -73,6 +75,38 @@ func TestBillingConfigErrors(t *testing.T) {
 				t.Error("no provider may be returned with an error")
 			}
 		})
+	}
+}
+
+// unconnectedMongo never connects: the config only takes a collection handle
+// from it.
+func unconnectedMongo(t *testing.T) *mongo.Client {
+	t.Helper()
+
+	client, err := mongo.NewClient(options.Client().ApplyURI("mongodb://127.0.0.1:1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return client
+}
+
+func TestBillingConfigDates(t *testing.T) {
+	cfg, err := billingConfig(envOf(map[string]string{
+		"BILLING_PROVIDER":           "fake",
+		"BILLING_GRANDFATHER_BEFORE": "2025-01-01T00:00:00Z",
+		"BILLING_TRIAL_FROM":         "2026-02-03T00:00:00Z",
+	}), false, "8080", nil, unconnectedMongo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cfg.GrandfatherBefore.Format(time.RFC3339); got != "2025-01-01T00:00:00Z" {
+		t.Errorf("GrandfatherBefore = %s", got)
+	}
+
+	if got := cfg.TrialFrom.Format(time.RFC3339); got != "2026-02-03T00:00:00Z" {
+		t.Errorf("TrialFrom = %s", got)
 	}
 }
 
@@ -93,11 +127,7 @@ func TestBillingConfigManagedPayments(t *testing.T) {
 		URL: stripe.String(srv.URL),
 	}))
 
-	// Never connected: the config only takes a collection handle from it.
-	client, err := mongo.NewClient(options.Client().ApplyURI("mongodb://127.0.0.1:1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := unconnectedMongo(t)
 
 	for env, want := range map[string]string{"true": "true", "false": "false", " True ": "true"} {
 		cfg, err := billingConfig(envOf(stripeEnv(env)), true, "8080", nil, client)

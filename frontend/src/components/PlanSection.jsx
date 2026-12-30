@@ -25,6 +25,7 @@ import {
   formatBillingDate,
   formatPrice,
   getAppStoreBilling,
+  getTrialEnd,
   hasAppStorePlus,
   hasFeature,
   isBillingEnabled,
@@ -574,6 +575,57 @@ export default function PlanSection({
               isAppStoreGracePeriod || isAppStoreBillingRetry
                 ? "brand"
                 : undefined
+            )}
+          </VStack>
+        </Box>
+      );
+    }
+
+    const trialEnd = getTrialEnd(user);
+    if (trialEnd) {
+      return (
+        <Box
+          bg="gray.50"
+          border="1px solid"
+          borderColor="gray.200"
+          borderRadius="lg"
+          px={5}
+          py={4}
+        >
+          <VStack align="left" spacing={3}>
+            <Wrap spacing={2} align="center">
+              <WrapItem>
+                <Text fontWeight="semibold" color="gray.900">
+                  {PLUS_PLAN_NAME}
+                </Text>
+              </WrapItem>
+              <WrapItem>
+                <StatusBadge>Trial</StatusBadge>
+              </WrapItem>
+              {priceText && (
+                <WrapItem>
+                  <Text fontSize="sm" color="gray.600">
+                    {priceText}
+                  </Text>
+                </WrapItem>
+              )}
+            </Wrap>
+            <Text fontSize="sm" color="gray.700">
+              Your free trial ends on {formatBillingDate(trialEnd)}. It includes
+              the AI assistant, automatic link reviews, auto tags, and AI
+              summaries. Your links, notes, and existing tags stay when it ends.
+            </Text>
+            {!isConfirmingSuccess && (
+              <Box>
+                <Button
+                  size="sm"
+                  colorScheme="brand"
+                  onClick={() => checkoutMutation.mutate()}
+                  isLoading={checkoutMutation.isLoading}
+                >
+                  Get {PLUS_PLAN_NAME}
+                </Button>
+              </Box>
             )}
           </VStack>
         </Box>

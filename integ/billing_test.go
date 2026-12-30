@@ -412,6 +412,47 @@ func TestBillingCutoffMovedLater(t *testing.T) {
 	assertEqual(t, got["billing"].(obj)["canManage"], false)
 }
 
+func TestBillingTrial(t *testing.T) {
+	ctx := context.Background()
+	env := testutil.BillingHandlerWith(t, grandfatherCutoff, func(c *handler.BillingConfig) {
+		c.TrialFrom = time.Now().Add(-30 * 24 * time.Hour)
+	})
+
+	t.Run("starts at sign-up and ends when the plan is bought", func(t *testing.T) {
+		u, _ := testutil.NewUser(t, ctx)
+
+		got := getUserJSON(t, env.Handler, u)
+		assertEqual(t, got["plan"], "plus")
+		assertEqual(t, got["features"], obj{"assistant": true, "autoTags": true, "summaries": true})
+		assertEqual(t, got["billing"].(obj)["status"], "none")
+		assertEqual(t, got["billing"].(obj)["canManage"], false)
+		if got["billing"].(obj)["trialEndsAt"] == nil {
+			t.Error("trialEndsAt is missing")
+		}
+		expectStatus(t, call(t, env.Handler, http.MethodPost, "/api/conversations", u, "{}"), http.StatusCreated)
+
+		subscribe(t, env, u)
+
+		got = getUserJSON(t, env.Handler, u)
+		assertEqual(t, got["plan"], "plus")
+		assertEqual(t, got["billing"].(obj)["status"], "active")
+		if _, ok := got["billing"].(obj)["trialEndsAt"]; ok {
+			t.Error("trialEndsAt must be gone after buying the plan")
+		}
+	})
+
+	t.Run("over after 7 days", func(t *testing.T) {
+		u, _ := testutil.NewUserCreatedAt(t, ctx, time.Now().Add(-billing.TrialLength))
+
+		got := getUserJSON(t, env.Handler, u)
+		assertEqual(t, got["plan"], "free")
+		if _, ok := got["billing"].(obj)["trialEndsAt"]; ok {
+			t.Error("trialEndsAt must be gone after the trial")
+		}
+		expectStatus(t, call(t, env.Handler, http.MethodPost, "/api/conversations", u, "{}"), http.StatusPaymentRequired)
+	})
+}
+
 func TestBillingCheckoutAndPortal(t *testing.T) {
 	ctx := context.Background()
 	env := testutil.BillingHandler(t, grandfatherCutoff)

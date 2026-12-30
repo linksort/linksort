@@ -119,6 +119,11 @@ func main() {
 			billingCfg.GrandfatherBefore.UTC().Format(time.RFC3339))
 	}
 
+	if !billingCfg.TrialFrom.IsZero() {
+		log.Printf("Accounts created from %s on start with a free trial",
+			billingCfg.TrialFrom.UTC().Format(time.RFC3339))
+	}
+
 	jobs, stopJobs := context.WithCancel(ctx)
 	defer stopJobs()
 
