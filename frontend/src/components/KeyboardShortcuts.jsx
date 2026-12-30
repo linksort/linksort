@@ -31,8 +31,7 @@ export default function KeyboardShortcuts() {
         e.ctrlKey ||
         e.altKey ||
         // Shift is how "?" is typed. With a letter it means something else.
-        (e.shiftKey && e.key !== "?") ||
-        !areShortcutsAllowed()
+        (e.shiftKey && e.key !== "?")
       ) {
         return;
       }
@@ -40,7 +39,7 @@ export default function KeyboardShortcuts() {
       const hasPrefix = e.timeStamp - prefixedAt.current < PREFIX_TIMEOUT_MS;
       prefixedAt.current = -Infinity;
       if (!hasPrefix && e.key.toUpperCase() === PREFIX_KEY) {
-        prefixedAt.current = e.timeStamp;
+        if (areShortcutsAllowed()) prefixedAt.current = e.timeStamp;
         return;
       }
 
@@ -48,6 +47,7 @@ export default function KeyboardShortcuts() {
       // Items for an open link are missing on other pages.
       const item =
         id &&
+        areShortcutsAllowed(id) &&
         [...linkActions, ...actions, ...typedActions].find((i) => i.id === id);
       if (item) {
         e.preventDefault();

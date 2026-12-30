@@ -960,7 +960,7 @@ export default function LinkView() {
           returnFocusOnClose={false}
         >
           <DrawerOverlay />
-          <DrawerContent id="notebook-panel" height="75vh" borderTopRadius="xl">
+          <DrawerContent id="notebook-panel" data-shortcut="notebook" height="75vh" borderTopRadius="xl">
             {notebook}
           </DrawerContent>
         </Drawer>

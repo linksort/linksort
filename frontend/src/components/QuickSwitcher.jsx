@@ -77,7 +77,7 @@ const optionId = (index) => `quick-switcher-option-${index}`;
  * run an action, all from the keyboard.
  */
 export default function QuickSwitcher() {
-  const { isOpen, closeSwitcher } = useQuickSwitcher();
+  const { isOpen, closeSwitcher, returnFocusRef } = useQuickSwitcher();
   const isCompact = useMatchMedia(COMPACT_MEDIA_QUERY);
   const inputRef = useRef(null);
   const afterClose = useRef(null);
@@ -100,6 +100,7 @@ export default function QuickSwitcher() {
       onClose={() => close()}
       onCloseComplete={handleCloseComplete}
       initialFocusRef={inputRef}
+      finalFocusRef={returnFocusRef}
       closeOnEsc={false}
       motionPreset="none"
       size={isCompact ? "full" : "xl"}
