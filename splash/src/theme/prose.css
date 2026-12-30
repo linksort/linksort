@@ -1,10 +1,10 @@
 .prose {
   --color-primary: #558cff;
   --color-accent: #80a9ff;
-  --color-text: #333333;
-  --color-text-accent: #111111;
-  --color-border: #dddddd;
-  --color-code-background: #eeeeee;
+  --color-text: var(--chakra-colors-gray-800);
+  --color-text-accent: var(--chakra-colors-gray-900);
+  --color-border: var(--chakra-colors-gray-200);
+  --color-code-background: var(--chakra-colors-gray-100);
 
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-serif: Georgia, Source Serif Pro, serif;
@@ -415,4 +415,50 @@
 
 .prose > :last-child {
   margin-bottom: 0;
+}
+
+/* Prism's theme is made for a light background. Its token colors, lightened. */
+@media (prefers-color-scheme: dark) {
+  .prose code[class*="language-"],
+  .prose pre[class*="language-"] {
+    text-shadow: none;
+  }
+
+  .prose :not(pre) > code[class*="language-"] {
+    background: var(--color-code-background);
+  }
+
+  .prose .token.comment {
+    color: #a3a3a3;
+  }
+
+  .prose .token.punctuation {
+    color: #b0b0b0;
+  }
+
+  .prose .token.boolean,
+  .prose .token.constant,
+  .prose .token.number,
+  .prose .token.property {
+    color: #f29bc4;
+  }
+
+  .prose .token.builtin,
+  .prose .token.string {
+    color: #a5d66f;
+  }
+
+  .prose .token.operator {
+    background: none;
+    color: #d9b98a;
+  }
+
+  .prose .token.keyword {
+    color: #7cc7ee;
+  }
+
+  .prose .token.function,
+  .prose .token.class-name {
+    color: #f2919f;
+  }
 }

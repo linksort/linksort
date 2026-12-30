@@ -9,7 +9,7 @@ export function AutoTagsDemo() {
   const [tag, setTag] = useState("Food & Drink")
   const shown = TAGS.slice(0, 7)
   return (
-    <Flex h="100%" bg="white">
+    <Flex h="100%" bg="surface">
       <Box w="52%" bg="gray.50" borderRight="1px solid" borderRightColor="gray.100" py={3} pl={4} pr={3}>
         <Text fontSize="2xs" fontWeight="semibold" letterSpacing="0.05em" color="gray.600" mb={2}>
           AUTO TAGS
@@ -43,9 +43,9 @@ export function SearchDemo() {
   }
   if (!newest) list = [...list].reverse()
   return (
-    <Flex h="100%" bg="white">
+    <Flex h="100%" bg="surface">
       <Box w="52%" bg="gray.50" borderRight="1px solid" borderRightColor="gray.100" py={3} pl={4} pr={3}>
-        <Flex align="center" gap={2} h="7" ml={-2} px={2} mb={1} bg="white" border="1px solid" borderColor="gray.200" borderRadius="lg">
+        <Flex align="center" gap={2} h="7" ml={-2} px={2} mb={1} bg="surface" border="1px solid" borderColor="gray.200" borderRadius="lg">
           <Icon.Search color="gray.600" />
           <Input
             variant="unstyled"
@@ -91,7 +91,7 @@ export function ViewsDemo() {
   return (
     <Flex direction="column" h="100%" bg="gray.50">
       <Flex p={2} justify="center">
-        <HStack spacing={0} border="1px solid" borderColor="gray.200" borderRadius="md" overflow="hidden" bg="white">
+        <HStack spacing={0} border="1px solid" borderColor="gray.200" borderRadius="md" overflow="hidden" bg="surface">
           {VIEWS.map((v) => (
             <Box
               key={v}
@@ -116,7 +116,7 @@ export function ViewsDemo() {
         {view === "Tiled" && (
           <Flex gap={2} h="100%">
             {three.map((l) => (
-              <Flex key={l.id} direction="column" flex="1" bg="white" border="1px solid" borderColor="gray.100" borderRadius="md" overflow="hidden" minW={0}>
+              <Flex key={l.id} direction="column" flex="1" bg="surface" border="1px solid" borderColor="gray.100" borderRadius="md" overflow="hidden" minW={0}>
                 <Box h="45%" bg={l.cover} />
                 <Box p={2} borderTop="1px solid" borderTopColor="gray.100" flex="1" minW={0}>
                   <Text fontSize="2xs" fontWeight="semibold" noOfLines={1}>
@@ -133,7 +133,7 @@ export function ViewsDemo() {
         {view === "Comfy" && (
           <Stack spacing={2}>
             {three.map((l) => (
-              <Flex key={l.id} gap={2} bg="white" border="1px solid" borderColor="gray.100" borderRadius="md" p={1.5} align="center">
+              <Flex key={l.id} gap={2} bg="surface" border="1px solid" borderColor="gray.100" borderRadius="md" p={1.5} align="center">
                 <Box w="12" h="9" borderRadius="sm" bg={l.cover} flexShrink={0} />
                 <Box minW={0} flex="1">
                   <Text fontSize="2xs" fontWeight="semibold" noOfLines={1}>
@@ -149,7 +149,7 @@ export function ViewsDemo() {
           </Stack>
         )}
         {view === "Condensed" && (
-          <Box bg="white" border="1px solid" borderColor="gray.100" borderRadius="md" overflow="hidden">
+          <Box bg="surface" border="1px solid" borderColor="gray.100" borderRadius="md" overflow="hidden">
             {LINKS.slice(0, 6).map((l) => (
               <CondensedRow key={l.id} link={l} />
             ))}
@@ -175,7 +175,7 @@ export function FoldersDemo() {
     if (n) setSel(n)
   }
   return (
-    <Flex h="100%" bg="white">
+    <Flex h="100%" bg="surface">
       <Box w="60%" bg="gray.50" borderRight="1px solid" borderRightColor="gray.100" py={3} pl={4} pr={3}>
         <Text fontSize="2xs" fontWeight="semibold" letterSpacing="0.05em" color="gray.600" mb={2}>
           FOLDERS
@@ -244,7 +244,7 @@ export function FoldersDemo() {
 /* ---------- Reader view: real prose, selectable ---------- */
 export function ReaderDemo() {
   return (
-    <Box h="100%" bg="white" px={{ base: 5, md: 8, lg: 5 }} pt={5} overflow="hidden" position="relative">
+    <Box h="100%" bg="surface" px={{ base: 5, md: 8, lg: 5 }} pt={5} overflow="hidden" position="relative">
       <HStack spacing={1.5} mb={3}>
         {["Favorite", "Edit", "Visit"].map((b) => (
           <Chip key={b} h="7" px="2.5" fontSize="xs">
@@ -267,7 +267,7 @@ export function ReaderDemo() {
         people who organize their lives around recognition report lower well-being than people who organize them
         around relationships and work they find meaningful…
       </Text>
-      <Box position="absolute" left={0} right={0} bottom={0} h="10" bgGradient="linear(to-t, white, transparent)" pointerEvents="none" />
+      <Box position="absolute" left={0} right={0} bottom={0} h="10" bgGradient="linear(to-t, surface, transparent)" pointerEvents="none" />
     </Box>
   )
 }
@@ -283,7 +283,7 @@ export function NotesDemo() {
     return () => clearTimeout(t.current)
   }, [v, state])
   return (
-    <Flex direction="column" h="100%" bg="white">
+    <Flex direction="column" h="100%" bg="surface">
       <Box px={4} pt={4} pb={2}>
         <Text fontSize="2xs" fontWeight="semibold" color="gray.600" mb={1}>
           Auto Tags

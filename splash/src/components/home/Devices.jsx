@@ -33,7 +33,7 @@ function Screen({ image, ratio, radius }) {
 
 export function Phone({ image, ...rest }) {
   return (
-    <Box bg="gray.900" borderRadius="44px" p="10px" boxShadow="inset 0 0 0 1.5px rgba(255,255,255,0.08)" {...rest}>
+    <Box bg="#111111" borderRadius="44px" p="10px" boxShadow="inset 0 0 0 1.5px rgba(255,255,255,0.08)" {...rest}>
       <Screen image={image} ratio={SCREEN.iphone} radius="34px" />
     </Box>
   )

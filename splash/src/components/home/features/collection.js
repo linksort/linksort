@@ -21,7 +21,7 @@ export const LINKS = [
     folder: null,
     favorite: false,
     cover: "linear-gradient(135deg, #ff9b3d 0%, #1f8a4c 60%, #0d3b2a 100%)",
-    favicon: "#111111",
+    favicon: "gray.900",
   },
   {
     id: "functional",
@@ -32,7 +32,7 @@ export const LINKS = [
     favorite: true,
     cover:
       "repeating-linear-gradient(90deg, #e8457a 0 6px, #3fb0e8 6px 12px, #f5c542 12px 18px, #2b2b2b 18px 22px, #7bd36a 22px 28px)",
-    favicon: "#111111",
+    favicon: "gray.900",
   },
   {
     id: "spotlight",
@@ -92,7 +92,7 @@ export const LINKS = [
     folder: null,
     favorite: false,
     cover: "linear-gradient(135deg, #5fb6e8 0%, #3a6fd8 60%, #1b2a52 100%)",
-    favicon: "#111111",
+    favicon: "gray.900",
   },
 ]
 

@@ -210,6 +210,7 @@ export default function AssistantDemo() {
             <Button
               variant="link"
               colorScheme="brand"
+              color="link"
               onClick={replay}
               fontWeight="semibold"
               size="sm"
@@ -223,7 +224,7 @@ export default function AssistantDemo() {
             flex="1"
             w="100%"
             maxW="30rem"
-            bg="white"
+            bg="surface"
             border="1px solid"
             borderColor="gray.200"
             borderRadius="xl"
@@ -271,6 +272,7 @@ export default function AssistantDemo() {
                           size="sm"
                           variant="outline"
                           colorScheme="brand"
+                          color="brandText"
                           onClick={() => setChoice(c)}
                           height="auto"
                           minH="8"

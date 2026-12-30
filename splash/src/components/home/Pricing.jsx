@@ -25,7 +25,7 @@ function Plan({ name, price, per, features, featured, href }) {
   return (
     <Flex
       direction="column"
-      bg={featured ? "brand.500" : "white"}
+      bg={featured ? "brand.500" : "surface"}
       color={featured ? "white" : "gray.900"}
       border="1px solid"
       borderColor={featured ? "brand.500" : "gray.200"}
@@ -55,8 +55,8 @@ function Plan({ name, price, per, features, featured, href }) {
         size="lg"
         bg={featured ? "white" : "brand.500"}
         color={featured ? "brand.600" : "white"}
-        _hover={{ bg: featured ? "brand.50" : "brand.600" }}
-        _active={{ bg: featured ? "brand.100" : "brand.700" }}
+        _hover={{ bg: featured ? "whiteAlpha.800" : "brand.600" }}
+        _active={{ bg: featured ? "whiteAlpha.700" : "brand.700" }}
       >
         Sign up
       </Button>
@@ -77,9 +77,9 @@ function PriceChart() {
       >
         Plus is less than half the price of these alternatives.
       </Heading>
-      {/* The bars sit on white because white text isn't readable over the pink end of the fade. */}
+      {/* The bars sit on a card because white text isn't readable over the pink end of the fade. */}
       <Box
-        bg="white"
+        bg="surface"
         borderRadius="xl"
         boxShadow="0 24px 48px -16px rgba(0, 16, 51, 0.45)"
         px={{ base: 5, md: 8 }}

@@ -88,7 +88,7 @@ const TOOLS = [
 ]
 
 const linkStyle = {
-  color: "brand.500",
+  color: "link",
   fontWeight: "semibold",
   textDecoration: "underline",
   textUnderlineOffset: "3px",
@@ -107,7 +107,7 @@ function ClientTabs({ value, onChange }) {
       borderColor="gray.200"
       borderRadius="lg"
       overflow="hidden"
-      bg="white"
+      bg="surface"
     >
       {CLIENTS.map(c => {
         const on = c.id === value
@@ -164,7 +164,7 @@ function CopyButton({ text }) {
       onClick={copy}
       fontSize="xs"
       fontWeight="semibold"
-      color="brand.500"
+      color="link"
       px={2}
       h="6"
       borderRadius="md"
@@ -183,7 +183,7 @@ export default function McpSection() {
   const client = CLIENTS.find(c => c.id === active)
 
   return (
-    <Box as="section" id="mcp" position="relative" zIndex={1} bg="white">
+    <Box as="section" id="mcp" position="relative" zIndex={1} bg="surface">
       <Container maxWidth="7xl" px={6} py={{ base: 16, md: 24 }}>
         <Flex
           direction={{ base: "column", lg: "row-reverse" }}
@@ -194,7 +194,7 @@ export default function McpSection() {
             <Text
               fontSize="xs"
               fontWeight="semibold"
-              color="brand.500"
+              color="link"
               textTransform="uppercase"
               letterSpacing="0.06em"
               mb={3}
@@ -233,7 +233,7 @@ export default function McpSection() {
             flex={{ base: "1", lg: "0 0 30rem" }}
             w="100%"
             maxW="30rem"
-            bg="white"
+            bg="surface"
             border="1px solid"
             borderColor="gray.200"
             borderRadius="xl"

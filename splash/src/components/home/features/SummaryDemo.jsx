@@ -80,7 +80,7 @@ export function SummaryDemo() {
     <Box
       ref={ref}
       h="100%"
-      bg="white"
+      bg="surface"
       px={5}
       pt={4}
       pb={4}
@@ -137,7 +137,7 @@ export function SummaryDemo() {
                 <Spinner
                   size="xs"
                   thickness="2px"
-                  color="brand.500"
+                  color="link"
                   emptyColor="brand.100"
                 />
                 <Text as="span">Writing…</Text>
@@ -149,6 +149,7 @@ export function SummaryDemo() {
             <Button
               variant="link"
               colorScheme="brand"
+              color="link"
               size="xs"
               fontSize="2xs"
               fontWeight="semibold"
@@ -218,7 +219,7 @@ export function SummaryDemo() {
           right={0}
           bottom={0}
           h="10"
-          bgGradient="linear(to-t, white, transparent)"
+          bgGradient="linear(to-t, surface, transparent)"
           pointerEvents="none"
         />
       )}

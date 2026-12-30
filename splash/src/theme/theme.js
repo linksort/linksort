@@ -4,7 +4,73 @@ const mono = `SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier Ne
 
 export const HEADER_HEIGHT = "5rem"
 
+export const DARK_MODE_QUERY = "(prefers-color-scheme: dark)"
+
+// The dark theme, as differences from `colors` below. The gray ramp keeps its
+// meaning and changes direction: 50 is still the quietest fill and 900 the
+// strongest text. These are the web app's values (`frontend/src/theme/theme.js`),
+// plus the fade. `frontend/src/__tests__/theme.test.js` checks both.
+export const darkColors = {
+  surface: "#161616",
+  link: "#8FB3FF",
+  brandText: "#8FB3FF",
+  fadeStart: "#0834A0",
+  fadeEnd: "#6D4A78",
+  pillEdge: "#383838",
+
+  gray: {
+    50: "#1E1E1E",
+    100: "#2A2A2A",
+    200: "#383838",
+    300: "#4A4A4A",
+    400: "#8C8C8C",
+    500: "#A3A3A3",
+    600: "#B0B0B0",
+    700: "#C4C4C4",
+    800: "#E6E6E6",
+    900: "#F7F7F7",
+  },
+
+  // Only the tints change. 200 and up are the brand itself.
+  brand: {
+    25: "#171D2B",
+    50: "#1B2A4D",
+    100: "#263C70",
+  },
+
+  green: { 600: "#1b9f00" },
+}
+
+// Chakra publishes every color as a CSS variable, so redefining the variables
+// under the media query is the whole theme switch. The pages are built ahead of
+// time and can't know the visitor's setting; the browser applies it before first
+// paint.
+function colorVariables(colors, prefix = "--chakra-colors") {
+  return Object.entries(colors).reduce(
+    (vars, [name, value]) =>
+      typeof value === "string"
+        ? { ...vars, [`${prefix}-${name}`]: value }
+        : { ...vars, ...colorVariables(value, `${prefix}-${name}`) },
+    {},
+  )
+}
+
+export const darkModeStyles = {
+  ":root": { colorScheme: "light dark" },
+  [`@media ${DARK_MODE_QUERY}`]: {
+    // Doubled to outrank the `:root` rule Chakra writes the light values to.
+    ":root:root": colorVariables(darkColors),
+  },
+}
+
 const theme = {
+  styles: {
+    global: () => ({
+      ...darkModeStyles,
+      body: { color: "gray.800", bg: "surface" },
+    }),
+  },
+
   breakpoints: {
     sm: "640px",
     md: "768px",
@@ -40,6 +106,17 @@ const theme = {
 
     primary: "#558cff", // brand.300
     accent: "#80a9ff", // brand.200
+
+    // Named for the job they do, because the two themes answer differently.
+    // `surface` is the page and card faces, `link` is blue text and icons, and
+    // `brandText` labels ghost and outline brand buttons. `fadeStart` and
+    // `fadeEnd` are the blue to pink fade, `pillEdge` outlines a floating pill.
+    surface: "#FFFFFF",
+    link: "#0a52ff", // brand.500
+    brandText: "#0042cc", // brand.600
+    fadeStart: "#0a52ff", // brand.500
+    fadeEnd: "#e2aeee",
+    pillEdge: "transparent",
 
     brand: {
       25: "#f6f9ff",

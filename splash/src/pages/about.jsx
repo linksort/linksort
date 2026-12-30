@@ -41,7 +41,7 @@ function Bio({ name, blurb, imageSrc }) {
         fontSize="xl"
         fontWeight="normal"
         marginBottom={3}
-        color="black"
+        color="gray.900"
       >
         {name}
       </Heading>

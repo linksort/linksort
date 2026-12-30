@@ -46,7 +46,7 @@ export default function GraphDemo() {
       position="relative"
       w="100%"
       h="100%"
-      bg="white"
+      bg="surface"
       overflow="hidden"
       onMouseLeave={() => setHover(null)}
       sx={
@@ -137,7 +137,7 @@ export default function GraphDemo() {
         position="absolute"
         top={3}
         right={3}
-        bg="white"
+        bg="surface"
         border="1px solid"
         borderColor="gray.200"
         borderRadius="md"

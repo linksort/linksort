@@ -127,6 +127,8 @@ module.exports = {
         start_url: `/`,
         background_color: `#ffffff`,
         theme_color: `#ffffff`,
+        // Metadata.jsx writes one per theme.
+        theme_color_in_head: false,
         display: `minimal-ui`,
         icon: `content/assets/favicon512.png`,
       },

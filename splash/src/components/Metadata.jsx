@@ -9,6 +9,8 @@ import React from "react"
 import { Helmet } from "react-helmet"
 import { useStaticQuery, graphql } from "gatsby"
 
+import theme, { darkColors, DARK_MODE_QUERY } from "../theme/theme"
+
 export default function Metadata({ description = "", title = "" }) {
   const { site } = useStaticQuery(
     graphql`
@@ -31,6 +33,17 @@ export default function Metadata({ description = "", title = "" }) {
   const metaDescription = description || site.siteMetadata.description
 
   let meta = [
+    // The browser's own toolbar, so it isn't white above a dark page.
+    {
+      name: `theme-color`,
+      content: theme.colors.surface,
+      media: `not all and ${DARK_MODE_QUERY}`,
+    },
+    {
+      name: `theme-color`,
+      content: darkColors.surface,
+      media: DARK_MODE_QUERY,
+    },
     {
       name: `description`,
       content: metaDescription,
