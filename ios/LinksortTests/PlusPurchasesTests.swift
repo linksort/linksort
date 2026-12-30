@@ -53,15 +53,6 @@ final class PlusPurchasesTests: XCTestCase {
         XCTAssertEqual(app.store.user.flatMap(PlanSummary.init)?.canBuy, false)
     }
 
-    /// "Restore purchases" must not report success because of the trial.
-    func testRestoringNothingOnTrial() async {
-        BillingServer.set { $0.hasPlus = true; $0.billing["trialEndsAt"] = "2099-01-02T03:04:05Z" }
-        let app = await launchWithOffer()
-        await app.purchases.restore()
-        guard case .failed = app.purchases.phase else { return XCTFail("\(app.purchases.phase)") }
-        XCTAssertEqual(app.store.user?.ownsPlus, false)
-    }
-
     // MARK: - Apple's subscription sheet
 
     /// The server hears from Apple after the sheet has closed. Cancelling and

@@ -79,6 +79,8 @@ final class MockServer: URLProtocol {
         guard let i = args.firstIndex(of: "-MockBilling"), i + 1 < args.count else { return nil }
         return try? JSONSerialization.jsonObject(with: Data(args[i + 1].utf8)) as? [String: Any]
     }()
+    /// `-MockBilling` with `trialEndsAt`: the account has Plus and can buy it.
+    private static var isOnTrial: Bool { billing?["trialEndsAt"] != nil }
     static let productID = "com.linksort.plus.yearly"
     static let freeEmail = "free@example.com"
     static let freeToken = "mock-free-token"
@@ -209,7 +211,7 @@ final class MockServer: URLProtocol {
             return (200, json(["user": self.user(free: free)]))
         case ("POST", "/api/billing/apple/start") where sellsPlus:
             if hasPlanElsewhere { hasBoughtPlus = true }
-            guard free, !hasPlanElsewhere else { return (409, json(["message": "You already have a subscription. You subscribed in the App Store."])) }
+            guard free || isOnTrial, !hasPlanElsewhere else { return (409, json(["message": "You already have a subscription. You subscribed in the App Store."])) }
             return (200, json(["productId": productID, "appAccountToken": "6f1f7c1e-6f0f-4d0e-9a55-0d6f3f1f2a10"]))
         case ("POST", "/api/billing/apple/transactions") where sellsPlus:
             if confirmFails { return (500, json(["message": "Something went wrong."])) }
@@ -365,7 +367,7 @@ final class MockServer: URLProtocol {
     /// `plan`, `features` and `billing`.
     private static func user(free: Bool) -> [String: Any] {
         // An account that buys Plus stays the same account.
-        let isFreeAccount = free || hasBoughtPlus
+        let isFreeAccount = free || (hasBoughtPlus && !isOnTrial)
         return [
             "id": isFreeAccount ? "u2" : "u1", "email": isFreeAccount ? freeEmail : "test@example.com", "firstName": "Test", "lastName": "User",
             "createdAt": now, "updatedAt": now, "token": isFreeAccount ? freeToken : "mock-token-1234", "hasSeenWelcomeTour": !isNewAccount,
