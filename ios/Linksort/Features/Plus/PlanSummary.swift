@@ -76,8 +76,14 @@ struct PlanSummary: Equatable {
             text = "Apple couldn't charge you and is trying again. You keep Linksort Plus for now. Check your payment method in the App Store."
         case .billingRetry?:
             badge = Badge(text: "Payment issue", isProblem: true)
-            text = "Apple couldn't charge you and is trying again, so AI features are paused. Check your payment method in the App Store."
+            text = "Apple couldn't charge you and is trying again\(user.hasPlus ? "" : ", so AI features are paused"). Check your payment method in the App Store."
         default:
+            if user.hasPlus, let end = user.billing?.trialEndsAt {
+                badge = Badge(text: "Trial")
+                text = "Your free trial ends on \(Self.format(end)). \(Self.includes) \(Self.kept)"
+                canBuy = !canManageInAppStore
+                return
+            }
             guard !user.hasPlus else {
                 text = Self.includes
                 return

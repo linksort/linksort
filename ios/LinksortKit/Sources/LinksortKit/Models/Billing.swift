@@ -14,19 +14,23 @@ public struct Billing: Codable, Equatable, Sendable {
     public var status: Status
     public var currentPeriodEnd: Date?
     public var cancelAtPeriodEnd: Bool
+    /// When the free trial of a new account ends. Only there while the trial is
+    /// what gives the account Linksort Plus, so not once it's paid for.
+    public var trialEndsAt: Date?
     /// The latest App Store subscription, also after it has ended.
     public var appStore: AppStoreBilling?
 
-    public init(enabled: Bool = true, status: Status = .none, currentPeriodEnd: Date? = nil, cancelAtPeriodEnd: Bool = false, appStore: AppStoreBilling? = nil) {
+    public init(enabled: Bool = true, status: Status = .none, currentPeriodEnd: Date? = nil, cancelAtPeriodEnd: Bool = false, trialEndsAt: Date? = nil, appStore: AppStoreBilling? = nil) {
         self.enabled = enabled
         self.status = status
         self.currentPeriodEnd = currentPeriodEnd
         self.cancelAtPeriodEnd = cancelAtPeriodEnd
+        self.trialEndsAt = trialEndsAt
         self.appStore = appStore
     }
 
     enum CodingKeys: String, CodingKey {
-        case enabled, status, currentPeriodEnd, cancelAtPeriodEnd, appStore
+        case enabled, status, currentPeriodEnd, cancelAtPeriodEnd, trialEndsAt, appStore
     }
 
     public init(from decoder: Decoder) throws {
@@ -36,6 +40,7 @@ public struct Billing: Codable, Equatable, Sendable {
         status = Status(rawValue: raw) ?? .unknown
         currentPeriodEnd = c.date(forKey: .currentPeriodEnd)
         cancelAtPeriodEnd = (try? c.decodeIfPresent(Bool.self, forKey: .cancelAtPeriodEnd)) ?? false
+        trialEndsAt = c.date(forKey: .trialEndsAt)
         appStore = try? c.decodeIfPresent(AppStoreBilling.self, forKey: .appStore)
     }
 }

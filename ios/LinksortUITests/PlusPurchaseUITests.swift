@@ -107,6 +107,22 @@ final class PlusPurchaseUITests: XCTestCase {
         attach("account-plus")
     }
 
+    /// On trial the AI features already work, and Plus can still be bought.
+    func testBuyingOnTrial() throws {
+        launch("account", "-MockBilling", #"{"enabled":true,"status":"none","trialEndsAt":"2099-01-05T12:00:00Z"}"#, free: false)
+        XCTAssertTrue(planText.waitForExistence(timeout: 15))
+        XCTAssertTrue(planText.label.contains("trial ends on"), planText.label)
+        XCTAssertTrue(openPaywall.waitForExistence(timeout: 10))
+        attach("account-trial")
+        openThePaywall()
+        XCTAssertTrue(app.staticTexts["paywall-trial"].exists)
+        attach("paywall-trial")
+        subscribe()
+        closeAfterBuying()
+        expectPlus()
+        attach("account-after-trial")
+    }
+
     func testBuyingFromALinkPage() throws {
         launch("detail?id=l2")
         openThePaywall()

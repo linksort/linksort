@@ -175,6 +175,10 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     /// Whether the account includes any of the features of Linksort Plus.
     public var hasPlus: Bool { UserFeature.allCases.contains(where: has) }
 
+    /// Whether Linksort Plus is this account's to keep: paid for or given, not
+    /// on trial. An account on trial can still buy it.
+    public var ownsPlus: Bool { hasPlus && billing?.trialEndsAt == nil }
+
     /// Whether the account has agreed to its data going to the AI services.
     public var allowsAI: Bool { aiConsent?.allowed == true }
 

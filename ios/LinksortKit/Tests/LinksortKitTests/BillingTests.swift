@@ -26,6 +26,25 @@ final class BillingTests: XCTestCase {
         XCTAssertNil(billing.appStore)
     }
 
+    func testReadsATrial() throws {
+        let billing = try XCTUnwrap(billing(#"{"enabled":true,"status":"none","trialEndsAt":"2027-01-02T03:04:05Z"}"#))
+        XCTAssertEqual(billing.trialEndsAt, DateParsing.parseRFC3339("2027-01-02T03:04:05Z"))
+        XCTAssertNil(try self.billing(#"{"enabled":true,"trialEndsAt":"0001-01-01T00:00:00Z"}"#)?.trialEndsAt)
+    }
+
+    /// On trial the features work, and Plus can still be bought.
+    func testATrialIsNotOwned() {
+        func user(_ features: UserFeatures, _ billing: Billing?) -> User {
+            User(id: "a", email: "", firstName: "", token: "", features: features, billing: billing)
+        }
+        let trial = Billing(trialEndsAt: Date())
+        XCTAssertTrue(user(.all, trial).hasPlus)
+        XCTAssertFalse(user(.all, trial).ownsPlus)
+        XCTAssertTrue(user(.all, Billing()).ownsPlus)
+        XCTAssertTrue(user(.all, nil).ownsPlus)
+        XCTAssertFalse(user(.none, Billing()).ownsPlus)
+    }
+
     /// A server that changes must not lock anyone out of the app.
     func testUnreadableBillingNeverFailsTheUser() throws {
         XCTAssertNil(try APIClient.decoder.decode(User.self, from: Data(#"{"id":"u1"}"#.utf8)).billing)
