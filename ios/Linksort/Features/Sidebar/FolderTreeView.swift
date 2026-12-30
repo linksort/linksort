@@ -28,7 +28,7 @@ struct FolderTreeView: View {
     @State private var isDropTargetRoot = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
             SidebarButton(title: "All", systemImage: "line.3.horizontal", isActive: isDropTargetRoot) {
                 filters.goToFolder(Folder.rootID)
                 router.navigateFromSidebar()
@@ -82,7 +82,7 @@ struct FolderItemView: View {
     private var containsSelection: Bool { folder.contains(id: filters.folderId) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
             SidebarButton(
                 title: folder.name,
                 custom: .path(CustomIcon.folder),
@@ -113,13 +113,12 @@ struct FolderItemView: View {
             .accessibilityIdentifier("folder-\(folder.name)")
 
             if containsSelection, !folder.children.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
                     ForEach(folder.children) { child in
                         FolderItemView(folder: child)
                     }
                 }
                 .padding(.leading, 24)
-                .padding(.top, 4)
             }
         }
         .sheet(isPresented: $isRenaming) {

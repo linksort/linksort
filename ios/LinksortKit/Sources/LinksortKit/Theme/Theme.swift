@@ -272,8 +272,7 @@ public extension Font {
     static var lsPageTitle: Font { .inter(Theme.Fonts.xxxl, weight: .bold, relativeTo: .title) }
     /// Label style: 0.75rem semibold uppercase, 0.05em
     static var lsLabel: Font { .inter(Theme.Fonts.xs, weight: .semibold, relativeTo: .caption) }
-    static var lsSidebar: Font { .inter(Theme.Fonts.sidebar, weight: .medium, relativeTo: .subheadline) }
-    static var lsSidebarDetail: Font { .inter(Theme.Fonts.sidebar, relativeTo: .subheadline) }
+    static var lsSidebar: Font { .inter(Theme.Fonts.sidebar, relativeTo: .subheadline) }
     static var lsSidebarHeader: Font { .inter(Theme.Fonts.sidebarHeader, weight: .semibold, relativeTo: .caption2) }
     static var lsMono: Font { .system(size: Theme.Fonts.base, design: .monospaced) }
     static var lsMonoSm: Font { .system(size: Theme.Fonts.sm, design: .monospaced) }
