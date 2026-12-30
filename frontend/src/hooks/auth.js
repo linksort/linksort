@@ -3,6 +3,7 @@ import { useHistory } from "react-router-dom";
 
 import { SIGNUP_EVENT, trackEvent } from "../utils/analytics";
 import apiFetch from "../utils/apiFetch";
+import { clearRecents } from "../utils/recents";
 
 const USER_SHAPE = {
   folderTree: { id: "root", name: "root", children: [] },
@@ -55,6 +56,7 @@ export function useSignOut() {
     {
       onSuccess: () => {
         window.__SERVER_DATA__ = {};
+        clearRecents();
         queryClient.setQueryData("user", USER_SHAPE);
         history.push("/sign-in");
         window.location.reload();
@@ -183,6 +185,7 @@ export function useDeleteUser() {
     {
       onSuccess: () => {
         window.__SERVER_DATA__ = {};
+        clearRecents();
         queryClient.setQueryData("user", USER_SHAPE);
         history.push("/sign-in");
         window.location.reload();

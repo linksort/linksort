@@ -43,6 +43,7 @@ import { DotDotDotVert, HighlighterIcon } from "../components/CustomIcons";
 import { HEADER_HEIGHT, HEADER_HEIGHT_MOBILE } from "../theme/theme";
 import { useFilters } from "../hooks/filters";
 import { useChatContext } from "../hooks/chat";
+import { useNotebookToggle } from "../hooks/quickSwitcher";
 import { isoDateToAtTimeOnDate, isoDateToShortDate } from "../utils/time";
 import {
   hasFeature,
@@ -519,6 +520,8 @@ export default function LinkView() {
       setIsDrawerOpen((v) => !v);
     }
   }
+
+  useNotebookToggle(toggleNotebook);
 
   async function handleCreateHighlight(withNote) {
     if (!selection || !articleRef.current) return;
