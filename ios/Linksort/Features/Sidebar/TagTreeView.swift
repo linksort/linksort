@@ -17,7 +17,7 @@ struct TagTreeView: View {
             .foregroundStyle(Theme.Colors.gray600)
             .padding(.trailing, 16)
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
                 ForEach(store.tagTree.children) { tag in
                     TagItemView(tag: tag)
                 }
@@ -36,20 +36,19 @@ struct TagItemView: View {
     private var isChildSelected: Bool { filters.tagPath.hasPrefix(tag.path + "/") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
             SidebarButton(title: tag.name, custom: .path(CustomIcon.tag), isActive: isSelected) {
                 filters.goToTag(tag.path)
                 router.navigateFromSidebar()
             }
             .accessibilityIdentifier("tag-\(tag.name)")
             if (isSelected || isChildSelected), !tag.children.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
                     ForEach(tag.children) { child in
                         TagItemView(tag: child)
                     }
                 }
                 .padding(.leading, 24)
-                .padding(.top, 4)
             }
         }
     }

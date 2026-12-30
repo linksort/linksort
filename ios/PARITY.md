@@ -73,8 +73,8 @@ Saving links is free, so neither extension checks the plan. The server skips aut
 
 | Web | iOS | Status |
 |---|---|---|
-| Logo in the 4rem band; always-visible **search field** (`SidebarSearchInput`: "Search" placeholder, magnifier, × clears, Return searches, Escape reverts, follows the URL); Sort by…, Group by… (detail in gray.600 regular), Favorites, Notes & highlights (highlighter glyph), Graph | `SidebarView`, `SidebarSearchField`, `SidebarButton` — UI-tested | ✅ |
-| `SidebarButton`: 1.75rem ghost, `sm` medium, 14px icon, `md` radius, gray.100 when active | `SidebarButton` | ✅ |
+| Logo in the 4rem band; always-visible **search field** (`SidebarSearchInput`: "Search" placeholder, magnifier, × clears, Return searches, Escape reverts, follows the URL); Sort by…, Group by… (detail in gray.600), Favorites, Notes & highlights (highlighter glyph), Graph | `SidebarView`, `SidebarSearchField`, `SidebarButton` — UI-tested | ✅ |
+| `SidebarButton`: 1.75rem ghost, `sm` regular, 14px icon, `md` radius, gray.100 when active; 0.125rem between rows, nested ones included | `SidebarButton`, `SidebarButton.rowGap` | ✅ |
 | Collapsible FOLDERS / PERSONAL TAGS / AUTO TAGS (0.6875rem semibold uppercase gray.600 at 0.06em, 16px chevron that points right when collapsed, 1.75rem between groups, persisted) | `CollapsibleSection` | ✅ |
 | Mobile drawer closes on every in-app navigation (folder, tag, Favorites, Notes, search, logo) | `Router.navigateFromSidebar()` | ✅ |
 | Folders: All, top-level folders, selected folder shows children + ⋮ Rename/Delete, "+ New folder" | `FolderTreeView`, `FolderItemView`, `RenameFolderSheet` | ✅ |

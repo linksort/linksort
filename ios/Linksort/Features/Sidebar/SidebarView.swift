@@ -75,7 +75,7 @@ struct SidebarView: View {
 
     /// Search, Sort, Group, Favorites, Notes & highlights, Graph.
     private var filterControls: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SidebarButton.rowGap) {
             SidebarSearchField(onNavigate: isDrawer ? { router.navigateFromSidebar() } : { router.popToRoot() })
             SidebarButton(title: "Sort by", detail: filters.sortDirectionLabel, systemImage: filters.sort == .newestFirst ? "arrow.down" : "arrow.up") {
                 filters.toggleSort()
@@ -122,7 +122,7 @@ struct SidebarSearchField: View {
                 .frame(width: 14)
                 .padding(.leading, 8)
                 .padding(.trailing, 10)
-            TextField("Search", text: $value, prompt: Text("Search").font(.lsSidebarDetail).foregroundStyle(Theme.Colors.gray600))
+            TextField("Search", text: $value, prompt: Text("Search").font(.lsSidebar).foregroundStyle(Theme.Colors.gray600))
                 .font(.lsSidebar)
                 .foregroundStyle(Theme.Colors.gray800)
                 .textInputAutocapitalization(.never)
@@ -189,9 +189,12 @@ enum SidebarIcon {
     case highlighter
 }
 
-/// `SidebarButton.jsx`: ghost button, 28pt, `sm` medium, `gray.800`, 14px icon,
+/// `SidebarButton.jsx`: ghost button, 28pt, `sm` regular, `gray.800`, 14px icon,
 /// `md` radius; `gray.100` when active.
 struct SidebarButton: View {
+    /// `SIDEBAR_ROW_GAP`: space between rows, for the stacks that hold them.
+    static let rowGap: CGFloat = 2
+
     let title: String
     var detail: String? = nil
     var icon: SidebarIcon? = nil
@@ -229,7 +232,7 @@ struct SidebarButton: View {
                 HStack(spacing: 4) {
                     Text(title).font(.lsSidebar)
                     if let detail {
-                        Text(detail).font(.lsSidebarDetail).foregroundStyle(Theme.Colors.gray600)
+                        Text(detail).font(.lsSidebar).foregroundStyle(Theme.Colors.gray600)
                     }
                 }
                 .lineLimit(1)
