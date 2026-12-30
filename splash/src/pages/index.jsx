@@ -1,6 +1,6 @@
 import React from "react"
 import { graphql } from "gatsby"
-import { GatsbyImage } from "gatsby-plugin-image"
+import { GatsbyImage, withArtDirection } from "gatsby-plugin-image"
 import { Box, Text, Heading, Container, Image, Button } from "@chakra-ui/react"
 import { Global } from "@emotion/react"
 
@@ -12,6 +12,7 @@ import FeatureBox from "../components/home/FeatureBox"
 import MobileSection from "../components/home/MobileSection"
 import Closing from "../components/home/Closing"
 import { FADE } from "../components/home/fade"
+import { DARK_MODE_QUERY } from "../theme/theme"
 
 export const query = graphql`
   query {
@@ -22,6 +23,18 @@ export const query = graphql`
         # 1.5 is not a default density; without it, 3x phones fetch the 2x file.
         gatsbyImageData(
           width: 1100
+          quality: 80
+          placeholder: BLURRED
+          formats: [AUTO]
+          outputPixelDensities: [0.25, 0.5, 1, 1.5, 2]
+        )
+      }
+    }
+    heroDark: file(relativePath: { eq: "screenshot-hero-dark.png" }) {
+      childImageSharp {
+        gatsbyImageData(
+          width: 1100
+          quality: 80
           placeholder: BLURRED
           formats: [AUTO]
           outputPixelDensities: [0.25, 0.5, 1, 1.5, 2]
@@ -30,16 +43,34 @@ export const query = graphql`
     }
     iphoneDetail: file(relativePath: { eq: "devices/iphone-detail.png" }) {
       childImageSharp {
-        gatsbyImageData(width: 600, placeholder: BLURRED, formats: [AUTO])
+        gatsbyImageData(width: 600, quality: 80, placeholder: BLURRED, formats: [AUTO])
       }
     }
     iphoneCondensed: file(relativePath: { eq: "devices/iphone-condensed.png" }) {
       childImageSharp {
-        gatsbyImageData(width: 600, placeholder: BLURRED, formats: [AUTO])
+        gatsbyImageData(width: 600, quality: 80, placeholder: BLURRED, formats: [AUTO])
       }
     }
   }
 `
+
+// One picture with a source per theme, so the browser downloads only the one it
+// shows. The blurred placeholder needs its own dark source: art direction covers
+// the full image only.
+function heroImage(light, dark) {
+  const image = withArtDirection(light, [
+    { media: DARK_MODE_QUERY, image: dark },
+  ])
+  return {
+    ...image,
+    placeholder: {
+      ...light.placeholder,
+      sources: [
+        { media: DARK_MODE_QUERY, srcSet: dark.placeholder.fallback, type: "" },
+      ],
+    },
+  }
+}
 
 export default function Index({ data, location }) {
   return (
@@ -47,7 +78,10 @@ export default function Index({ data, location }) {
       <Metadata />
       <Global
         styles={{
-          "::selection": { background: "#d5e2ff", color: "#111111" },
+          "::selection": {
+            background: "var(--chakra-colors-brand-50)",
+            color: "var(--chakra-colors-gray-900)",
+          },
         }}
       />
       <Box
@@ -98,13 +132,19 @@ export default function Index({ data, location }) {
             marginBottom={6}
             paddingX={10}
             background="white"
+            color="#333333"
+            _hover={{ background: "whiteAlpha.800" }}
+            _active={{ background: "whiteAlpha.700" }}
             boxShadow="md"
           >
             Sign up
           </Button>
           <Image
             as={GatsbyImage}
-            image={data.hero.childImageSharp.gatsbyImageData}
+            image={heroImage(
+              data.hero.childImageSharp.gatsbyImageData,
+              data.heroDark.childImageSharp.gatsbyImageData
+            )}
             alt=""
             loading="eager"
             boxShadow="lg"

@@ -191,12 +191,13 @@ A near-monochrome paper palette with a single saturated blue; everything else is
 - **Highlight Deep** (`{colors.highlight-deep}`, theme `highlight.200`): one step deeper for a hovered, focused, or just-jumped-to mark, and the 3px left edge of highlight quotes in the Notebook and the Notes & highlights view.
 
 ### Dark theme
-The web app follows the system setting (`prefers-color-scheme`); there is no in-app switch. The values are `darkColors` in `frontend/src/theme/theme.js`, applied by redefining Chakra's CSS variables under the media query. Do not use Chakra's color mode, `useColorModeValue` or `_dark`: Chakra always believes it is in light mode.
+The web app and the marketing site follow the system setting (`prefers-color-scheme`); there is no switch. The values are `darkColors` in `frontend/src/theme/theme.js`, with a copy in `splash/src/theme/theme.js`, applied by redefining Chakra's CSS variables under the media query. Do not use Chakra's color mode, `useColorModeValue` or `_dark`: Chakra always believes it is in light mode.
 
 - The gray ramp keeps its meaning and changes direction: `gray.50` is the quietest fill and `gray.900` the strongest text in both themes. A component built on grays needs nothing extra.
 - Pick by job where the two themes differ: `surface` for card faces and panels, `link` for blue text and icons, `danger` for red text, `fieldBorder` for the edge of a text field. `white` and `brand.500` do not change, so they are for solid fills and the labels on them.
 - Text is at least 4.5:1 on every background it is used on. Field borders, focus rings and status dots are at least 3:1. `frontend/src/__tests__/theme.test.js` enforces this; add new pairs there.
 - Canvas drawing (the topic graph) cannot read CSS variables and takes its colors from `darkColors` directly.
+- On the marketing site the blue to pink fade deepens (`fadeStart`, `fadeEnd`), so the white text on it stays readable. The hero screenshot has a dark version, picked by the browser; the iPhone screenshots stay light until the app has a dark theme.
 - iOS is light only for now.
 
 ### Named Rules

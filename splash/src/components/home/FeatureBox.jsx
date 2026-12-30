@@ -35,7 +35,7 @@ function FeatureTile({ demo, demoHeight = "15rem", title, text, chips = [], colS
     <GridItem
       colSpan={typeof colSpan === "object" ? { base: 1, ...colSpan } : { base: 1, md: colSpan }}
       as="article"
-      bg="white"
+      bg="surface"
       border="1px solid"
       borderColor="gray.100"
       borderRadius="xl"

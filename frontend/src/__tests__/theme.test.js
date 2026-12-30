@@ -6,16 +6,27 @@ import theme, {
   darkModeStyles,
   DARK_MODE_QUERY,
 } from "../theme/theme";
+import splashTheme, {
+  darkColors as splashDarkColors,
+  darkModeStyles as splashDarkModeStyles,
+} from "../../../splash/src/theme/theme";
 
 const AA_TEXT = 4.5;
 const AA_NON_TEXT = 3;
 
+const lookUp = (colors, token) =>
+  token.split(".").reduce((value, key) => value && value[key], colors);
+
 // "gray.800" in the dark theme, falling back to the value both themes share.
-function dark(token) {
-  const get = (colors) =>
-    token.split(".").reduce((value, key) => value && value[key], colors);
-  return get(darkColors) || get(theme.colors);
-}
+const dark = (token) => lookUp(darkColors, token) || lookUp(theme.colors, token);
+
+// The names a theme's CSS variables are made from: "surface", "gray-800".
+const colorNames = (colors) =>
+  Object.entries(colors).flatMap(([name, value]) =>
+    typeof value === "string"
+      ? [name]
+      : Object.keys(value).map((shade) => `${name}-${shade}`)
+  );
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -78,11 +89,7 @@ describe("dark theme variables", () => {
     darkModeStyles[`@media ${DARK_MODE_QUERY}`][":root:root"];
 
   it("only redefines colors the light theme has", () => {
-    const lightNames = Object.entries(theme.colors).flatMap(([name, value]) =>
-      typeof value === "string"
-        ? [name]
-        : Object.keys(value).map((shade) => `${name}-${shade}`)
-    );
+    const lightNames = colorNames(theme.colors);
     const darkNames = Object.keys(variables).map((name) =>
       name.replace("--chakra-colors-", "")
     );
@@ -100,4 +107,31 @@ describe("dark theme variables", () => {
       );
     }
   );
+});
+
+// The marketing site keeps its own copy of the palette.
+describe("splash dark theme", () => {
+  const { fadeStart, fadeEnd, pillEdge, ...shared } = splashDarkColors;
+
+  it("uses the web app's values", () => {
+    expect(darkColors).toMatchObject(shared);
+  });
+
+  it("only redefines colors its light theme has", () => {
+    const variables =
+      splashDarkModeStyles[`@media ${DARK_MODE_QUERY}`][":root:root"];
+    const darkNames = Object.keys(variables).map((name) =>
+      name.replace("--chakra-colors-", "")
+    );
+
+    expect(colorNames(splashTheme.colors)).toEqual(
+      expect.arrayContaining(darkNames)
+    );
+  });
+
+  it("keeps white text readable across the fade", () => {
+    [fadeStart, fadeEnd].forEach((color) =>
+      expect(contrast("#FFFFFF", color)).toBeGreaterThanOrEqual(AA_TEXT)
+    );
+  });
 });

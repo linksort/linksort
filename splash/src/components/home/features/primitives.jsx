@@ -117,7 +117,7 @@ export function CondensedRow({ link, dim }) {
       px={2}
       borderBottom="1px solid"
       borderBottomColor="gray.100"
-      bg="white"
+      bg="surface"
       fontSize="xs"
       opacity={dim ? 0.35 : 1}
       transition="opacity 0.2s ease"

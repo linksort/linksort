@@ -38,13 +38,13 @@ function Promise({ glyph, title, children }) {
     <Flex
       gap={4}
       align="flex-start"
-      bg="white"
+      bg="surface"
       border="1px solid"
       borderColor="gray.100"
       borderRadius="xl"
       p={6}
     >
-      <Box color="brand.500" pt="2px" flexShrink={0}>
+      <Box color="link" pt="2px" flexShrink={0}>
         {glyph}
       </Box>
       <Box>
@@ -76,7 +76,7 @@ export default function Closing() {
               <Link
                 href="https://github.com/linksort/linksort"
                 isExternal
-                color="brand.500"
+                color="link"
                 fontWeight="semibold"
                 textDecoration="underline"
                 textUnderlineOffset="3px"

@@ -28,14 +28,14 @@ export default function Layout({ children, location }) {
   const isHomePage = pathname === ""
   const { y } = useScrollPosition()
   const showTransparent = y < 80 && isHomePage
-  const logoColor = showTransparent ? "#fff" : "#0a52ff"
+  const logoColor = showTransparent ? "white" : "var(--chakra-colors-link)"
   const buttonColorscheme = showTransparent ? "whiteAlpha" : "gray"
   const buttonColor = showTransparent ? "white" : "gray.800"
   const signInButtonColorscheme = showTransparent ? "whiteAlpha" : "brand"
   const fixedProps = showTransparent
     ? {}
     : {
-        backgroundColor: "white",
+        backgroundColor: "surface",
         borderBottomColor: "gray.100",
         borderBottomStyle: "solid",
         borderBottomWidth: "thin",
@@ -158,7 +158,7 @@ export default function Layout({ children, location }) {
             justifyContent="space-around"
           >
             <Box marginTop="-0.7rem" paddingBottom="3rem" fontSize="sm">
-              <Logo color="#333" />
+              <Logo color="var(--chakra-colors-gray-800)" />
               <Text mb={1}>
                 Copyright &copy; {new Date().getFullYear()} Linksort LLC.
               </Text>
