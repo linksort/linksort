@@ -170,6 +170,10 @@ jobs:
             done
             echo "Polling timed out"
             exit 1
+      # Last, so that a failure here shows up without holding back a release.
+      - run:
+          name: Remove old images
+          command: bash .circleci/remove-old-images.sh
 
 # Invoke jobs via workflows
 # See: https://circleci.com/docs/2.0/configuration-reference/#workflows

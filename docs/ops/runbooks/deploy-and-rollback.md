@@ -162,6 +162,10 @@ your shell.
 )
 ```
 
+Each deploy ends by deleting all but the 50 newest images
+(`.circleci/remove-old-images.sh`), because Lightsail stores at most 150 and
+rejects uploads after that. To go back further, revert in Git instead.
+
 The guards make the command do nothing if a deployment is already in flight
 or the active version is not the one you inspected. Afterwards verify as for
 a release, tell the owner, and open the revert pull request so the next
