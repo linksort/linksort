@@ -56,7 +56,8 @@ function colorVariables(colors, prefix = "--chakra-colors") {
 }
 
 export const darkModeStyles = {
-  ":root": { colorScheme: "light dark" },
+  // Chakra writes an inline color-scheme on <html>, which only !important beats.
+  ":root": { colorScheme: "light dark !important" },
   [`@media ${DARK_MODE_QUERY}`]: {
     // Doubled to outrank the `:root` rule Chakra writes the light values to.
     ":root:root": colorVariables(darkColors),
