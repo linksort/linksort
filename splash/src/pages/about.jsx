@@ -4,6 +4,7 @@ import {
   Box,
   Text,
   Heading,
+  Link,
   Container,
   Wrap,
   Image,
@@ -108,6 +109,13 @@ export default function About({ data, location }) {
               <Text as="span" textDecoration="underline">
                 <RouterLink to="/blog/idea">introductory blog post</RouterLink>
               </Text>
+              .
+            </Text>
+            <Text fontSize="lg" lineHeight="1.6">
+              Questions? Email{" "}
+              <Link href="mailto:alex@linksort.com" textDecoration="underline">
+                alex@linksort.com
+              </Link>
               .
             </Text>
           </Stack>
