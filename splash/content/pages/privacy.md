@@ -28,6 +28,6 @@ You are free to refuse our request for your personal information, with the under
 
 Your continued use of our website will be regarded as acceptance of our practices around privacy and personal information. If you have any questions about how we handle user data and personal information, feel free to contact us at [alex@linksort.com](mailto:alex@linksort.com).
 
-This policy is effective as of 30 December 2026.
+This policy is effective as of 31 December 2026.
 
 Linksort LLC is owned and operated by Alexander Richey in New York City.
