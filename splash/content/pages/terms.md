@@ -47,6 +47,8 @@ These terms and conditions are governed by and construed in accordance with the 
 
 Saving, reading, searching and organizing links is free. The assistant, auto tags and AI summaries are part of Linksort Plus, a paid subscription. Accounts created before Linksort Plus went on sale keep every feature at no charge.
 
+**Free trial.** New accounts start with 7 days of Linksort Plus at no charge. We don't ask for a payment method, and nothing is charged when the trial ends. Your account then moves to the free plan unless you subscribe, and your links, notes, folders and existing tags stay yours.
+
 **Price and payment.** The price is shown before you pay, in US dollars or your local currency. Linksort Plus is sold through Link, a Stripe company, which is the merchant of record. It takes the payment, sends your receipt and appears on your card statement as LINK.COM. By subscribing, you authorize it to charge your payment method once a year, plus any tax that applies.
 
 **Renewal.** Your subscription renews automatically each year, at the price then in effect, until you cancel. We email you a reminder before each renewal.

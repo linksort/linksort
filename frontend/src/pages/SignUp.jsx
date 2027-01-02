@@ -9,6 +9,7 @@ import {
   FormHelperText,
   FormErrorMessage,
   Button,
+  Text,
 } from "@chakra-ui/react";
 
 import FloatingPill from "../components/FloatingPill";
@@ -37,9 +38,12 @@ export default function SignUp() {
       margin="auto"
       onSubmit={formik.handleSubmit}
     >
-      <Heading fontSize="3xl" mb={6}>
+      <Heading fontSize="3xl" mb={2}>
         Sign up
       </Heading>
+      <Text color="gray.700" mb={6}>
+        Starts with 7 days of Linksort Plus, free. No card needed.
+      </Text>
 
       <FormControl
         id="firstName"

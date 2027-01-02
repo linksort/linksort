@@ -21,7 +21,7 @@ const PLUS_FEATURES = [
   "Summaries of what you save",
 ]
 
-function Plan({ name, price, per, features, featured, href }) {
+function Plan({ name, price, per, features, featured, href, action = "Sign up" }) {
   return (
     <Flex
       direction="column"
@@ -58,7 +58,7 @@ function Plan({ name, price, per, features, featured, href }) {
         _hover={{ bg: featured ? "whiteAlpha.800" : "brand.600" }}
         _active={{ bg: featured ? "whiteAlpha.700" : "brand.700" }}
       >
-        Sign up
+        {action}
       </Button>
     </Flex>
   )
@@ -129,7 +129,7 @@ export default function Pricing() {
           Get started. It's free.
         </Heading>
         <Text fontSize={{ base: "md", md: "lg" }} color="gray.700">
-          Keep every link for free. Add Plus when you want help sorting them.
+          Every new account starts with 7 days of Plus, no card needed.
         </Text>
       </Box>
       <SimpleGrid columns={{ base: 1, md: 2 }} spacing={6} mb={6}>
@@ -138,9 +138,10 @@ export default function Pricing() {
           featured
           name={PLUS.name}
           price={PLUS.price}
-          per="a year"
+          per="a year, after 7 days free"
           features={PLUS_FEATURES}
           href="/sign-up?plan=plus"
+          action="Start free trial"
         />
       </SimpleGrid>
       <PriceChart />

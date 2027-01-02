@@ -38,6 +38,7 @@ export default function TrialNotice(props) {
     !trialEnd ||
     dismissed === trialEnd ||
     isAIConsentDeclined(user) ||
+    user.billing.canManage ||
     differenceInHours(parseISO(trialEnd), new Date()) >= HOURS_BEFORE_END
   ) {
     return null;
